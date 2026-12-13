@@ -96,6 +96,7 @@ PanelConfig parsePanelFields(const toml::table &table, std::string_view prefix,
     panel.hostnameColor = r.enumeration("hostname_color", panel.hostnameColor, textColorFromToml);
     panel.kernelColor = r.enumeration("kernel_color", panel.kernelColor, textColorFromToml);
     panel.showLabel = r.boolean("show_label", panel.showLabel);
+    panel.showIcon = r.optionalBool("show_icon");
     panel.graphHeight = r.optionalInt("graph_height");
     panel.graphWindow = r.optionalNumber("graph_window");
     panel.graphWidth = r.optionalInt("graph_width");
@@ -569,6 +570,8 @@ toml::table toToml(const PanelConfig &panel) {
     table.insert("hostname_color", std::string(tomlName(panel.hostnameColor)));
     table.insert("kernel_color", std::string(tomlName(panel.kernelColor)));
     table.insert("show_label", panel.showLabel);
+    if (panel.showIcon)
+        table.insert("show_icon", *panel.showIcon);
     if (panel.graphHeight)
         table.insert("graph_height", *panel.graphHeight);
     if (panel.graphWindow)

@@ -137,6 +137,8 @@ struct PanelConfig {
     TextColor hostnameColor = TextColor::Muted;
     TextColor kernelColor = TextColor::Muted;
     bool showLabel = true;
+    /// Uptime only: hide the glyph and centre the value. Unset keeps the icon.
+    std::optional<bool> showIcon;
     std::optional<int> graphHeight;
     std::optional<double> graphWindow;
     std::optional<int> graphWidth;

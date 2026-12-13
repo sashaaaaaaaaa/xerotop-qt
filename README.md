@@ -197,6 +197,8 @@ show_label = true                   # false = drop the "CPU" header row
 # graph_window = 60                 # optional per-panel graph window (seconds)
 # ... cores, memory, gpu, disk, net, sensors, weather, mail, uptime, keyboard,
 #     battery, volume, brightness, top, tasks, tray
+# uptime: show_icon = true          # false = hide the glyph, centre the reading
+#         show_load = false         # add 1 / 5 / 15 min load averages
 ```
 
 ## Architecture

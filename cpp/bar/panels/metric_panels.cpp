@@ -442,17 +442,22 @@ std::optional<Panel> buildUptime(const PanelConfig &config, const PanelContext &
     auto *icon = panelLabel(QStringLiteral("\uF250"), "meter-icon");
     icon->setFixedWidth(iconWidthFor(context.theme));
     icon->setAlignment(Qt::AlignCenter);
+    const bool showIcon = config.showIcon.value_or(true);
     auto *value = panelLabel(QStringLiteral("--"), "value");
-    value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    value->setAlignment(showIcon ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignCenter);
     value->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     rowLayout->addWidget(icon);
     rowLayout->addWidget(value, 1);
+    // Without the icon the reading is the whole panel, so centre it instead
+    // of leaving it pressed against the right edge.
+    if (!showIcon)
+        icon->setVisible(false);
     layout->addWidget(row);
 
     QLabel *load = nullptr;
     if (config.showLoad) {
         load = subLabel();
-        load->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        load->setAlignment(showIcon ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignCenter);
         layout->addWidget(load);
     }
 

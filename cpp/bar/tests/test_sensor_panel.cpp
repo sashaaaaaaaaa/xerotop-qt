@@ -45,7 +45,8 @@ struct Built {
     std::optional<xerotop::Panel> panel;
 };
 
-std::unique_ptr<Built> buildPanel(const std::string &kind, int thickness) {
+std::unique_ptr<Built> buildPanel(const std::string &kind, int thickness,
+                                  std::optional<bool> showIcon = std::nullopt) {
     auto built = std::make_unique<Built>();
     built->config = xerotop::defaultConfig();
     built->config.panel.clear();
@@ -56,6 +57,7 @@ std::unique_ptr<Built> buildPanel(const std::string &kind, int thickness) {
     panelConfig.kind = kind;
     panelConfig.graph = true;
     panelConfig.showLabel = true;
+    panelConfig.showIcon = showIcon;
 
     xerotop::PanelContext context{
         built->config, built->theme, false, true,
@@ -259,6 +261,37 @@ void testAllPanelsAt100() {
     }
 }
 
+void testUptimeIcon() {
+    const auto roleLabel = [](QWidget *root, const char *role) -> QLabel * {
+        for (QLabel *label : root->findChildren<QLabel *>()) {
+            if (label->property("role").toString() == QLatin1String(role))
+                return label;
+        }
+        return nullptr;
+    };
+
+    auto withIcon = buildPanel("uptime", 136);
+    QWidget *withRoot = layoutPanel(*withIcon, 136);
+    QLabel *withGlyph = roleLabel(withRoot, "meter-icon");
+    QLabel *withValue = roleLabel(withRoot, "value");
+    check(withGlyph != nullptr && !withGlyph->isHidden(), "uptime shows its icon by default");
+    check(withValue != nullptr && (withValue->alignment() & Qt::AlignRight),
+          "uptime value is right-aligned beside the icon");
+
+    auto withoutIcon = buildPanel("uptime", 136, false);
+    QWidget *root = layoutPanel(*withoutIcon, 136);
+    QLabel *glyph = roleLabel(root, "meter-icon");
+    QLabel *value = roleLabel(root, "value");
+    check(glyph != nullptr && glyph->isHidden(), "hiding the uptime icon hides the glyph");
+    check(value != nullptr && (value->alignment() & Qt::AlignHCenter),
+          "uptime value is centred without the icon");
+    if (value) {
+        const QRect rect(value->mapTo(root, QPoint(0, 0)), value->size());
+        check(std::abs(rect.center().x() - root->width() / 2) <= 2,
+              "centred uptime sits in the middle of the panel");
+    }
+}
+
 void testElidedLabel() {
     xerotop::ElidedLabel label;
     label.setProperty("role", "sub");
@@ -282,6 +315,7 @@ int main(int argc, char **argv) {
 
     testSensors();
     testAllPanelsAt100();
+    testUptimeIcon();
     testElidedLabel();
 
     if (failures == 0)

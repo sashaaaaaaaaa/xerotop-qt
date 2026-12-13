@@ -604,6 +604,14 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
                     window->markDirty(QStringLiteral("panel"));
                 });
     } else if (kind == QLatin1String("uptime")) {
+        addCheck(form, QObject::tr("Show icon"),
+                 window->doc().getBool(
+                     panelPath(index, QStringLiteral("show_icon")).toStdString(), true),
+                 [window, index](bool on) {
+                     window->doc().setBool(
+                         panelPath(index, QStringLiteral("show_icon")).toStdString(), on);
+                     window->markDirty(QStringLiteral("panel"));
+                 });
         addCheck(form, QObject::tr("Show load averages (1 / 5 / 15 min)"),
                  window->doc().getBool(
                      panelPath(index, QStringLiteral("show_load")).toStdString(), false),

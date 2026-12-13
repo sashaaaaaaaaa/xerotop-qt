@@ -160,6 +160,29 @@ void testTolerantParsing() {
     CHECK_EQ(roundTripped, config);
 }
 
+void testUptimeIconOption() {
+    Diagnostics diagnostics;
+    const Config config = parseConfigText(
+        "[[panel]]\ntype = \"uptime\"\nshow_icon = false\nshow_load = true\n", &diagnostics,
+        true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.panel.size(), std::size_t(1));
+    CHECK_EQ(config.panel[0].showIcon, std::optional<bool>(false));
+
+    // Only an explicitly configured icon state is written back, so saving a
+    // config that never mentions it leaves the key out.
+    const std::string text = toTomlText(config);
+    CHECK(text.find("show_icon = false") != std::string::npos);
+    const Config roundTripped = parseConfigText(text, &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(roundTripped, config);
+
+    const Config defaults = parseConfigText("[[panel]]\ntype = \"uptime\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(defaults.panel[0].showIcon, std::nullopt);
+    CHECK(toTomlText(defaults).find("show_icon") == std::string::npos);
+}
+
 void testStrictAndLenientFailures() {
     {
         Diagnostics diagnostics;
@@ -827,6 +850,7 @@ int main() {
     testDefaults();
     testStarterDocument();
     testTolerantParsing();
+    testUptimeIconOption();
     testStrictAndLenientFailures();
     testEnumAndLengthParsing();
     testThemes();
