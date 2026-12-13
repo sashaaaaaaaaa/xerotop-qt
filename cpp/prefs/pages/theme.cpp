@@ -1,6 +1,7 @@
 #include "theme.h"
 
 #include <QColorDialog>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFont>
@@ -86,6 +87,15 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     form->addRow(tr("Small (sub-values, date)"), m_small);
     form->addRow(tr("Normal (labels, values)"), m_normal);
     form->addRow(tr("Large (clock)"), m_large);
+
+    m_labelBold = new QCheckBox(tr("Bold"));
+    m_labelBold->setObjectName(QStringLiteral("theme.label_bold"));
+    m_labelBold->setToolTip(tr("Bold the label role (krellix leaves labels normal)."));
+    m_valueBold = new QCheckBox(tr("Bold"));
+    m_valueBold->setObjectName(QStringLiteral("theme.value_bold"));
+    m_valueBold->setToolTip(tr("Bold the value role (krellix bolds values)."));
+    form->addRow(tr("Label weight"), m_labelBold);
+    form->addRow(tr("Value weight"), m_valueBold);
 
     auto *separator = new QFrame;
     separator->setFrameShape(QFrame::HLine);
@@ -306,6 +316,16 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
             m_window->themeEdited();
         });
     };
+    const auto bindThemeCheck = [this](QCheckBox *check, const char *path) {
+        connect(check, &QCheckBox::toggled, this, [this, path](bool checked) {
+            if (loading())
+                return;
+            m_window->themeDoc().setBool(path, checked);
+            m_window->themeEdited();
+        });
+    };
+    bindThemeCheck(m_labelBold, "label_bold");
+    bindThemeCheck(m_valueBold, "value_bold");
     bindThemeSwatch(m_gridColor, "graph.grid_color");
     bindThemeSwatch(m_trackColor, "meter.track");
     bindThemeSwatch(m_indicatorColor, "meter.indicator");
@@ -398,6 +418,9 @@ void ThemePage::reload() {
         doc().getInt("font.normal", theme.getInt("font_normal", 12))));
     m_large->setValue(static_cast<int>(
         doc().getInt("font.large", theme.getInt("font_large", 18))));
+
+    m_labelBold->setChecked(theme.getBool("label_bold", Theme{}.labelBold));
+    m_valueBold->setChecked(theme.getBool("value_bold", Theme{}.valueBold));
 
     const auto fields = themeColorFields();
     for (int i = 0; i < static_cast<int>(fields.size()) && i < static_cast<int>(m_swatches.size());

@@ -380,6 +380,8 @@ void testThemeMetrics() {
 
     const std::string text = R"(
 font_family = "FiraCode Nerd Font Mono"
+label_bold = false
+value_bold = true
 [metrics]
 panel_padding = 6
 panel_spacing = 3
@@ -404,6 +406,8 @@ indicator = "#aabbcc"
     Diagnostics diagnostics;
     const Theme parsed = parseThemeText(text, &diagnostics, true);
     CHECK(diagnostics.ok());
+    CHECK(!parsed.labelBold);
+    CHECK(parsed.valueBold);
     CHECK_EQ(parsed.metrics.panelPadding, 6);
     CHECK_EQ(parsed.metrics.panelSpacing, 3);
     CHECK_EQ(parsed.metrics.rowSpacing, 5);
@@ -436,6 +440,11 @@ indicator = "#aabbcc"
     const Theme lenient = parseThemeText("[metrics]\npanel_padding = \"wide\"\n", nullptr, false);
     CHECK_EQ(lenient.metrics.panelPadding, 4);
 
+    Diagnostics wrongWeight;
+    parseThemeText("label_bold = \"yes\"\n", &wrongWeight, true);
+    CHECK(!wrongWeight.ok());
+    CHECK(parseThemeText("label_bold = \"yes\"\n").labelBold);
+
     Diagnostics unknownStyle;
     const Theme fallback = parseThemeText("[meter]\nstyle = \"glow\"\n", &unknownStyle, true);
     CHECK(!unknownStyle.ok());
@@ -446,6 +455,10 @@ indicator = "#aabbcc"
     CHECK(defaultsText.find("[metrics]") == std::string::npos);
     CHECK(defaultsText.find("[graph]") == std::string::npos);
     CHECK(defaultsText.find("[meter]") == std::string::npos);
+    CHECK(defaults.labelBold);
+    CHECK(!defaults.valueBold);
+    CHECK(defaultsText.find("label_bold") == std::string::npos);
+    CHECK(defaultsText.find("value_bold") == std::string::npos);
 }
 
 void testThemeSurfaces() {

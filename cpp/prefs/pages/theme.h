@@ -9,6 +9,7 @@
 #include "page.h"
 
 class QComboBox;
+class QCheckBox;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
@@ -48,6 +49,8 @@ private:
     QSpinBox *m_small = nullptr;
     QSpinBox *m_normal = nullptr;
     QSpinBox *m_large = nullptr;
+    QCheckBox *m_labelBold = nullptr;
+    QCheckBox *m_valueBold = nullptr;
     QGridLayout *m_grid = nullptr;
     std::vector<ColorSwatch *> m_swatches;
     SliderRow *m_graphOpacity = nullptr;

@@ -86,15 +86,20 @@ double jsonDouble(const QJsonObject &object, const char *key, double fallback) {
 
 /// A krellix colour value: either a CSS string or a gradient object whose stops
 /// are [position, "#rrggbb"]. xerotop-qt paints flat colours, so a gradient is
-/// approximated by the stop nearest the middle of the ramp.
+/// approximated by an area-weighted average of its stops: each stop counts for
+/// half the ramp on either side of it, so a very short segment cannot outweigh
+/// a long one the way "the stop nearest the middle" did.
 QColor jsonColor(const QJsonValue &value) {
     if (value.isString())
         return QColor(value.toString());
     if (!value.isObject())
         return {};
     const QJsonArray stops = value.toObject().value(QStringLiteral("stops")).toArray();
-    QColor best;
-    double bestDistance = 2.0;
+    struct Stop {
+        double position = 0.0;
+        QColor color;
+    };
+    std::vector<Stop> sorted;
     for (const QJsonValue &stop : stops) {
         const QJsonArray pair = stop.toArray();
         if (pair.size() < 2)
@@ -102,20 +107,86 @@ QColor jsonColor(const QJsonValue &value) {
         const QColor color(pair.at(1).toString());
         if (!color.isValid())
             continue;
-        const double distance = std::abs(pair.at(0).toDouble(0.5) - 0.5);
-        if (distance < bestDistance) {
-            bestDistance = distance;
-            best = color;
+        double position = pair.at(0).toDouble(0.5);
+        if (!std::isfinite(position))
+            position = 0.5;
+        sorted.push_back({std::clamp(position, 0.0, 1.0), color});
+    }
+    if (sorted.empty())
+        return {};
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const Stop &left, const Stop &right) {
+                         return left.position < right.position;
+                     });
+    if (sorted.size() == 1)
+        return sorted.front().color;
+
+    double totalWeight = 0.0;
+    double red = 0.0;
+    double green = 0.0;
+    double blue = 0.0;
+    double alpha = 0.0;
+    for (std::size_t i = 0; i < sorted.size(); ++i) {
+        const double before =
+            i > 0 ? sorted[i].position - sorted[i - 1].position : 0.0;
+        const double after =
+            i + 1 < sorted.size() ? sorted[i + 1].position - sorted[i].position : 0.0;
+        const double weight = (before + after) / 2.0;
+        totalWeight += weight;
+        red += sorted[i].color.redF() * weight;
+        green += sorted[i].color.greenF() * weight;
+        blue += sorted[i].color.blueF() * weight;
+        alpha += sorted[i].color.alphaF() * weight;
+    }
+    if (totalWeight <= 0.0) {
+        // Every stop sits at the same position; average them equally.
+        totalWeight = static_cast<double>(sorted.size());
+        for (const Stop &stop : sorted) {
+            red += stop.color.redF();
+            green += stop.color.greenF();
+            blue += stop.color.blueF();
+            alpha += stop.color.alphaF();
         }
     }
-    return best;
+    QColor color;
+    color.setRgbF(static_cast<float>(std::clamp(red / totalWeight, 0.0, 1.0)),
+                  static_cast<float>(std::clamp(green / totalWeight, 0.0, 1.0)),
+                  static_cast<float>(std::clamp(blue / totalWeight, 0.0, 1.0)),
+                  static_cast<float>(std::clamp(alpha / totalWeight, 0.0, 1.0)));
+    return color;
 }
 
-/// A colour from `object[key]`, normalised to #rrggbb. Invalid or missing
-/// values keep the built-in default.
+/// A colour and its own alpha. krellix packs opacity into the colour, while
+/// xerotop keeps a separate opacity field for most surfaces.
+struct ColorRgba {
+    QString hex;
+    double alpha = 1.0;
+
+    bool valid() const { return !hex.isEmpty(); }
+};
+
+ColorRgba rgbaColor(const QJsonObject &object, const char *key) {
+    const QColor color = jsonColor(object.value(QLatin1String(key)));
+    if (!color.isValid())
+        return {};
+    return {color.name(QColor::HexRgb), color.alphaF()};
+}
+
+/// A colour from `object[key]`, normalised to #rrggbb (alpha dropped). Invalid
+/// or missing values keep the built-in default.
 QString hexColor(const QJsonObject &object, const char *key) {
     const QColor color = jsonColor(object.value(QLatin1String(key)));
     return color.isValid() ? color.name(QColor::HexRgb) : QString();
+}
+
+bool jsonBool(const QJsonObject &object, const char *key, bool fallback) {
+    const QJsonValue value = object.value(QLatin1String(key));
+    return value.isBool() ? value.toBool() : fallback;
+}
+
+/// krellix's Krell::sizeHint() slims the requested height to two thirds.
+int slimMeterHeight(int height) {
+    return std::clamp(static_cast<int>(std::lround(height * 2.0 / 3.0)), 2, 64);
 }
 
 /// krellix screens are laid out in points; xerotop-qt font sizes are pixels.
@@ -292,6 +363,19 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
 
     Theme theme = defaultTheme();
     theme.surfaces = ThemeSurfaces{};
+    // A sparse krellix theme still renders with krellix's defaults: start from
+    // those instead of letting missing keys inherit xerotop's smaller charts,
+    // disabled grid and borderless panels.
+    theme.metrics.panelPadding = 4;
+    theme.metrics.panelSpacing = 2;
+    theme.metrics.panelBorder = 1;
+    theme.metrics.chartHeight = 32;
+    theme.metrics.chartGridLines = 5;
+    theme.metrics.chartGridWidth = 1;
+    theme.metrics.iconWidth = 16;
+    theme.metrics.meterHeight = slimMeterHeight(8);
+    // Krellix fills single-series chart areas with alpha 110/255.
+    theme.graph.fillOpacity = 110.0 / 255.0;
     std::set<std::string> ignored;
 
     // ---- colours ---------------------------------------------------------
@@ -316,19 +400,28 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
     applyColor("panel_bg", &theme.background);
     applyColor("text_primary", &theme.foreground);
     applyColor("text_secondary", &theme.label);
-    applyColor("krell_track", &theme.meter.track);
     applyColor("krell_indicator", &theme.meter.indicator);
     applyColor("chart_line_cpu", &theme.green);
     applyColor("chart_line_mem", &theme.violet);
     applyColor("chart_line_net_rx", &theme.cyan);
     applyColor("chart_line_net_tx", &theme.amber);
     applyColor("chart_line_disk", &theme.red);
-    if (const QString color = hexColor(colors, "chart_bg"); !color.isEmpty()) {
-        theme.graphBackground = color.toStdString();
-        theme.graphBackgroundOpacity = 1.0;
+
+    // Grid, track and chart background carry their own alpha in krellix. Keep
+    // it instead of snapping them to xerotop's faint defaults; an opaque
+    // #rrggbb becomes opacity 1.0, and an absent key keeps the default.
+    if (const ColorRgba color = rgbaColor(colors, "chart_bg"); color.valid()) {
+        theme.graphBackground = color.hex.toStdString();
+        theme.graphBackgroundOpacity = color.alpha;
     }
-    if (const QString color = hexColor(colors, "chart_grid"); !color.isEmpty())
-        theme.graph.gridColor = color.toStdString();
+    if (const ColorRgba color = rgbaColor(colors, "krell_track"); color.valid()) {
+        theme.meter.track = color.hex.toStdString();
+        theme.meter.trackOpacity = color.alpha;
+    }
+    if (const ColorRgba color = rgbaColor(colors, "chart_grid"); color.valid()) {
+        theme.graph.gridColor = color.hex.toStdString();
+        theme.graph.gridOpacity = color.alpha;
+    }
     if (colors.contains(QStringLiteral("net_krell_track")) ||
         colors.contains(QStringLiteral("net_krell_indicator")))
         ignored.insert("network krell colours");
@@ -353,9 +446,14 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
     const int labelPoints = jsonInt(labelFont, "size", 0);
     if (labelPoints > 0)
         theme.fontSmall = pointsToPixels(labelPoints);
-    const int valuePoints = jsonInt(fonts.value(QStringLiteral("value")).toObject(), "size", 0);
+    const QJsonObject valueFont = fonts.value(QStringLiteral("value")).toObject();
+    const int valuePoints = jsonInt(valueFont, "size", 0);
     if (valuePoints > 0)
         theme.fontNormal = pointsToPixels(valuePoints);
+    // Krellix bolds values and leaves labels normal, the opposite of xerotop's
+    // historical default. Missing blocks keep the krellix convention.
+    theme.labelBold = jsonBool(labelFont, "bold", false);
+    theme.valueBold = jsonBool(valueFont, "bold", true);
     // xerotop-qt's large size drives the clock; krellix keeps it in `time`.
     const int timePoints = jsonInt(fonts.value(QStringLiteral("time")).toObject(), "size", 0);
     const int titlePoints =
@@ -383,11 +481,10 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
         jsonInt(metrics, "chart_grid_width", theme.metrics.chartGridWidth), 1, 4);
     theme.metrics.iconWidth =
         std::clamp(jsonInt(metrics, "panel_icon_size", theme.metrics.iconWidth), 8, 32);
-    int meterHeight = jsonInt(metrics, "meter_height", 0);
-    if (meterHeight <= 0)
-        meterHeight = jsonInt(metrics, "krell_height", 0);
-    if (meterHeight > 0)
-        theme.metrics.meterHeight = std::clamp(meterHeight, 1, 64);
+    int meterSource = jsonInt(metrics, "meter_height", 0);
+    if (meterSource <= 0)
+        meterSource = jsonInt(metrics, "krell_height", 8);
+    theme.metrics.meterHeight = slimMeterHeight(meterSource);
 
     // ---- surfaces --------------------------------------------------------
     const QJsonObject images = root.value(QStringLiteral("images")).toObject();
@@ -397,8 +494,6 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
         const QJsonObject object = surfaces.value(QStringLiteral("panel_bg")).toObject();
         if (auto surface = objectSurface(object, SurfaceMode::Stretch))
             theme.surfaces.panel = std::move(*surface);
-        if (object.contains(QStringLiteral("overlays")))
-            ignored.insert("panel surface overlays");
     } else if (auto ref = imageRef(images.value(QStringLiteral("panel_bg")))) {
         theme.surfaces.panel = surfaceFrom(*ref);
     }
@@ -422,17 +517,28 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
     }
 
     for (const QString &key : surfaces.keys()) {
-        if (key != QLatin1String("panel_bg") && key != QLatin1String("chart_bg")) {
+        const QJsonObject object = surfaces.value(key).toObject();
+        if (object.contains(QStringLiteral("overlays")))
+            ignored.insert("surface overlays");
+        if (key == QLatin1String("panel_bg") || key == QLatin1String("chart_bg"))
+            continue;
+        if (key == QLatin1String("panel_bg_top"))
+            ignored.insert("top banner");
+        else if (key.startsWith(QLatin1String("panel_bg_")))
+            ignored.insert("per-panel surfaces");
+        else
             ignored.insert("extra surfaces");
-            break;
-        }
     }
     for (const QString &key : images.keys()) {
-        if (key != QLatin1String("panel_bg") && key != QLatin1String("krell_track") &&
-            key != QLatin1String("krell") && key != QLatin1String("chart_bg")) {
+        if (key == QLatin1String("panel_bg") || key == QLatin1String("krell_track") ||
+            key == QLatin1String("krell") || key == QLatin1String("chart_bg"))
+            continue;
+        if (key.startsWith(QLatin1String("frame_")))
+            ignored.insert("frame strips");
+        else if (key.startsWith(QLatin1String("panel_icon_")))
+            ignored.insert("panel icons");
+        else
             ignored.insert("extra images");
-            break;
-        }
     }
     bool hasShadow = false;
     for (const QString &key : textStyles.keys()) {
@@ -442,7 +548,7 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
     if (hasShadow)
         ignored.insert("text shadows");
     if (fs::is_regular_file(source / "animation.json", ec))
-        ignored.insert("animation");
+        ignored.insert("animation.json");
 
     // ---- assets ----------------------------------------------------------
     std::set<std::string> assets;

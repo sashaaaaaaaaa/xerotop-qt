@@ -118,6 +118,10 @@ Required fields (see any theme or `Theme::default()`): `font_family`, `backgroun
 violet`, `led_on`, `graph_background`, `graph_background_opacity`. Use a Nerd Font
 for `font_family` or the glyphs render as tofu (default: `FiraCode Nerd Font Mono`).
 
+Two optional top-level keys set the text-role weights: `label_bold` (default
+`true`) and `value_bold` (default `false`). Krellix imports flip both, and the
+keys are only written when they differ from those defaults.
+
 Optional style tables (omitted = current defaults, so old themes render
 unchanged). All three apply live through `BarWindow::restyle()` — no panel
 rebuild, graph history survives:
@@ -226,12 +230,14 @@ subset to a native pack under `themes/<name>/`, and copies only referenced
 assets. It is not a krellix runtime and does not promise pixel-identical
 results. `colors`, `fonts`, flat `images` (`panel_bg`, `chart_bg`,
 `krell_track`, `krell` with frames), `surfaces.panel_bg`/`chart_bg` and
-`metrics` are mapped; gradient colours are approximated by the middle stop.
-Panel-specific surfaces/overlays, frame strips, panel icons, text shadows,
-network-only krell colours and `animation.json` are reported in the status line
-as not imported. Asset paths must canonicalize inside the source directory;
-collisions ask for another name, and a failed import removes the partial pack.
-There is no gkrellm importer.
+`metrics` are mapped; gradient colours are approximated by an area-weighted
+average of the stops (and keep their own alpha). Imports start from krellix's
+metric defaults and slim meters to two thirds of `krell_height`.
+Panel-specific surfaces/overlays, top banners, frame strips, panel icons, text
+shadows, network-only krell colours and `animation.json` are reported in the
+status line as not imported. Asset paths must canonicalize inside the source
+directory; collisions ask for another name, and a failed import removes the
+partial pack. There is no gkrellm importer.
 
 ## Packaging
 

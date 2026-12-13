@@ -109,6 +109,10 @@ struct Theme {
     int fontSmall = 10;
     int fontNormal = 12;
     int fontLarge = 18;
+    /// Font weights per text role. Defaults reproduce the historical look
+    /// (bold labels, normal values); krellix uses the opposite convention.
+    bool labelBold = true;
+    bool valueBold = false;
     std::string green = "#66ff66";
     std::string cyan = "#66ccff";
     std::string amber = "#ffbf4d";

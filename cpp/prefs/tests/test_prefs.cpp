@@ -1,6 +1,7 @@
 // Exercises the in-process prefs window against a real BarController: live
 // applies, theme edits and the comment-preserving save path.
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -223,10 +224,28 @@ int main(int argc, char **argv) {
             window.applyNow();
             CHECK(controller.theme().meter.style == MeterStyle::Flat);
         }
+        auto *labelBold = themePage->findChild<QCheckBox *>(QStringLiteral("theme.label_bold"));
+        auto *valueBold = themePage->findChild<QCheckBox *>(QStringLiteral("theme.value_bold"));
+        CHECK(labelBold != nullptr);
+        CHECK(valueBold != nullptr);
+        if (labelBold) {
+            labelBold->setChecked(false);
+            window.applyNow();
+            CHECK(!controller.theme().labelBold);
+        }
+        if (valueBold) {
+            valueBold->setChecked(true);
+            window.applyNow();
+            CHECK(controller.theme().valueBold);
+        }
         // A reload re-reads the active theme document, including the edits.
         themePage->reload();
         if (padding)
             CHECK_EQ(padding->value(), 9);
+        if (labelBold)
+            CHECK(!labelBold->isChecked());
+        if (valueBold)
+            CHECK(valueBold->isChecked());
     }
 
     // ---- krellix import ---------------------------------------------------
@@ -246,18 +265,21 @@ int main(int argc, char **argv) {
       "gradient": "linear",
       "stops": [[0.0, "#000000"], [0.5, "#112233"], [1.0, "#ffffff"]]
     },
-    "chart_bg": "#0a0a0a",
+    "chart_bg": "#800a0a0a",
     "chart_grid": "#334455",
     "text_primary": "#eeeeee",
     "text_secondary": "#999999",
-    "krell_track": "#222222",
+    "text_clock": "#abcdef",
+    "krell_track": "#80222222",
     "krell_indicator": "#ff0000",
     "chart_line_cpu": "#00ff00",
+    "panel_border": "#556677",
+    "text_meter_bg": "#010203",
     "net_krell_track": "#123456"
   },
   "fonts": {
-    "label": {"family": "Inter", "size": 9},
-    "value": {"family": "Inter", "size": 10},
+    "label": {"family": "Inter", "size": 9, "bold": false},
+    "value": {"family": "Inter", "size": 10, "bold": true},
     "time": {"family": "Inter", "size": 12}
   },
   "metrics": {
@@ -293,9 +315,12 @@ int main(int argc, char **argv) {
     CHECK(imported.ok);
     CHECK_EQ(imported.name, std::string("krellix-sample"));
     CHECK(imported.notes.find("network krell colours") != std::string::npos);
-    CHECK(imported.notes.find("extra surfaces") != std::string::npos);
+    CHECK(imported.notes.find("per-panel surfaces") != std::string::npos);
     CHECK(imported.notes.find("text shadows") != std::string::npos);
     CHECK(imported.notes.find("gradient colours approximated") != std::string::npos);
+    CHECK(imported.notes.find("panel border colour") != std::string::npos);
+    CHECK(imported.notes.find("clock text colour") != std::string::npos);
+    CHECK(imported.notes.find("text meter background") != std::string::npos);
 
     const std::filesystem::path importedPack = themesDir() / "krellix-sample";
     CHECK(std::filesystem::exists(importedPack / "theme.toml"));
@@ -307,26 +332,34 @@ int main(int argc, char **argv) {
     CHECK(!std::filesystem::exists(importedPack / "assets" / "cpu.png"));
 
     const Theme importedTheme = resolveTheme("krellix-sample");
-    CHECK_EQ(importedTheme.background, std::string("#112233"));
+    // The three-stop gradient is now an area-weighted average (0.25 / 0.5 /
+    // 0.25), not the stop nearest the middle.
+    CHECK_EQ(importedTheme.background, std::string("#485159"));
     CHECK_EQ(importedTheme.foreground, std::string("#eeeeee"));
     CHECK_EQ(importedTheme.label, std::string("#999999"));
     CHECK_EQ(importedTheme.graphBackground, std::string("#0a0a0a"));
-    CHECK(importedTheme.graphBackgroundOpacity == 1.0);
+    CHECK(std::abs(importedTheme.graphBackgroundOpacity - 128.0 / 255.0) < 1e-6);
     CHECK_EQ(importedTheme.graph.gridColor, std::string("#334455"));
+    CHECK(importedTheme.graph.gridOpacity == 1.0);
+    CHECK(std::abs(importedTheme.graph.fillOpacity - 110.0 / 255.0) < 1e-6);
     CHECK_EQ(importedTheme.meter.track, std::string("#222222"));
+    CHECK(std::abs(importedTheme.meter.trackOpacity - 128.0 / 255.0) < 1e-6);
     CHECK_EQ(importedTheme.meter.indicator, std::string("#ff0000"));
     CHECK_EQ(importedTheme.green, std::string("#00ff00"));
     CHECK_EQ(importedTheme.fontFamily, std::string("Inter"));
     CHECK_EQ(importedTheme.fontSmall, 12);
     CHECK_EQ(importedTheme.fontNormal, 13);
     CHECK_EQ(importedTheme.fontLarge, 16);
+    CHECK(!importedTheme.labelBold);
+    CHECK(importedTheme.valueBold);
     CHECK_EQ(importedTheme.metrics.panelPadding, 6);
     CHECK_EQ(importedTheme.metrics.panelBorder, 2);
     CHECK_EQ(importedTheme.metrics.chartHeight, 48);
     CHECK_EQ(importedTheme.metrics.chartGridLines, 3);
     CHECK_EQ(importedTheme.metrics.chartGridWidth, 2);
     CHECK_EQ(importedTheme.metrics.iconWidth, 16);
-    CHECK_EQ(importedTheme.metrics.meterHeight, 10);
+    // krell_height 10 is slimmed to two thirds, as Krell::sizeHint() does.
+    CHECK_EQ(importedTheme.metrics.meterHeight, 7);
     CHECK(importedTheme.surfaces.panel.has_value());
     if (importedTheme.surfaces.panel) {
         CHECK_EQ(importedTheme.surfaces.panel->mode, SurfaceMode::NineSlice);
@@ -394,6 +427,65 @@ int main(int argc, char **argv) {
     const ThemeImportResult noJsonResult = importKrellixTheme(noJson.string());
     CHECK(!noJsonResult.ok);
     CHECK(noJsonResult.error.find("theme.json") != std::string::npos);
+
+    // A sparse theme inherits krellix's defaults, not xerotop's.
+    const auto sparse = writeBadTheme("sparse-defaults",
+                                      R"json({"colors":{"panel_bg":"#101010"}})json");
+    const ThemeImportResult sparseResult = importKrellixTheme(sparse.string());
+    CHECK(sparseResult.ok);
+    const Theme sparseTheme = resolveTheme("sparse-defaults");
+    CHECK_EQ(sparseTheme.metrics.panelPadding, 4);
+    CHECK_EQ(sparseTheme.metrics.panelSpacing, 2);
+    CHECK_EQ(sparseTheme.metrics.panelBorder, 1);
+    CHECK_EQ(sparseTheme.metrics.chartHeight, 32);
+    CHECK_EQ(sparseTheme.metrics.chartGridLines, 5);
+    CHECK_EQ(sparseTheme.metrics.chartGridWidth, 1);
+    CHECK_EQ(sparseTheme.metrics.iconWidth, 16);
+    CHECK_EQ(sparseTheme.metrics.meterHeight, 5);
+    CHECK(std::abs(sparseTheme.graph.fillOpacity - 110.0 / 255.0) < 1e-6);
+    // Absent grid/track keys keep xerotop's faint defaults, while absent font
+    // weights use krellix's convention (normal labels, bold values).
+    CHECK_EQ(sparseTheme.graph.gridColor, std::string("#667788"));
+    CHECK(sparseTheme.graph.gridOpacity == 0.18);
+    CHECK(sparseTheme.meter.trackOpacity == 0.10);
+    CHECK(!sparseTheme.labelBold);
+    CHECK(sparseTheme.valueBold);
+
+    // krell_height is slimmed, so 12 becomes 8.
+    const auto taller = writeBadTheme("krell-height",
+                                      R"json({"metrics":{"krell_height":12}})json");
+    CHECK(importKrellixTheme(taller.string()).ok);
+    CHECK_EQ(resolveTheme("krell-height").metrics.meterHeight, 8);
+
+    // A narrow gradient segment cannot dominate a long one: the red stop at
+    // 0.05 covers half the ramp, so it still contributes to the average instead
+    // of being skipped as "not the middle stop".
+    const auto gradient = writeBadTheme("gradient-weight", R"json({
+      "colors": {"panel_bg": {"stops": [[0.0, "#000000"], [0.05, "#ff0000"],
+                                        [1.0, "#000000"]]}}
+    })json");
+    CHECK(importKrellixTheme(gradient.string()).ok);
+    CHECK_EQ(resolveTheme("gradient-weight").background, std::string("#800000"));
+
+    // Each unmapped krellix feature is reported by name.
+    const auto notesTheme = writeBadTheme("notes-check", R"json({
+      "colors": {"panel_border": "#111111", "text_clock": "#ffffff",
+                 "text_meter_bg": "#000000", "net_krell_track": "#123456"},
+      "surfaces": {"panel_bg_top": {"image": "top.png"},
+                   "panel_bg_host": {"image": "host.png"},
+                   "weird": {"image": "x.png"}},
+      "images": {"frame_top": "frame.png", "panel_icon_cpu": "cpu.png",
+                 "mystery": "mystery.png"},
+      "text_styles": {"text_primary": {"color": "#ffffff",
+                                       "shadow": {"x": 1, "y": 1, "color": "#00000080"}}}
+    })json");
+    const ThemeImportResult notesResult = importKrellixTheme(notesTheme.string());
+    CHECK(notesResult.ok);
+    for (const char *note :
+         {"top banner", "per-panel surfaces", "extra surfaces", "frame strips", "panel icons",
+          "extra images", "text shadows", "panel border colour", "clock text colour",
+          "text meter background", "network krell colours"})
+        CHECK(notesResult.notes.find(note) != std::string::npos);
 
     // ---- floating placement ----------------------------------------------
     // The bar owns its placement and persists a drag itself. Prefs rebases

@@ -46,6 +46,8 @@ theme is written back.
 | `font_small` | `10` | Sub-values, dates (px) |
 | `font_normal` | `12` | Labels and values (px) |
 | `font_large` | `18` | Clock (px) |
+| `label_bold` | `true` | Bold the label role |
+| `value_bold` | `false` | Bold the value role |
 | `background` | `#101014` | Bar/panel background |
 | `foreground` | `#ccddee` | Primary text |
 | `label` | `#99aabb` | Secondary text / header accent |
@@ -164,15 +166,17 @@ reference into `~/.config/xerotop-qt/themes/<name>/`, then writes a native
   runtime and does not promise pixel-identical results.
 - A name collision asks for another name; an existing theme is never
   overwritten. A failed import removes the partial pack.
-- Mapped: `colors` (including `text_styles` text colours), `fonts` (points
-  converted to pixels at `×4/3`), `metrics`, flat `images` (`panel_bg`,
-  `chart_bg`, `krell_track`, `krell` with frames), `surfaces.panel_bg` and
-  `surfaces.chart_bg`.
-- Gradient colours are approximated by the stop nearest the middle of the ramp.
+- Mapped: `colors` (including `text_styles` text colours and per-colour alpha),
+  `fonts` (points converted to pixels at `×4/3`, both role weights), `metrics`
+  (starting from krellix's defaults, meters slimmed to two thirds of
+  `krell_height`), flat `images` (`panel_bg`, `chart_bg`, `krell_track`,
+  `krell` with frames), `surfaces.panel_bg` and `surfaces.chart_bg`. The chart
+  fill opacity follows krellix's `110/255`.
+- Gradient colours are approximated by an area-weighted average of their stops.
 - Ignored and reported in the status line: per-panel surfaces and overlays,
-  frame strips, panel icons, network-only krell colours, text shadows,
-  `animation.json`, clock text colour, panel border colour, and text meter
-  backgrounds.
+  top banner, frame strips, panel icons, network-only krell colours, text
+  shadows, `animation.json`, clock text colour, panel border colour, and text
+  meter backgrounds.
 
 **gkrellm theme directories are not parsed.** There is no gkrellm importer;
 krellix is the only supported source format.
@@ -180,8 +184,8 @@ krellix is the only supported source format.
 ## Prefs controls
 
 The Theme tab edits the active theme document live: font family and sizes,
-the palette swatches, appearance metrics (padding/spacing, meter and chart
-height, grid lines/width, icon width, panel border), chart grid colour,
-opacity, line width and fill opacity, and meter style, track colour/opacity and
-indicator colour. **Save theme** writes the preset; **Save + panel colours**
-also bundles sensor colours and header buttons.
+label/value weight, the palette swatches, appearance metrics (padding/spacing,
+meter and chart height, grid lines/width, icon width, panel border), chart grid
+colour, opacity, line width and fill opacity, and meter style, track
+colour/opacity and indicator colour. **Save theme** writes the preset;
+**Save + panel colours** also bundles sensor colours and header buttons.

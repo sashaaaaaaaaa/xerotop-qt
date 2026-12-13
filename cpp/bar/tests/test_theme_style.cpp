@@ -25,6 +25,7 @@
 #include "bar_controller.h"
 #include "bar_window.h"
 #include "panels/panel_util.h"
+#include "style.h"
 #include "theme.h"
 #include "theme_assets.h"
 #include "widgets/meter_widgets.h"
@@ -501,6 +502,34 @@ void testLiveRestyle() {
     check(surfaceHistoryKept, "surface restyle keeps chart history");
 }
 
+QString roleBlock(const QString &css, const char *role) {
+    const QString marker =
+        QStringLiteral("QLabel[role=\"") + QLatin1String(role) + QStringLiteral("\"] {");
+    const int start = css.indexOf(marker);
+    if (start < 0)
+        return {};
+    const int end = css.indexOf(QLatin1Char('}'), start);
+    return end < 0 ? QString() : css.mid(start, end - start);
+}
+
+void testFontWeights() {
+    const xerotop::Config config;
+    xerotop::Theme theme;
+    const QString defaults = xerotop::buildStylesheet(theme, config);
+    check(roleBlock(defaults, "label").contains(QStringLiteral("font-weight: bold")),
+          "labels are bold by default");
+    check(!roleBlock(defaults, "value").contains(QStringLiteral("font-weight: bold")),
+          "values are normal by default");
+
+    theme.labelBold = false;
+    theme.valueBold = true;
+    const QString krellix = xerotop::buildStylesheet(theme, config);
+    check(!roleBlock(krellix, "label").contains(QStringLiteral("font-weight: bold")),
+          "label_bold = false drops the label weight");
+    check(roleBlock(krellix, "value").contains(QStringLiteral("font-weight: bold")),
+          "value_bold = true bolds values");
+}
+
 void testFloatingDrag() {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / "xerotop-qt-drag-test";
@@ -639,6 +668,7 @@ int main(int argc, char **argv) {
     testGraphGrid();
     testMeterStyles();
     testSurfaceWiring();
+    testFontWeights();
     testPanelMetrics();
     testThemeAssets();
     testLiveRestyle();

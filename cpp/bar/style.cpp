@@ -115,6 +115,10 @@ QString buildStylesheet(const Theme &theme, const Config &config) {
     const std::string icon = lightenHex(effective.label, 0.12);
     const std::string bright = lightenHex(effective.foreground, 0.3);
     const std::string background = normalizeHex(effective.background);
+    // Krellix bolds values and leaves labels normal; the defaults here keep the
+    // historical opposite so existing themes are unchanged.
+    const std::string labelWeight = effective.labelBold ? "    font-weight: bold;\n" : "";
+    const std::string valueWeight = effective.valueBold ? "    font-weight: bold;\n" : "";
 
     std::ostringstream css;
     // The root fill is painted by BarWindow::paintEvent (rounded path), not by
@@ -126,12 +130,13 @@ QString buildStylesheet(const Theme &theme, const Config &config) {
         << "QLabel[role=\"label\"] {\n"
         << "    font-family: \"" << font << "\", monospace;\n"
         << "    font-size: " << clampFont(effective.fontNormal) << "px;\n"
-        << "    font-weight: bold;\n"
+        << labelWeight
         << "    color: " << label << ";\n"
         << "}\n"
         << "QLabel[role=\"value\"] {\n"
         << "    font-family: \"" << font << "\", monospace;\n"
         << "    font-size: " << clampFont(effective.fontNormal) << "px;\n"
+        << valueWeight
         << "    color: " << value << ";\n"
         << "}\n"
         << "QLabel[role=\"sub\"] {\n"

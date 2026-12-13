@@ -373,6 +373,8 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
     theme.fontSmall = r.intValue("font_small", theme.fontSmall);
     theme.fontNormal = r.intValue("font_normal", theme.fontNormal);
     theme.fontLarge = r.intValue("font_large", theme.fontLarge);
+    theme.labelBold = r.boolean("label_bold", theme.labelBold);
+    theme.valueBold = r.boolean("value_bold", theme.valueBold);
     theme.green = r.string("green", theme.green);
     theme.cyan = r.string("cyan", theme.cyan);
     theme.amber = r.string("amber", theme.amber);
@@ -516,6 +518,12 @@ toml::table toToml(const Theme &theme) {
     table.insert("font_small", theme.fontSmall);
     table.insert("font_normal", theme.fontNormal);
     table.insert("font_large", theme.fontLarge);
+    // Only the non-default weight is emitted, so existing themes do not grow
+    // new keys.
+    if (theme.labelBold != Theme{}.labelBold)
+        table.insert("label_bold", theme.labelBold);
+    if (theme.valueBold != Theme{}.valueBold)
+        table.insert("value_bold", theme.valueBold);
     table.insert("green", theme.green);
     table.insert("cyan", theme.cyan);
     table.insert("amber", theme.amber);
