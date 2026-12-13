@@ -688,11 +688,16 @@ void setClockDate(QGridLayout *layout, const QString &format) {
         // measures the date row immediately to pick its layout mode. Polish
         // after parenting so the bar's stylesheet is visible to the label.
         label->ensurePolished();
+        // A widget added to an already-visible parent starts hidden, and a
+        // hidden item is ignored by the layout: without this the date row
+        // measures 0 px wide on the first tick and collapses.
+        label->show();
     }
     if (column == 0) {
         auto *label = new QLabel;
         layout->addWidget(label, 0, 0);
         label->ensurePolished();
+        label->show();
     }
 }
 

@@ -217,6 +217,23 @@ int main(int argc, char **argv) {
             check(buttonLeft >= dateRight, "gutter buttons sit to the right of the date");
         }
 
+        // The clock update recreates the date labels every tick. They must not
+        // collapse once the header is already sized: a widget added to a
+        // visible parent starts hidden, and a hidden layout item measures 0.
+        panel->update();
+        QApplication::processEvents();
+        QLabel *tickedDate = labelWithRole(root, "clock-date");
+        check(tickedDate != nullptr, "clock tick restores the date labels");
+        check(dateHost->width() > 0, "date host keeps its width after a clock tick");
+        if (tickedDate) {
+            const QRect tickedRect(tickedDate->mapTo(area, QPoint(0, 0)), tickedDate->size());
+            check(tickedRect.width() > 0 && tickedRect.height() > 0,
+                  "date labels keep a non-empty size after a clock tick");
+            check(area->rect().contains(tickedRect),
+                  "date labels stay inside the header after a clock tick");
+        }
+        checkLayout(100);
+
         setThickness(90);
         check(mode() == QLatin1String("actions"),
               "90 px header moves the actions to their own row");
