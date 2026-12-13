@@ -71,10 +71,16 @@ class HeaderGlyphButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
 
+    void setAccentColor(const QString &color) {
+        m_accent = color.isEmpty() ? QString() : QStringLiteral("color: %1;").arg(color);
+        updateStyleSheet();
+    }
+
     void setPadding(int extra) {
         if (m_extra == extra)
             return;
         m_extra = extra;
+        updateStyleSheet();
         updateGeometry();
     }
 
@@ -85,6 +91,16 @@ public:
     QSize minimumSizeHint() const override { return sizeHint(); }
 
 private:
+    /// Keep the stylesheet's horizontal padding in step with the reduced
+    /// width. A width narrower than glyph + 2*padding would clip the glyph to
+    /// the contents rect, which is what made the gutter icons lose their left
+    /// edge.
+    void updateStyleSheet() {
+        const int side = std::max(0, m_extra / 2);
+        setStyleSheet(m_accent + QStringLiteral("padding: 0 %1px;").arg(side));
+    }
+
+    QString m_accent;
     int m_extra = 8;
 };
 
@@ -99,8 +115,7 @@ HeaderGlyphButton *headerButton(const HeaderButton &button, const LiveConfig &li
     const std::string glyph = button.icon.empty() ? defaultGlyph(button.command) : button.icon;
     btn->setText(QString::fromStdString(glyph));
     if (!button.color.empty()) {
-        btn->setStyleSheet(
-            QStringLiteral("color: %1;").arg(QString::fromStdString(normalizeHex(button.color))));
+        btn->setAccentColor(QString::fromStdString(normalizeHex(button.color)));
     }
 
     // Commands are read live at click time, so a command-only header edit takes

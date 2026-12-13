@@ -2,6 +2,7 @@
 // label/value font sizing. Builds the panels offscreen, so no compositor is
 // required.
 
+#include <algorithm>
 #include <cstdlib>
 #include <ctime>
 #include <iostream>
@@ -9,6 +10,7 @@
 
 #include <QApplication>
 #include <QFontMetrics>
+#include <QImage>
 #include <QLabel>
 #include <QPoint>
 #include <QRect>
@@ -42,6 +44,28 @@ QLabel *labelWithRole(QWidget *root, const char *role) {
 
 int centerDoubledIn(QWidget *root, QWidget *widget) {
     return 2 * widget->mapTo(root, QPoint(0, 0)).y() + widget->height();
+}
+
+/// Bounding box of the non-transparent pixels a widget paints.
+QRect inkBounds(QWidget *widget) {
+    QImage image(widget->size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    widget->render(&image);
+    int left = image.width();
+    int right = -1;
+    int top = image.height();
+    int bottom = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            if (image.pixelColor(x, y).alpha() <= 8)
+                continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            top = std::min(top, y);
+            bottom = std::max(bottom, y);
+        }
+    }
+    return right < left ? QRect() : QRect(left, top, right - left + 1, bottom - top + 1);
 }
 
 } // namespace
@@ -190,14 +214,39 @@ int main(int argc, char **argv) {
             }
         };
 
+        // The gutter shrinks the button padding so the clock can stay on two
+        // rows. The stylesheet padding has to shrink with it: if the contents
+        // rect ends up narrower than the glyph, Qt draws the text off-centre
+        // and clips it. Render each button and compare its ink with the same
+        // glyph drawn at a comfortable width.
+        const auto checkGlyphInk = [&](int thickness) {
+            for (QToolButton *button : buttons) {
+                const QRect tight = inkBounds(button);
+                const QSize original = button->size();
+                button->resize(original.width() + 32, original.height());
+                QApplication::processEvents();
+                const QRect generous = inkBounds(button);
+                button->resize(original);
+                QApplication::processEvents();
+                check(tight.width() > 0,
+                      "header glyph renders at " + std::to_string(thickness) + " px");
+                check(generous.width() > 0,
+                      "header glyph has a visible size at " + std::to_string(thickness) + " px");
+                check(tight.width() + 1 >= generous.width(),
+                      "header glyph is not clipped at " + std::to_string(thickness) + " px");
+            }
+        };
+
         setThickness(136);
         check(mode() == QLatin1String("inline") || mode() == QLatin1String("gutter"),
               "wide header uses the inline row or the gutter");
         check(clockPx() == theme.fontLarge, "wide header keeps the full clock size");
         checkLayout(136);
+        checkGlyphInk(136);
 
         setThickness(120);
         checkLayout(120);
+        checkGlyphInk(120);
 
         setThickness(100);
         check(mode() == QLatin1String("gutter"), "100 px header uses the gutter layout");
@@ -205,6 +254,7 @@ int main(int argc, char **argv) {
         check(clockPx() >= theme.fontNormal + 2, "gutter clock stays readable");
         check(area->height() <= 52, "gutter header keeps the two-row height");
         checkLayout(100);
+        checkGlyphInk(100);
 
         const int timeCenter = 2 * time->parentWidget()->mapTo(area, QPoint(0, 0)).x() +
                                time->parentWidget()->width();
@@ -239,16 +289,19 @@ int main(int argc, char **argv) {
               "90 px header moves the actions to their own row");
         check(area->height() > 52, "action row grows the header");
         checkLayout(90);
+        checkGlyphInk(90);
 
         setThickness(80);
         check(mode() == QLatin1String("actions"), "80 px header still uses the action row");
         checkLayout(80);
+        checkGlyphInk(80);
 
         // Switching thickness only re-lays the header out; it never rebuilds it.
         check(root->findChild<QWidget *>(QStringLiteral("headerArea")) == area,
               "thickness changes reuse the header widget");
         setThickness(136);
         check(clockPx() == theme.fontLarge, "widening restores the full clock size");
+        checkGlyphInk(136);
     }
 
     if (failures == 0)
