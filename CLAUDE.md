@@ -122,6 +122,12 @@ Two optional top-level keys set the text-role weights: `label_bold` (default
 `true`) and `value_bold` (default `false`). Krellix imports flip both, and the
 keys are only written when they differ from those defaults.
 
+Optional accent keys, each written only when set: `clock` (empty keeps `label`)
+and `clock_bold` (default `true`), `panel_border_color` /
+`panel_border_opacity` (empty keeps `muted` at 50% alpha), and `text_meter_bg` /
+`text_meter_bg_opacity` for text-only meter rows such as uptime. All of them
+apply live through `restyle()`, keeping graph history.
+
 Optional style tables (omitted = current defaults, so old themes render
 unchanged). All three apply live through `BarWindow::restyle()` — no panel
 rebuild, graph history survives:
@@ -231,8 +237,10 @@ assets. It is not a krellix runtime and does not promise pixel-identical
 results. `colors`, `fonts`, flat `images` (`panel_bg`, `chart_bg`,
 `krell_track`, `krell` with frames), `surfaces.panel_bg`/`chart_bg` and
 `metrics` are mapped; gradient colours are approximated by an area-weighted
-average of the stops (and keep their own alpha). Imports start from krellix's
-metric defaults and slim meters to two thirds of `krell_height`.
+average of the stops (and keep their own alpha), and imported colours include
+the panel border, clock and text-meter background. Fonts carry both role
+weights and the clock weight. Imports start from krellix's metric defaults and
+slim meters to two thirds of `krell_height`.
 Panel-specific surfaces/overlays, top banners, frame strips, panel icons, text
 shadows, network-only krell colours and `animation.json` are reported in the
 status line as not imported. Asset paths must canonicalize inside the source

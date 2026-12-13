@@ -47,6 +47,7 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     auto *form = new QFormLayout(content);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setContentsMargins(12, 12, 12, 12);
+    const Theme defaults;
 
     m_selector = new QComboBox;
     m_selector->setToolTip(
@@ -87,6 +88,14 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     form->addRow(tr("Small (sub-values, date)"), m_small);
     form->addRow(tr("Normal (labels, values)"), m_normal);
     form->addRow(tr("Large (clock)"), m_large);
+
+    m_clockColor = new ColorSwatch(parseColor(qs(defaults.label)));
+    m_clockColor->setObjectName(QStringLiteral("theme.clock"));
+    m_clockColor->setToolTip(tr("Clock time colour; unset follows the label colour."));
+    form->addRow(tr("Clock colour"), m_clockColor);
+    m_clockBold = new QCheckBox(tr("Bold"));
+    m_clockBold->setObjectName(QStringLiteral("theme.clock_bold"));
+    form->addRow(tr("Clock weight"), m_clockBold);
 
     m_labelBold = new QCheckBox(tr("Bold"));
     m_labelBold->setObjectName(QStringLiteral("theme.label_bold"));
@@ -146,7 +155,6 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     form->addRow(tr("Graph background opacity"), m_graphOpacity);
 
     // ---- appearance metrics, chart and meter -----------------------------
-    const Theme defaults;
     const auto addSection = [form](const QString &title) {
         auto *separator = new QFrame;
         separator->setFrameShape(QFrame::HLine);
@@ -201,6 +209,14 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
               tr("auto"), tr("0 sizes icons from the label font."));
     addMetric(tr("Panel border"), "metrics.panel_border", 0, 16,
               defaults.metrics.panelBorder, true, tr("off"));
+    m_borderColor = new ColorSwatch(parseColor(qs(defaults.muted)));
+    m_borderColor->setObjectName(QStringLiteral("theme.panel_border_color"));
+    m_borderColor->setToolTip(tr("Unset keeps the muted border at 50% opacity."));
+    form->addRow(tr("Border colour"), m_borderColor);
+    m_borderOpacity = new SliderRow(0.0, 1.0, 0.01, 2);
+    m_borderOpacity->setObjectName(QStringLiteral("theme.panel_border_opacity"));
+    m_borderOpacity->setToolTip(tr("Only used when a border colour is set."));
+    form->addRow(tr("Border opacity"), m_borderOpacity);
 
     addSection(tr("Chart"));
     m_gridColor = new ColorSwatch(parseColor(qs(defaults.graph.gridColor)));
@@ -326,6 +342,15 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     };
     bindThemeCheck(m_labelBold, "label_bold");
     bindThemeCheck(m_valueBold, "value_bold");
+    bindThemeSwatch(m_clockColor, "clock");
+    bindThemeCheck(m_clockBold, "clock_bold");
+    bindThemeSwatch(m_borderColor, "panel_border_color");
+    connect(m_borderOpacity, &SliderRow::valueChanged, this, [this](double value) {
+        if (loading())
+            return;
+        m_window->themeDoc().setDouble("panel_border_opacity", value);
+        m_window->themeEdited();
+    });
     bindThemeSwatch(m_gridColor, "graph.grid_color");
     bindThemeSwatch(m_trackColor, "meter.track");
     bindThemeSwatch(m_indicatorColor, "meter.indicator");
@@ -400,6 +425,7 @@ void ThemePage::reload() {
     m_surfaceNote->setVisible(themeHasSurfaces(activeTheme.toStdString()));
 
     const Document &theme = m_window->themeDoc();
+    const Theme defaults;
     const QString family = theme.getString("font_family", QStringLiteral("FiraCode Nerd Font Mono"));
     m_font->setText(family);
     {
@@ -419,8 +445,12 @@ void ThemePage::reload() {
     m_large->setValue(static_cast<int>(
         doc().getInt("font.large", theme.getInt("font_large", 18))));
 
-    m_labelBold->setChecked(theme.getBool("label_bold", Theme{}.labelBold));
-    m_valueBold->setChecked(theme.getBool("value_bold", Theme{}.valueBold));
+    m_labelBold->setChecked(theme.getBool("label_bold", defaults.labelBold));
+    m_valueBold->setChecked(theme.getBool("value_bold", defaults.valueBold));
+    // An unset accent follows one of the theme's own colours; show that one.
+    const QString themeLabel = theme.getString("label", qs(defaults.label));
+    m_clockColor->setColor(parseColor(theme.getString("clock", themeLabel)));
+    m_clockBold->setChecked(theme.getBool("clock_bold", defaults.clockBold));
 
     const auto fields = themeColorFields();
     for (int i = 0; i < static_cast<int>(fields.size()) && i < static_cast<int>(m_swatches.size());
@@ -432,11 +462,16 @@ void ThemePage::reload() {
 
     m_graphOpacity->setValue(theme.getDouble("graph_background_opacity", 0.25));
 
-    const Theme defaults;
     for (const MetricSpin &metric : m_metricSpins) {
         metric.spin->setValue(
             static_cast<int>(theme.getInt(metric.path, metric.fallback)));
     }
+    const QString themeMuted = theme.getString("muted", qs(defaults.muted));
+    m_borderColor->setColor(parseColor(theme.getString("panel_border_color", themeMuted)));
+    // Without a colour the border uses the historical muted-at-50% fallback.
+    const bool borderColored = !theme.getString("panel_border_color").isEmpty();
+    m_borderOpacity->setValue(
+        theme.getDouble("panel_border_opacity", borderColored ? 1.0 : 0.5));
 
     m_gridColor->setColor(
         parseColor(theme.getString("graph.grid_color", qs(defaults.graph.gridColor))));

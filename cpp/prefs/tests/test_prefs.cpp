@@ -24,6 +24,7 @@
 #include "slider_row.h"
 #include "theme.h"
 #include "theme_import.h"
+#include "widgets.h"
 
 namespace {
 
@@ -238,8 +239,37 @@ int main(int argc, char **argv) {
             window.applyNow();
             CHECK(controller.theme().valueBold);
         }
+        auto *clockBold = themePage->findChild<QCheckBox *>(QStringLiteral("theme.clock_bold"));
+        CHECK(clockBold != nullptr);
+        if (clockBold) {
+            clockBold->setChecked(false);
+            window.applyNow();
+            CHECK(!controller.theme().clockBold);
+        }
+        auto *borderOpacity = themePage->findChild<SliderRow *>(
+            QStringLiteral("theme.panel_border_opacity"));
+        CHECK(borderOpacity != nullptr);
+        if (borderOpacity) {
+            auto *slider = borderOpacity->findChild<QSlider *>();
+            CHECK(slider != nullptr);
+            if (slider) {
+                slider->setValue(25);
+                window.applyNow();
+                CHECK(controller.theme().panelBorderOpacity == 0.25);
+            }
+        }
         // A reload re-reads the active theme document, including the edits.
         themePage->reload();
+        if (clockBold)
+            CHECK(!clockBold->isChecked());
+        // Unset accent swatches show the theme colour they follow.
+        auto *clockColor = themePage->findChild<ColorSwatch *>(QStringLiteral("theme.clock"));
+        auto *borderColor =
+            themePage->findChild<ColorSwatch *>(QStringLiteral("theme.panel_border_color"));
+        CHECK(clockColor && clockColor->color() == QColor(QString::fromStdString(
+                                                       controller.theme().label)));
+        CHECK(borderColor && borderColor->color() == QColor(QString::fromStdString(
+                                                         controller.theme().muted)));
         if (padding)
             CHECK_EQ(padding->value(), 9);
         if (labelBold)
@@ -318,9 +348,10 @@ int main(int argc, char **argv) {
     CHECK(imported.notes.find("per-panel surfaces") != std::string::npos);
     CHECK(imported.notes.find("text shadows") != std::string::npos);
     CHECK(imported.notes.find("gradient colours approximated") != std::string::npos);
-    CHECK(imported.notes.find("panel border colour") != std::string::npos);
-    CHECK(imported.notes.find("clock text colour") != std::string::npos);
-    CHECK(imported.notes.find("text meter background") != std::string::npos);
+    // Mapped since the accent keys exist, so no longer reported.
+    CHECK(imported.notes.find("panel border colour") == std::string::npos);
+    CHECK(imported.notes.find("clock text colour") == std::string::npos);
+    CHECK(imported.notes.find("text meter background") == std::string::npos);
 
     const std::filesystem::path importedPack = themesDir() / "krellix-sample";
     CHECK(std::filesystem::exists(importedPack / "theme.toml"));
@@ -352,6 +383,13 @@ int main(int argc, char **argv) {
     CHECK_EQ(importedTheme.fontLarge, 16);
     CHECK(!importedTheme.labelBold);
     CHECK(importedTheme.valueBold);
+    CHECK_EQ(importedTheme.clock, std::string("#abcdef"));
+    // The `time` font block has no `bold`, so xerotop's bold clock stays.
+    CHECK(importedTheme.clockBold);
+    CHECK_EQ(importedTheme.panelBorderColor, std::string("#556677"));
+    CHECK(importedTheme.panelBorderOpacity == 1.0);
+    CHECK_EQ(importedTheme.textMeterBg, std::string("#010203"));
+    CHECK(importedTheme.textMeterBgOpacity == 1.0);
     CHECK_EQ(importedTheme.metrics.panelPadding, 6);
     CHECK_EQ(importedTheme.metrics.panelBorder, 2);
     CHECK_EQ(importedTheme.metrics.chartHeight, 48);
@@ -450,6 +488,26 @@ int main(int argc, char **argv) {
     CHECK(sparseTheme.meter.trackOpacity == 0.10);
     CHECK(!sparseTheme.labelBold);
     CHECK(sparseTheme.valueBold);
+    CHECK(sparseTheme.clock.empty());
+    CHECK(sparseTheme.clockBold);
+    CHECK(sparseTheme.panelBorderColor.empty());
+    CHECK(sparseTheme.textMeterBg.empty());
+
+    // The clock colour falls back to text_styles, the weight follows the time
+    // font, and translucent accents keep their alpha.
+    const auto accents = writeBadTheme("accents", R"json({
+      "colors": {"panel_border": "#80112233", "text_meter_bg": "#40445566"},
+      "text_styles": {"text_clock": {"color": "#fedcba"}},
+      "fonts": {"time": {"bold": false}}
+    })json");
+    CHECK(importKrellixTheme(accents.string()).ok);
+    const Theme accentTheme = resolveTheme("accents");
+    CHECK_EQ(accentTheme.clock, std::string("#fedcba"));
+    CHECK(!accentTheme.clockBold);
+    CHECK_EQ(accentTheme.panelBorderColor, std::string("#112233"));
+    CHECK(std::abs(accentTheme.panelBorderOpacity - 128.0 / 255.0) < 1e-6);
+    CHECK_EQ(accentTheme.textMeterBg, std::string("#445566"));
+    CHECK(std::abs(accentTheme.textMeterBgOpacity - 64.0 / 255.0) < 1e-6);
 
     // krell_height is slimmed, so 12 becomes 8.
     const auto taller = writeBadTheme("krell-height",
@@ -483,8 +541,7 @@ int main(int argc, char **argv) {
     CHECK(notesResult.ok);
     for (const char *note :
          {"top banner", "per-panel surfaces", "extra surfaces", "frame strips", "panel icons",
-          "extra images", "text shadows", "panel border colour", "clock text colour",
-          "text meter background", "network krell colours"})
+          "extra images", "text shadows", "network krell colours"})
         CHECK(notesResult.notes.find(note) != std::string::npos);
 
     // ---- floating placement ----------------------------------------------

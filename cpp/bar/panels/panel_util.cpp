@@ -65,8 +65,13 @@ void PanelFrame::setTheme(const Theme &theme, ThemeAssets *assets) {
     m_assets = assets;
     m_surface = theme.surfaces.panel;
     m_border = std::max(0, theme.metrics.panelBorder);
-    m_borderColor = QColor(QString::fromStdString(normalizeHex(theme.muted)));
-    m_borderColor.setAlphaF(0.5);
+    if (!theme.panelBorderColor.empty()) {
+        m_borderColor = QColor(QString::fromStdString(normalizeHex(theme.panelBorderColor)));
+        m_borderColor.setAlphaF(std::clamp(theme.panelBorderOpacity, 0.0, 1.0));
+    } else {
+        m_borderColor = QColor(QString::fromStdString(normalizeHex(theme.muted)));
+        m_borderColor.setAlphaF(0.5);
+    }
     update();
 }
 

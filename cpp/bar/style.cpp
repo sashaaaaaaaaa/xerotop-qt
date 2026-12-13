@@ -112,6 +112,8 @@ QString buildStylesheet(const Theme &theme, const Config &config) {
     const std::string label = normalizeHex(effective.label);
     const std::string value = normalizeHex(effective.foreground);
     const std::string muted = normalizeHex(effective.muted);
+    const std::string clockColor =
+        effective.clock.empty() ? label : normalizeHex(effective.clock);
     const std::string icon = lightenHex(effective.label, 0.12);
     const std::string bright = lightenHex(effective.foreground, 0.3);
     const std::string background = normalizeHex(effective.background);
@@ -151,9 +153,9 @@ QString buildStylesheet(const Theme &theme, const Config &config) {
         << "QLabel[fc=\"value\"] { color: " << value << "; }\n"
         << "QLabel[role=\"clock-time\"] {\n"
         << "    font-family: \"" << font << "\", monospace;\n"
-        << "    font-weight: bold;\n"
+        << (effective.clockBold ? "    font-weight: bold;\n" : "")
         << "    font-size: " << clampFont(effective.fontLarge) << "px;\n"
-        << "    color: " << label << ";\n"
+        << "    color: " << clockColor << ";\n"
         << "}\n"
         << "QLabel[role=\"clock-ampm\"] {\n"
         << "    font-size: " << clampFont(effective.fontSmall) << "px;\n"
@@ -238,6 +240,13 @@ QString buildStylesheet(const Theme &theme, const Config &config) {
         << "    background: " << muted << ";\n"
         << "    margin: 4px 8px;\n"
         << "}\n";
+    if (!effective.textMeterBg.empty()) {
+        css << "QWidget[role=\"text-meter\"] {\n"
+            << "    background-color: "
+            << rgba(effective.textMeterBg, effective.textMeterBgOpacity) << ";\n"
+            << "    border-radius: 2px;\n"
+            << "}\n";
+    }
     return QString::fromStdString(css.str());
 }
 

@@ -52,12 +52,24 @@ theme is written back.
 | `foreground` | `#ccddee` | Primary text |
 | `label` | `#99aabb` | Secondary text / header accent |
 | `muted` | `#667788` | Dim text and chart grid fallback |
+| `clock` | (empty: `label`) | Clock time colour |
+| `clock_bold` | `true` | Bold the clock time |
+| `panel_border_color` | (empty: `muted` at 50%) | Panel border colour |
+| `panel_border_opacity` | `1.0` | Panel border opacity |
+| `text_meter_bg` | (empty: none) | Background behind text-only meter rows |
+| `text_meter_bg_opacity` | `1.0` | Text meter background opacity |
 | `green` `cyan` `amber` `red` `violet` | palette colours | Graph series colours |
 | `led_on` | `#5fd75f` | Keyboard LED |
 | `graph_background` | `#000000` | Chart background |
 | `graph_background_opacity` | `0.25` | Chart background opacity |
 
 Config-level `[font]` sizes override the theme's font tiers.
+
+Optional accents: `clock` colours the clock time (empty keeps `label`),
+`panel_border_color` / `panel_border_opacity` colour the panel border (empty
+keeps `muted` at 50% alpha), and `text_meter_bg` / `text_meter_bg_opacity` paint
+behind text-only meter rows such as uptime. These keys are only written when
+they are set.
 
 A theme written with **Save + panel colours** may also carry `[[header]]` and
 `[[sensors]]` tables. Selecting it merges those into the user's config, so
@@ -166,17 +178,17 @@ reference into `~/.config/xerotop-qt/themes/<name>/`, then writes a native
   runtime and does not promise pixel-identical results.
 - A name collision asks for another name; an existing theme is never
   overwritten. A failed import removes the partial pack.
-- Mapped: `colors` (including `text_styles` text colours and per-colour alpha),
-  `fonts` (points converted to pixels at `×4/3`, both role weights), `metrics`
-  (starting from krellix's defaults, meters slimmed to two thirds of
+- Mapped: `colors` (including `text_styles` text colours, per-colour alpha,
+  panel border, clock colour and text meter background), `fonts` (points
+  converted to pixels at `×4/3`, both role weights and the clock weight),
+  `metrics` (starting from krellix's defaults, meters slimmed to two thirds of
   `krell_height`), flat `images` (`panel_bg`, `chart_bg`, `krell_track`,
   `krell` with frames), `surfaces.panel_bg` and `surfaces.chart_bg`. The chart
   fill opacity follows krellix's `110/255`.
 - Gradient colours are approximated by an area-weighted average of their stops.
 - Ignored and reported in the status line: per-panel surfaces and overlays,
   top banner, frame strips, panel icons, network-only krell colours, text
-  shadows, `animation.json`, clock text colour, panel border colour, and text
-  meter backgrounds.
+  shadows, and `animation.json`.
 
 **gkrellm theme directories are not parsed.** There is no gkrellm importer;
 krellix is the only supported source format.
@@ -184,8 +196,9 @@ krellix is the only supported source format.
 ## Prefs controls
 
 The Theme tab edits the active theme document live: font family and sizes,
-label/value weight, the palette swatches, appearance metrics (padding/spacing,
-meter and chart height, grid lines/width, icon width, panel border), chart grid
-colour, opacity, line width and fill opacity, and meter style, track
-colour/opacity and indicator colour. **Save theme** writes the preset;
-**Save + panel colours** also bundles sensor colours and header buttons.
+label/value/clock weight, clock colour, the palette swatches, appearance metrics
+(padding/spacing, meter and chart height, grid lines/width, icon width, panel
+border width, colour and opacity), chart grid colour, opacity, line width and
+fill opacity, and meter style, track colour/opacity and indicator colour.
+**Save theme** writes the preset; **Save + panel colours** also bundles sensor
+colours and header buttons.

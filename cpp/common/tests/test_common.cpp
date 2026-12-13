@@ -461,6 +461,51 @@ indicator = "#aabbcc"
     CHECK(defaultsText.find("value_bold") == std::string::npos);
 }
 
+void testThemeAccents() {
+    const Theme defaults = defaultTheme();
+    CHECK(defaults.clock.empty());
+    CHECK(defaults.clockBold);
+    CHECK(defaults.panelBorderColor.empty());
+    CHECK(defaults.textMeterBg.empty());
+
+    // Defaults emit no new keys, so existing themes are written back unchanged.
+    const std::string defaultsText = toTomlText(defaults);
+    for (const char *key : {"clock", "panel_border_color", "panel_border_opacity",
+                            "text_meter_bg"})
+        CHECK(defaultsText.find(key) == std::string::npos);
+
+    const std::string text = R"(
+clock = "#112233"
+clock_bold = false
+panel_border_color = "#445566"
+panel_border_opacity = 0.25
+text_meter_bg = "#778899"
+text_meter_bg_opacity = 0.75
+)";
+    Diagnostics diagnostics;
+    const Theme parsed = parseThemeText(text, &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(parsed.clock, std::string("#112233"));
+    CHECK(!parsed.clockBold);
+    CHECK_EQ(parsed.panelBorderColor, std::string("#445566"));
+    CHECK(std::abs(parsed.panelBorderOpacity - 0.25) < 1e-9);
+    CHECK_EQ(parsed.textMeterBg, std::string("#778899"));
+    CHECK(std::abs(parsed.textMeterBgOpacity - 0.75) < 1e-9);
+
+    Diagnostics roundDiagnostics;
+    CHECK_EQ(parseThemeText(toTomlText(parsed), &roundDiagnostics, true), parsed);
+    CHECK(roundDiagnostics.ok());
+
+    for (const char *wrong : {"clock = 1", "clock_bold = \"yes\"", "panel_border_color = 1",
+                              "panel_border_opacity = \"half\"", "text_meter_bg = 1",
+                              "text_meter_bg_opacity = \"half\""}) {
+        Diagnostics strict;
+        parseThemeText(wrong, &strict, true);
+        CHECK(!strict.ok());
+        CHECK_EQ(parseThemeText(wrong), defaults);
+    }
+}
+
 void testThemeSurfaces() {
     const Theme defaults = defaultTheme();
     CHECK(!defaults.surfaces.hasAny());
@@ -964,6 +1009,7 @@ int main() {
     testEnumAndLengthParsing();
     testThemes();
     testThemeMetrics();
+    testThemeAccents();
     testThemeSurfaces();
     testThemeDiscovery();
     testPanelKindsAndHeader();

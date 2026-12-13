@@ -406,6 +406,14 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
     applyColor("chart_line_net_rx", &theme.cyan);
     applyColor("chart_line_net_tx", &theme.amber);
     applyColor("chart_line_disk", &theme.red);
+    // colors wins over text_styles when both carry the clock colour.
+    QString clockColor = hexColor(colors, "text_clock");
+    if (clockColor.isEmpty()) {
+        clockColor =
+            hexColor(textStyles.value(QStringLiteral("text_clock")).toObject(), "color");
+    }
+    if (!clockColor.isEmpty())
+        theme.clock = clockColor.toStdString();
 
     // Grid, track and chart background carry their own alpha in krellix. Keep
     // it instead of snapping them to xerotop's faint defaults; an opaque
@@ -422,15 +430,17 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
         theme.graph.gridColor = color.hex.toStdString();
         theme.graph.gridOpacity = color.alpha;
     }
+    if (const ColorRgba color = rgbaColor(colors, "panel_border"); color.valid()) {
+        theme.panelBorderColor = color.hex.toStdString();
+        theme.panelBorderOpacity = color.alpha;
+    }
+    if (const ColorRgba color = rgbaColor(colors, "text_meter_bg"); color.valid()) {
+        theme.textMeterBg = color.hex.toStdString();
+        theme.textMeterBgOpacity = color.alpha;
+    }
     if (colors.contains(QStringLiteral("net_krell_track")) ||
         colors.contains(QStringLiteral("net_krell_indicator")))
         ignored.insert("network krell colours");
-    if (colors.contains(QStringLiteral("panel_border")))
-        ignored.insert("panel border colour");
-    if (colors.contains(QStringLiteral("text_meter_bg")))
-        ignored.insert("text meter background");
-    if (colors.contains(QStringLiteral("text_clock")))
-        ignored.insert("clock text colour");
     for (const QString &key : colors.keys()) {
         if (colors.value(key).toObject().contains(QStringLiteral("stops"))) {
             ignored.insert("gradient colours approximated");
@@ -455,7 +465,8 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
     theme.labelBold = jsonBool(labelFont, "bold", false);
     theme.valueBold = jsonBool(valueFont, "bold", true);
     // xerotop-qt's large size drives the clock; krellix keeps it in `time`.
-    const int timePoints = jsonInt(fonts.value(QStringLiteral("time")).toObject(), "size", 0);
+    const QJsonObject timeFont = fonts.value(QStringLiteral("time")).toObject();
+    const int timePoints = jsonInt(timeFont, "size", 0);
     const int titlePoints =
         jsonInt(fonts.value(QStringLiteral("panel_title")).toObject(), "size", 0);
     if (timePoints > 0)
@@ -464,6 +475,9 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
         theme.fontLarge = pointsToPixels(titlePoints);
     else if (labelPoints > 0)
         theme.fontLarge = pointsToPixels(labelPoints + 2); // headings inherit label + 2pt
+    // Krellix sets the time weight explicitly; keep xerotop's bold clock when
+    // the theme omits it.
+    theme.clockBold = jsonBool(timeFont, "bold", theme.clockBold);
 
     // ---- metrics ---------------------------------------------------------
     const QJsonObject metrics = root.value(QStringLiteral("metrics")).toObject();

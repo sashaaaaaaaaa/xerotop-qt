@@ -435,6 +435,10 @@ std::optional<Panel> buildUptime(const PanelConfig &config, const PanelContext &
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
 
     auto *row = new QWidget;
+    // Text-only meter rows own the optional text_meter_bg background; the QSS
+    // role lets a theme restyle it live.
+    row->setProperty("role", "text-meter");
+    row->setAttribute(Qt::WA_StyledBackground, true);
     auto *rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(context.theme.metrics.rowSpacing);

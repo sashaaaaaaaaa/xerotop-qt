@@ -14,6 +14,7 @@
 #include <QColor>
 #include <QDir>
 #include <QImage>
+#include <QLabel>
 #include <QLayout>
 #include <QMouseEvent>
 #include <QPainter>
@@ -530,6 +531,130 @@ void testFontWeights() {
           "value_bold = true bolds values");
 }
 
+// True when any pixel is close to the wanted colour (text is antialiased).
+bool hasColor(const QImage &image, const QColor &wanted) {
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (c.alpha() > 200 && std::abs(c.red() - wanted.red()) < 40 &&
+                std::abs(c.green() - wanted.green()) < 40 &&
+                std::abs(c.blue() - wanted.blue()) < 40)
+                return true;
+        }
+    }
+    return false;
+}
+
+// Without the window background, so a translucent border keeps its own alpha.
+QColor borderPixel(QWidget &widget) {
+    QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    widget.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+    return pixel(image, 1, widget.height() / 2);
+}
+
+void testPanelBorderColor() {
+    xerotop::Theme theme = xerotop::defaultTheme();
+    theme.metrics.panelBorder = 4;
+    theme.muted = "#00ff00";
+
+    auto *panel = xerotop::panelBox();
+    panel->resize(40, 40);
+    panel->setTheme(theme, nullptr);
+    const QColor fallback = borderPixel(*panel);
+    check(fallback.green() > 200 && fallback.red() < 40 && std::abs(fallback.alpha() - 128) < 3,
+          "an unset border colour keeps muted at half alpha");
+
+    theme.panelBorderColor = "#ff0000";
+    panel->setTheme(theme, nullptr);
+    const QColor colored = borderPixel(*panel);
+    check(colored.red() > 200 && colored.green() < 40 && colored.alpha() == 255,
+          "panel_border_color paints the border");
+
+    theme.panelBorderOpacity = 0.25;
+    panel->setTheme(theme, nullptr);
+    check(std::abs(borderPixel(*panel).alpha() - 64) < 3,
+          "panel_border_opacity applies to the border colour");
+    delete panel;
+}
+
+void testAccentRestyle() {
+    xerotop::Config config = xerotop::defaultConfig();
+    config.panel.clear();
+    for (const char *kind : {"header", "uptime", "cpu"}) {
+        xerotop::PanelConfig panel = xerotop::defaultPanelConfig();
+        panel.kind = kind;
+        panel.graph = true;
+        panel.showLabel = true;
+        config.panel.push_back(panel);
+    }
+
+    const xerotop::Theme theme = xerotop::defaultTheme();
+    xerotop::BarController controller(config, theme);
+    xerotop::BarWindow window(&controller);
+
+    QLabel *clock = nullptr;
+    QLabel *label = nullptr;
+    for (QLabel *candidate : window.findChildren<QLabel *>()) {
+        const QString role = candidate->property("role").toString();
+        if (role == QLatin1String("clock-time"))
+            clock = candidate;
+        else if (role == QLatin1String("label") && !label)
+            label = candidate;
+    }
+    QWidget *meterRow = nullptr;
+    for (QWidget *candidate : window.findChildren<QWidget *>()) {
+        if (candidate->property("role").toString() == QLatin1String("text-meter"))
+            meterRow = candidate;
+    }
+    auto *graph = window.findChild<xerotop::Graph *>();
+    check(clock && label && meterRow && graph, "bar built clock, label, uptime row and chart");
+    if (!clock || !label || !meterRow || !graph)
+        return;
+    graph->push({40.0});
+    const std::size_t samples = graph->sampleCount();
+
+    const QColor magenta(255, 0, 255);
+    const QColor blue(0, 0, 255);
+    clock->resize(120, 40);
+    label->resize(120, 40);
+    meterRow->resize(120, 24);
+    clock->ensurePolished();
+    check(!hasColor(render(*clock), magenta), "the default clock does not use the accent");
+    check(!hasColor(render(*meterRow), blue), "the uptime row has no background by default");
+
+    xerotop::Theme accented = theme;
+    accented.clock = "#ff00ff";
+    accented.textMeterBg = "#0000ff";
+    const xerotop::ApplyResult result = controller.apply(config, accented);
+    check(result.ok && result.needs.restyle && !result.needs.full,
+          "an accent edit is a restyle, not a rebuild");
+    check(graph->sampleCount() == samples, "accent restyle keeps chart history");
+
+    clock->ensurePolished();
+    label->ensurePolished();
+    meterRow->ensurePolished();
+    check(hasColor(render(*clock), magenta), "the clock renders the clock colour");
+    check(!hasColor(render(*label), magenta), "other labels are not recoloured");
+    check(hasColor(render(*meterRow), blue), "the uptime row paints text_meter_bg");
+}
+
+void testClockStylesheet() {
+    const xerotop::Config config;
+    xerotop::Theme theme;
+    check(roleBlock(xerotop::buildStylesheet(theme, config), "clock-time")
+              .contains(QStringLiteral("font-weight: bold")),
+          "the clock is bold by default");
+    theme.clockBold = false;
+    theme.clock = "#ff00ff";
+    const QString css = xerotop::buildStylesheet(theme, config);
+    check(!roleBlock(css, "clock-time").contains(QStringLiteral("font-weight: bold")),
+          "clock_bold = false drops the clock weight");
+    for (const char *role : {"clock-ampm", "clock-date", "clock-daynum", "label"})
+        check(!roleBlock(css, role).contains(QStringLiteral("#ff00ff")),
+              std::string("clock colour stays off ") + role);
+}
+
 void testFloatingDrag() {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / "xerotop-qt-drag-test";
@@ -669,9 +794,12 @@ int main(int argc, char **argv) {
     testMeterStyles();
     testSurfaceWiring();
     testFontWeights();
+    testClockStylesheet();
+    testPanelBorderColor();
     testPanelMetrics();
     testThemeAssets();
     testLiveRestyle();
+    testAccentRestyle();
     testFloatingDrag();
 
     if (failures == 0)

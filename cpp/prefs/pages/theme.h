@@ -51,6 +51,10 @@ private:
     QSpinBox *m_large = nullptr;
     QCheckBox *m_labelBold = nullptr;
     QCheckBox *m_valueBold = nullptr;
+    ColorSwatch *m_clockColor = nullptr;
+    QCheckBox *m_clockBold = nullptr;
+    ColorSwatch *m_borderColor = nullptr;
+    SliderRow *m_borderOpacity = nullptr;
     QGridLayout *m_grid = nullptr;
     std::vector<ColorSwatch *> m_swatches;
     SliderRow *m_graphOpacity = nullptr;

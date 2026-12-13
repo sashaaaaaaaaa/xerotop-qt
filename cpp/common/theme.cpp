@@ -370,6 +370,13 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
     theme.foreground = r.string("foreground", theme.foreground);
     theme.label = r.string("label", theme.label);
     theme.muted = r.string("muted", theme.muted);
+    theme.clock = r.string("clock", theme.clock);
+    theme.clockBold = r.boolean("clock_bold", theme.clockBold);
+    theme.panelBorderColor = r.string("panel_border_color", theme.panelBorderColor);
+    theme.panelBorderOpacity =
+        r.number("panel_border_opacity", theme.panelBorderOpacity);
+    theme.textMeterBg = r.string("text_meter_bg", theme.textMeterBg);
+    theme.textMeterBgOpacity = r.number("text_meter_bg_opacity", theme.textMeterBgOpacity);
     theme.fontSmall = r.intValue("font_small", theme.fontSmall);
     theme.fontNormal = r.intValue("font_normal", theme.fontNormal);
     theme.fontLarge = r.intValue("font_large", theme.fontLarge);
@@ -515,6 +522,20 @@ toml::table toToml(const Theme &theme) {
     table.insert("foreground", theme.foreground);
     table.insert("label", theme.label);
     table.insert("muted", theme.muted);
+    // Optional accent colours are emitted only when they are actually set, so
+    // existing themes do not grow new keys.
+    if (!theme.clock.empty())
+        table.insert("clock", theme.clock);
+    if (theme.clockBold != Theme{}.clockBold)
+        table.insert("clock_bold", theme.clockBold);
+    if (!theme.panelBorderColor.empty()) {
+        table.insert("panel_border_color", theme.panelBorderColor);
+        table.insert("panel_border_opacity", theme.panelBorderOpacity);
+    }
+    if (!theme.textMeterBg.empty()) {
+        table.insert("text_meter_bg", theme.textMeterBg);
+        table.insert("text_meter_bg_opacity", theme.textMeterBgOpacity);
+    }
     table.insert("font_small", theme.fontSmall);
     table.insert("font_normal", theme.fontNormal);
     table.insert("font_large", theme.fontLarge);

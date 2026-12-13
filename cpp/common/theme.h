@@ -106,6 +106,18 @@ struct Theme {
     std::string foreground = "#ccddee";
     std::string label = "#99aabb";
     std::string muted = "#667788";
+    /// Optional clock-time colour; empty keeps the label colour.
+    std::string clock = "";
+    /// The clock time is bold by default; krellix leaves it normal.
+    bool clockBold = true;
+    /// Optional panel border colour. Empty keeps the historical `muted` at 50%
+    /// alpha; the opacity only applies when a colour is set.
+    std::string panelBorderColor = "";
+    double panelBorderOpacity = 1.0;
+    /// Optional background behind text-only meter rows (uptime). Empty paints
+    /// nothing.
+    std::string textMeterBg = "";
+    double textMeterBgOpacity = 1.0;
     int fontSmall = 10;
     int fontNormal = 12;
     int fontLarge = 18;
