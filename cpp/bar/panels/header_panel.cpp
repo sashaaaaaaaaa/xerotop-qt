@@ -63,14 +63,15 @@ Actions liveActions(const LiveConfig &liveConfig) {
 /// the narrow bar pushes the power/lock glyphs up against the centred clock.
 /// Size it like GTK so the buttons stay a little further out.
 ///
-/// `setCompact` trims the padding further for the narrow gutter layout, where
-/// every pixel saved on the buttons goes to the clock.
+/// `setPadding` trims the padding for the narrow gutter layout, where every
+/// pixel saved on the buttons goes to the clock. The gutter retries with a
+/// tighter padding when the normal compact width cannot fit the smallest
+/// readable clock.
 class HeaderGlyphButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
 
-    void setCompact(bool compact) {
-        const int extra = compact ? 5 : 8;
+    void setPadding(int extra) {
         if (m_extra == extra)
             return;
         m_extra = extra;
@@ -318,13 +319,6 @@ private:
         return m_dateHost->sizeHint().width();
     }
 
-    void setCompact(bool compact) {
-        for (HeaderGlyphButton *button : {m_timeLeft, m_timeRight, m_dateLeft, m_dateRight}) {
-            if (button)
-                button->setCompact(compact);
-        }
-    }
-
     void applyClockFont(int px) {
         if (!m_time || m_appliedClockPx == px)
             return;
@@ -336,9 +330,13 @@ private:
         m_time->updateGeometry();
     }
 
-    void applyDensity(HeaderMode mode) {
+    void applyDensity(HeaderMode mode, bool tightGutter) {
         const bool inlineMode = mode == HeaderMode::Inline;
-        setCompact(!inlineMode);
+        const int padding = inlineMode ? 8 : (tightGutter ? 2 : 5);
+        for (HeaderGlyphButton *button : {m_timeLeft, m_timeRight, m_dateLeft, m_dateRight}) {
+            if (button)
+                button->setPadding(padding);
+        }
         if (m_timeLayout)
             m_timeLayout->setSpacing(inlineMode ? 3 : 2);
         if (m_dateLayout)
@@ -383,26 +381,39 @@ private:
 
         HeaderMode mode = HeaderMode::Inline;
         int clockPx = m_large;
+        bool tightGutter = false;
         if (measuredWidth > 0 &&
             (inlineTimeWidth > measuredWidth || inlineDateWidth > measuredWidth)) {
             // --- Gutter: one action column at the right edge ----------------
-            const int gutterGap = 2;
-            const int gutterWidth = std::max({buttonWidthExtra(m_timeLeft, 5),
-                                              buttonWidthExtra(m_timeRight, 5),
-                                              buttonWidthExtra(m_dateLeft, 5),
-                                              buttonWidthExtra(m_dateRight, 5)});
-            const int contentWidth =
-                measuredWidth - (gutterWidth > 0 ? gutterWidth + gutterGap : 0);
-            int candidate = -1;
-            for (int px = m_large; px >= floorPx; --px) {
-                if (clockWidth(px, 2) <= contentWidth) {
-                    candidate = px;
-                    break;
+            // Try the normal compact buttons first, then a tighter padding:
+            // at 100 px the default FiraCode metrics leave the clock a few
+            // pixels short of the floor, and a snug button beats a third row.
+            const auto gutterFits = [&](int extra, int gap, int *clockOut) {
+                const int gutterWidth = std::max({buttonWidthExtra(m_timeLeft, extra),
+                                                  buttonWidthExtra(m_timeRight, extra),
+                                                  buttonWidthExtra(m_dateLeft, extra),
+                                                  buttonWidthExtra(m_dateRight, extra)});
+                const int contentWidth =
+                    measuredWidth - (gutterWidth > 0 ? gutterWidth + gap : 0);
+                for (int px = m_large; px >= floorPx; --px) {
+                    if (clockWidth(px, 2) <= contentWidth) {
+                        if (dateWidth(2) <= contentWidth) {
+                            *clockOut = px;
+                            return true;
+                        }
+                        return false;
+                    }
                 }
-            }
-            if (candidate >= 0 && dateWidth(2) <= contentWidth) {
+                return false;
+            };
+            int candidate = -1;
+            if (gutterFits(5, 2, &candidate)) {
                 mode = HeaderMode::Gutter;
                 clockPx = candidate;
+            } else if (gutterFits(2, 0, &candidate)) {
+                mode = HeaderMode::Gutter;
+                clockPx = candidate;
+                tightGutter = true;
             } else {
                 // --- Actions: buttons get their own row below the date ------
                 int full = -1;
@@ -418,7 +429,7 @@ private:
         }
 
         applyClockFont(clockPx);
-        applyDensity(mode);
+        applyDensity(mode, tightGutter);
 
         // --- Row order and heights ------------------------------------------
         const int buttonH = buttonHeight();
