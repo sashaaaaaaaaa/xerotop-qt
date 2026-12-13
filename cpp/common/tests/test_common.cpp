@@ -763,6 +763,21 @@ void testMergeText() {
     CHECK_EQ(reparsed.bar.opacity, 0.5);
     CHECK_EQ(reparsed.panel.size(), std::size_t(2));
 
+    // Adding a key to a panel rewrites the whole block array. The replacement
+    // must cover the final panel's body too, or its keys are left behind and
+    // the merged document fails to parse with a duplicate `type`.
+    toml::table panelEdit = toml::parse(original, "merged.toml");
+    auto *lastPanel = panelEdit["panel"].as_array()->at(1).as_table();
+    lastPanel->insert_or_assign("interval", 2.0);
+    lastPanel->insert_or_assign("show_icon", false);
+    const std::string panelMerged = mergeConfigText(original, toTomlText(panelEdit));
+    Diagnostics panelDiagnostics;
+    const Config panelConfig = parseConfigText(panelMerged, &panelDiagnostics, true);
+    CHECK(panelDiagnostics.ok());
+    CHECK_EQ(panelConfig.panel.size(), std::size_t(2));
+    CHECK_EQ(panelConfig.panel[1].interval, 2.0);
+    CHECK(panelConfig.panel[1].showIcon == std::optional<bool>(false));
+
     // A document whose original text cannot be parsed falls back to the edited
     // text instead of failing the save.
     CHECK_EQ(mergeConfigText("not = [valid", "theme = \"default\"\n"),

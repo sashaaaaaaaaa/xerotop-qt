@@ -285,6 +285,44 @@ private:
         return trim(std::string_view(m_original).substr(start, end - start));
     }
 
+    /// Byte span covering every `[[path]]` block (header through the last
+    /// block's final line). toml++'s source region for an array of tables can
+    /// stop before the last block's body, so replacing that span would leave
+    /// the tail of the final table behind and duplicate its keys.
+    bool blockArraySpan(const std::vector<std::string> &path, std::size_t *start,
+                        std::size_t *end) const {
+        const std::string want = join(path);
+        bool inRange = false;
+        for (std::size_t line = 0; line < m_lineStarts.size(); ++line) {
+            const std::string text = lineText(line);
+            if (text.empty() || text.front() != '[')
+                continue;
+            const bool arrayHeader = text.size() > 1 && text[1] == '[';
+            const std::size_t open = arrayHeader ? 2 : 1;
+            const std::size_t close = text.find(arrayHeader ? "]]" : "]");
+            const std::string name =
+                close == std::string::npos
+                    ? std::string()
+                    : trim(std::string_view(text).substr(open, close - open));
+            if (!inRange) {
+                if (arrayHeader && name == want) {
+                    *start = m_lineStarts[line];
+                    inRange = true;
+                }
+                continue;
+            }
+            // Any other header ends the block array.
+            if (!(arrayHeader && name == want)) {
+                *end = m_lineStarts[line];
+                return true;
+            }
+        }
+        if (!inRange)
+            return false;
+        *end = m_original.size();
+        return true;
+    }
+
     void mergeTable(const toml::table &oldTable, const toml::table &newTable,
                     const std::vector<std::string> &path) {
         for (const auto &[keyRef, newValue] : newTable) {
@@ -322,7 +360,17 @@ private:
                             out << "\n[[" << join(child) << "]]\n";
                             writeTableBody(out, *element.as_table(), {});
                         }
-                        replaceNode(*oldValue, out.str());
+                        std::size_t start = 0;
+                        std::size_t end = 0;
+                        if (!blockArraySpan(child, &start, &end)) {
+                            m_failed = true;
+                            return;
+                        }
+                        std::string replacement = out.str();
+                        if (!replacement.empty() && replacement.front() == '\n')
+                            replacement.erase(0, 1);
+                        replacement += '\n';
+                        m_edits.push_back({start, end, std::move(replacement)});
                     } else {
                         replaceNode(*oldValue, serializeValue(newValue));
                     }
