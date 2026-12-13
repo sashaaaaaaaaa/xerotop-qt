@@ -35,6 +35,31 @@ QString stateThemeText(const BarController &controller) {
     return qs(toTomlText(controller.theme()));
 }
 
+/// True when two config documents differ only in the bar's floating placement.
+/// The bar persists that itself when it is dragged, so a prefs Save should
+/// adopt the new file instead of asking whether to overwrite it.
+bool placementOnlyChange(const QString &original, const QString &disk) {
+    toml::table before;
+    toml::table after;
+    try {
+        before = toml::parse(original.toStdString(), "original.toml");
+        after = toml::parse(disk.toStdString(), "config.toml");
+    } catch (const toml::parse_error &) {
+        return false;
+    }
+    const auto strip = [](toml::table &table) {
+        if (toml::node *bar = table.get("bar"); bar && bar->is_table()) {
+            toml::table &values = *bar->as_table();
+            values.erase("floating");
+            values.erase("x");
+            values.erase("y");
+        }
+    };
+    strip(before);
+    strip(after);
+    return before == after;
+}
+
 } // namespace
 
 PrefsWindow::PrefsWindow(BarController *controller, QWidget *parent)
@@ -340,21 +365,36 @@ void PrefsWindow::save() {
     const QString path = qs(configFilePath());
     const QString stamp = fileStamp();
     if (!m_loadedStamp.isEmpty() && stamp != m_loadedStamp) {
-        QMessageBox box(this);
-        box.setWindowTitle(tr("Config changed on disk"));
-        box.setText(tr("config.toml was modified since this window loaded it."));
-        box.setInformativeText(tr("Reload it and lose the edits here, or overwrite it?"));
-        QPushButton *reload = box.addButton(tr("Reload"), QMessageBox::AcceptRole);
-        QPushButton *overwrite = box.addButton(tr("Overwrite"), QMessageBox::DestructiveRole);
-        box.addButton(QMessageBox::Cancel);
-        box.exec();
-        if (box.clickedButton() == reload) {
-            load();
-            emit reloadRequested();
-            return;
+        QString disk;
+        {
+            QFile file(path);
+            if (file.open(QIODevice::ReadOnly))
+                disk = QString::fromUtf8(file.readAll());
         }
-        if (box.clickedButton() != overwrite)
-            return;
+        if (!disk.isEmpty() && placementOnlyChange(m_originalText, disk)) {
+            // The bar moved itself while this window was open. Its placement
+            // write is authoritative and our document was already rebased, so
+            // keep working from the file on disk rather than warning.
+            m_originalText = disk;
+            m_loadedStamp = stamp;
+        } else {
+            QMessageBox box(this);
+            box.setWindowTitle(tr("Config changed on disk"));
+            box.setText(tr("config.toml was modified since this window loaded it."));
+            box.setInformativeText(tr("Reload it and lose the edits here, or overwrite it?"));
+            QPushButton *reload = box.addButton(tr("Reload"), QMessageBox::AcceptRole);
+            QPushButton *overwrite =
+                box.addButton(tr("Overwrite"), QMessageBox::DestructiveRole);
+            box.addButton(QMessageBox::Cancel);
+            box.exec();
+            if (box.clickedButton() == reload) {
+                load();
+                emit reloadRequested();
+                return;
+            }
+            if (box.clickedButton() != overwrite)
+                return;
+        }
     }
 
     const bool autoTheme = m_doc.getBool("theme_switch.auto", false);

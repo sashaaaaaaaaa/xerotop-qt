@@ -58,7 +58,9 @@ Needs needs(const Config &oldConfig, const Theme &oldTheme, const Config &newCon
 
     if (oldConfig.bar.thickness != newConfig.bar.thickness ||
         oldConfig.bar.monitor != newConfig.bar.monitor ||
-        oldConfig.bar.layer != newConfig.bar.layer)
+        oldConfig.bar.layer != newConfig.bar.layer ||
+        oldConfig.bar.floating != newConfig.bar.floating ||
+        oldConfig.bar.x != newConfig.bar.x || oldConfig.bar.y != newConfig.bar.y)
         result.relayout = true;
 
     if (!(oldConfig.bar.length == newConfig.bar.length) ||

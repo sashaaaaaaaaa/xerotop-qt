@@ -9,6 +9,7 @@
 #include <string>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QSlider>
 #include <QSpinBox>
@@ -16,6 +17,7 @@
 #include "bar_controller.h"
 #include "bridge.h"
 #include "config.h"
+#include "pages/general.h"
 #include "pages/theme.h"
 #include "prefs_window.h"
 #include "slider_row.h"
@@ -392,6 +394,48 @@ int main(int argc, char **argv) {
     const ThemeImportResult noJsonResult = importKrellixTheme(noJson.string());
     CHECK(!noJsonResult.ok);
     CHECK(noJsonResult.error.find("theme.json") != std::string::npos);
+
+    // ---- floating placement ----------------------------------------------
+    // The bar owns its placement and persists a drag itself. Prefs rebases
+    // those keys, and a later Save adopts the bar's write instead of warning
+    // about an external change.
+    Config floating = controller.config();
+    floating.bar.floating = true;
+    floating.bar.x = 77;
+    floating.bar.y = 33;
+    CHECK(controller.apply(std::move(floating), controller.theme()).ok);
+    CHECK_EQ(window.doc().getBool("bar.floating", false), true);
+    CHECK_EQ(window.doc().getInt("bar.x", 0), 77);
+    CHECK_EQ(window.doc().getInt("bar.y", 0), 33);
+
+    auto *general = window.findChild<GeneralPage *>();
+    CHECK(general != nullptr);
+    auto *floatingBox =
+        general ? general->findChild<QCheckBox *>(QStringLiteral("bar.floating")) : nullptr;
+    auto *freeX = general ? general->findChild<QSpinBox *>(QStringLiteral("bar.x")) : nullptr;
+    auto *freeY = general ? general->findChild<QSpinBox *>(QStringLiteral("bar.y")) : nullptr;
+    CHECK(floatingBox && floatingBox->isChecked());
+    CHECK(freeX && freeX->isEnabled() && freeX->value() == 77);
+    CHECK(freeY && freeY->isEnabled() && freeY->value() == 33);
+
+    CHECK(saveBarPlacement(true, 77, 33).ok);
+    window.doc().setInt("bar.thickness", 43);
+    window.markDirty(QStringLiteral("bar.thickness"));
+    window.save();
+    const std::string placed = readFile(configPath());
+    CHECK(placed.find("floating = true") != std::string::npos);
+    CHECK(placed.find("x = 77") != std::string::npos);
+    CHECK(placed.find("y = 33") != std::string::npos);
+    CHECK(placed.find("thickness = 43") != std::string::npos);
+
+    // Turning free mode off in the page disables the position fields live.
+    if (floatingBox) {
+        floatingBox->setChecked(false);
+        window.applyNow();
+        CHECK(!controller.config().bar.floating);
+        CHECK(freeX && !freeX->isEnabled());
+        CHECK(freeY && !freeY->isEnabled());
+    }
 
     std::filesystem::remove_all(root, error);
 

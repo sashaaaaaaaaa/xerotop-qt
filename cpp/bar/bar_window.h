@@ -7,6 +7,8 @@
 #include <memory>
 #include <vector>
 
+#include <QMargins>
+#include <QPoint>
 #include <QSize>
 #include <QWidget>
 
@@ -17,6 +19,7 @@
 
 class QBoxLayout;
 class QContextMenuEvent;
+class QMouseEvent;
 class QPaintEvent;
 class QScreen;
 
@@ -50,6 +53,9 @@ signals:
 
 protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
@@ -68,6 +74,13 @@ private:
     /// Apply the shell geometry. Returns true when the geometry changed.
     bool configureShell();
     QScreen *targetScreen() const;
+    /// True when a widget under `pos` owns its left-clicks (buttons, tray
+    /// icons, clickable meter rows) and must not start a drag.
+    bool interactiveAt(const QPoint &pos) const;
+    /// Keep a floating bar fully on its monitor.
+    QPoint clampFloatingPosition(const QPoint &pos, const QSize &size) const;
+    /// Persist `bar.floating`/`bar.x`/`bar.y` after a drag or menu toggle.
+    void savePlacement();
 
     BarController *m_controller = nullptr;
     QBoxLayout *m_layout = nullptr;
@@ -89,7 +102,15 @@ private:
     int m_shellLayer = -1;
     int m_shellZone = -1;
     QSize m_shellSize;
+    QMargins m_shellMargins;
     QScreen *m_shellScreen = nullptr;
+
+    // Free-floating drag state. The position is local until the release so a
+    // drag does not bump the controller revision on every mouse move.
+    bool m_dragging = false;
+    QPoint m_dragPointerStart;
+    QPoint m_dragWindowStart;
+    QPoint m_dragPosition;
 };
 
 } // namespace xerotop

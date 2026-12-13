@@ -55,7 +55,34 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
                         {tr("Right"), "right"},
                         {tr("Top"), "top"},
                         {tr("Bottom"), "bottom"}});
+    m_edge->setToolTip(
+        tr("Docked edge. In free-floating mode this only picks the orientation:\n"
+           "top/bottom = horizontal, left/right = vertical."));
     form->addRow(tr("Edge"), m_edge);
+
+    m_floating = new QCheckBox(tr("Free floating (drag the bar to move it)"));
+    m_floating->setObjectName(QStringLiteral("bar.floating"));
+    form->addRow(QString(), m_floating);
+
+    m_freeX = new QSpinBox;
+    m_freeX->setObjectName(QStringLiteral("bar.x"));
+    m_freeX->setRange(-20000, 20000);
+    m_freeX->setSingleStep(10);
+    m_freeX->setPrefix(tr("x "));
+    m_freeX->setSuffix(tr(" px"));
+    m_freeY = new QSpinBox;
+    m_freeY->setObjectName(QStringLiteral("bar.y"));
+    m_freeY->setRange(-20000, 20000);
+    m_freeY->setSingleStep(10);
+    m_freeY->setPrefix(tr("y "));
+    m_freeY->setSuffix(tr(" px"));
+    auto *position = new QWidget;
+    auto *positionLayout = new QHBoxLayout(position);
+    positionLayout->setContentsMargins(0, 0, 0, 0);
+    positionLayout->addWidget(m_freeX);
+    positionLayout->addWidget(m_freeY);
+    positionLayout->addStretch(1);
+    form->addRow(tr("Position"), position);
 
     m_reverse = new QCheckBox(tr("Reverse panel order"));
     form->addRow(QString(), m_reverse);
@@ -178,6 +205,25 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
         doc().setString("bar.edge", m_edge->currentData().toString());
         changed(QStringLiteral("bar.edge"));
     });
+    connect(m_floating, &QCheckBox::toggled, this, [this](bool on) {
+        if (!loading()) {
+            doc().setBool("bar.floating", on);
+            changed(QStringLiteral("bar.floating"));
+        }
+        updateFloatingState();
+    });
+    connect(m_freeX, &QSpinBox::valueChanged, this, [this](int value) {
+        if (loading())
+            return;
+        doc().setInt("bar.x", value);
+        changed(QStringLiteral("bar.x"));
+    });
+    connect(m_freeY, &QSpinBox::valueChanged, this, [this](int value) {
+        if (loading())
+            return;
+        doc().setInt("bar.y", value);
+        changed(QStringLiteral("bar.y"));
+    });
     connect(m_reverse, &QCheckBox::toggled, this, [this](bool on) {
         if (loading())
             return;
@@ -194,8 +240,7 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
         if (loading())
             return;
         const bool fixed = m_lengthMode->currentData().toString() == QLatin1String("fixed");
-        m_lengthPx->setEnabled(fixed);
-        m_align->setEnabled(fixed);
+        updateFloatingState();
         if (fixed)
             doc().setInt("bar.length", m_lengthPx->value());
         else
@@ -306,6 +351,9 @@ void GeneralPage::reload() {
     const Document &document = doc();
 
     selectData(m_edge, document.getString("bar.edge", QStringLiteral("right")));
+    m_floating->setChecked(document.getBool("bar.floating", false));
+    m_freeX->setValue(static_cast<int>(document.getInt("bar.x", 0)));
+    m_freeY->setValue(static_cast<int>(document.getInt("bar.y", 0)));
     m_reverse->setChecked(document.getBool("bar.reverse", false));
     m_thickness->setValue(static_cast<int>(document.getInt("bar.thickness", 150)));
 
@@ -314,8 +362,6 @@ void GeneralPage::reload() {
     m_lengthMode->setCurrentIndex(fixed ? 1 : 0);
     if (fixed)
         m_lengthPx->setValue(static_cast<int>(document.getInt("bar.length", 600)));
-    m_lengthPx->setEnabled(fixed);
-    m_align->setEnabled(fixed);
     selectData(m_align, document.getString("bar.align", QStringLiteral("center")));
 
     selectOrAppend(m_monitor, document.getString("bar.monitor", QStringLiteral("auto")));
@@ -335,8 +381,20 @@ void GeneralPage::reload() {
     selectData(m_dark, document.getString("theme_switch.dark", QStringLiteral("default")));
     m_light->setEnabled(autoTheme);
     m_dark->setEnabled(autoTheme);
+    updateFloatingState();
 
     setLoading(false);
+}
+
+void GeneralPage::updateFloatingState() {
+    const bool floating = m_floating->isChecked();
+    const bool fixed =
+        m_lengthMode->currentData().toString() == QLatin1String("fixed");
+    m_freeX->setEnabled(floating);
+    m_freeY->setEnabled(floating);
+    m_lengthMode->setEnabled(!floating);
+    m_lengthPx->setEnabled(!floating && fixed);
+    m_align->setEnabled(!floating && fixed);
 }
 
 } // namespace xerotop

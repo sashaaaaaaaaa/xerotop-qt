@@ -14,7 +14,11 @@ interface. GPL-3.0-or-later.
   local socket (`single_instance.{h,cpp}`).
 - `cpp/bar/` — `bar_window.{h,cpp}` owns the layer-shell window, live-apply
   tiers and the central scheduler. `bar_controller.{h,cpp}` is the in-process
-  apply/state/revision contract used by prefs.
+  apply/state/revision contract used by prefs. The bar is edge-docked by
+  default; `bar.floating` pins its top-left with margins, sizes it to the panel
+  layout and turns the background into a drag handle. Dragging applies through
+  the controller on release and persists only `bar.floating`/`x`/`y` with
+  `saveBarPlacement()`, so comments and unsaved prefs edits survive.
 - `cpp/bar/panels/` — panel builders. Panel kinds: `header clock cpu cores
   memory gpu disk net sensors battery volume brightness keyboard wx mail top
   uptime tasks tray`.
@@ -55,7 +59,8 @@ The bar deliberately avoids full rebuilds so scrolling graph history survives an
 edit. Use the lightest tier that does the job:
 
 - `restyle()` — CSS only (colors, fonts, opacity, **corner radius**). No rebuild.
-- `relayout()` — window geometry (monitor, edge, length, align). No rebuild.
+- `relayout()` — window geometry (monitor, edge anchors, length, align, floating
+  placement `x`/`y`). No rebuild.
 - `apply_mail()` / `apply_header()` — mail + header-command edits, applied live
   (the click handlers read their command live) without a rebuild.
 - `apply()` — **full rebuild**: drops and recreates every panel, resetting all
@@ -64,10 +69,11 @@ edit. Use the lightest tier that does the job:
 
 `BarController::apply()` is versioned: prefs sends the revision its document was
 based on and rejects stale replies; on a stale rejection prefs rebases bar-owned
-keys (`theme`, `temp.sensor`, `header_button`) and retries once, rather than
-reverting a theme the bar switched itself. It emits `stateChanged()`
-synchronously from inside `apply()`, so `PrefsWindow::handleState()` runs before
-`applyNow()` finishes — respect `m_dirty`/`m_themeDirty` there.
+keys (`theme`, `temp.sensor`, `header_button`, `bar.floating`/`x`/`y`) and
+retries once, rather than reverting a theme the bar switched itself. It emits
+`stateChanged()` synchronously from inside `apply()`, so
+`PrefsWindow::handleState()` runs before `applyNow()` finishes — respect
+`m_dirty`/`m_themeDirty` there.
 
 Qt text fields commit on `editingFinished` (Enter **and** focus-out) — do not
 wire only `returnPressed`, or "type + Save" silently drops the edit. Spins,

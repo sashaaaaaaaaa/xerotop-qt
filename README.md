@@ -40,9 +40,12 @@ reads `/proc`, `/sys`, ALSA and statvfs natively and redraws only on new data.
 
 Working:
 
-- **layer-shell bar** anchorable to any edge; configurable thickness, length
-  (full or fixed px + alignment), stacking layer (top/bottom/overlay/background),
-  monitor, and opacity. Graphs use ewwii-style dynamic `min..max` autoscaling.
+- **layer-shell bar** anchorable to any edge, or free-floating; configurable
+  thickness, length (full or fixed px + alignment), stacking layer
+  (top/bottom/overlay/background), monitor, and opacity. Free-floating bars are
+  sized to their contents and move when their background is dragged (the
+  context menu toggles the mode; `edge` picks the orientation). Graphs use
+  ewwii-style dynamic `min..max` autoscaling.
 - meter panels: **CPU**, **CORES** (per-core mini bars), **MEM**, **GPU**,
   **DISK** (usage bar + read/write graphs), **NET**. Each metric panel has a
   per-panel "show label" toggle, so e.g. `cores` can sit under `cpu` headerless.
@@ -158,6 +161,9 @@ smooth_battery = false  # smooth scrolling on battery too (default off = fewer w
 graph_gamma = 1.0   # graph spikiness; 1.0 = linear (ewwii), >1 sharper peaks
 meter_thickness = 7 # px thickness of the level bars (bat/vol/bri/disk/fans)
 opacity = 0.88      # background opacity: 0.0 transparent .. 1.0 opaque
+floating = false    # true = free-floating bar; drag it anywhere (edge = orientation)
+x = 0               # top-left within the monitor while floating
+y = 0
 
 [power]
 battery_interval_multiplier = 2.0   # on battery, multiply every interval by this

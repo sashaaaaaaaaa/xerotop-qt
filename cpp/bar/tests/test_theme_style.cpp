@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QImage>
 #include <QLayout>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QRectF>
 #include <QTemporaryDir>
@@ -500,6 +501,68 @@ void testLiveRestyle() {
     check(surfaceHistoryKept, "surface restyle keeps chart history");
 }
 
+void testFloatingDrag() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "xerotop-qt-drag-test";
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    const std::string oldXdg =
+        std::getenv("XDG_CONFIG_HOME") ? std::getenv("XDG_CONFIG_HOME") : "";
+    setenv("XDG_CONFIG_HOME", root.c_str(), 1);
+
+    xerotop::Config config = xerotop::defaultConfig();
+    config.panel.clear();
+    xerotop::PanelConfig panel = xerotop::defaultPanelConfig();
+    panel.kind = "cpu";
+    panel.graph = true;
+    config.panel.push_back(panel);
+    config.bar.edge = xerotop::Edge::Top;
+    config.bar.floating = true;
+    config.bar.x = 10;
+    config.bar.y = 10;
+
+    xerotop::Theme theme = xerotop::defaultTheme();
+    xerotop::BarController controller(config, theme);
+    xerotop::BarWindow window(&controller);
+
+    auto *graph = window.findChild<xerotop::Graph *>();
+    check(graph != nullptr, "the floating bar built its graph");
+
+    const QPoint local(5, 5);
+    const QPoint global = window.mapToGlobal(local);
+    const QPoint delta(40, 25);
+    const QPoint moved = global + delta;
+
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(local), QPointF(global),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &press);
+    QMouseEvent move(QEvent::MouseMove, QPointF(local + delta), QPointF(moved),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &move);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(local + delta),
+                        QPointF(moved), Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    QApplication::sendEvent(&window, &release);
+
+    check(controller.config().bar.floating, "drag keeps the bar floating");
+    check(controller.config().bar.x == config.bar.x + delta.x(),
+          "drag updates the floating x position");
+    check(controller.config().bar.y == config.bar.y + delta.y(),
+          "drag updates the floating y position");
+    check(controller.pendingNeeds().relayout && !controller.pendingNeeds().full,
+          "drag is a relayout, not a panel rebuild");
+    check(window.findChild<xerotop::Graph *>() == graph,
+          "drag keeps the existing graph widget");
+    check(std::filesystem::exists(root / "xerotop-qt" / "config.toml"),
+          "drag persists the floating placement");
+
+    if (oldXdg.empty())
+        unsetenv("XDG_CONFIG_HOME");
+    else
+        setenv("XDG_CONFIG_HOME", oldXdg.c_str(), 1);
+    std::filesystem::remove_all(root, error);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -511,6 +574,7 @@ int main(int argc, char **argv) {
     testPanelMetrics();
     testThemeAssets();
     testLiveRestyle();
+    testFloatingDrag();
 
     if (failures == 0)
         std::cout << "theme style tests passed\n";

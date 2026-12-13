@@ -54,6 +54,12 @@ struct BarConfig {
     bool reverse = false;
     int cornerRadius = 0;
     CornerMode cornerMode = CornerMode::Uniform;
+    /// Free-floating mode: the bar is sized to its content and sits at (x, y)
+    /// instead of filling a monitor edge. `edge` still selects the panel
+    /// orientation (top/bottom = horizontal, left/right = vertical).
+    bool floating = false;
+    int x = 0; ///< top-left within the target monitor while floating
+    int y = 0;
 
     bool operator==(const BarConfig &) const = default;
 };
@@ -273,6 +279,10 @@ struct SaveResult {
 /// it atomically. Comments are not preserved yet (Phase 6 moves the prefs app
 /// onto this path and adds a toml_edit-style merge).
 SaveResult saveConfigText(std::string_view editedToml);
+
+/// Persist only the floating-bar placement (`bar.floating`, `bar.x`, `bar.y`),
+/// leaving comments and every other key (including unsaved prefs edits) alone.
+SaveResult saveBarPlacement(bool floating, int x, int y);
 
 // ---- enum <-> TOML strings ------------------------------------------------
 

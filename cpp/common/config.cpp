@@ -6,6 +6,7 @@
 #include <sstream>
 #include <system_error>
 
+#include "merge.h"
 #include "toml_util.h"
 
 namespace xerotop {
@@ -71,6 +72,9 @@ BarConfig parseBar(const toml::table &table, Diagnostics *diagnostics, bool stri
     bar.reverse = r.boolean("reverse", bar.reverse);
     bar.cornerRadius = r.intValue("corner_radius", bar.cornerRadius);
     bar.cornerMode = r.enumeration("corner_mode", bar.cornerMode, cornerModeFromToml);
+    bar.floating = r.boolean("floating", bar.floating);
+    bar.x = r.intValue("x", bar.x);
+    bar.y = r.intValue("y", bar.y);
     (void)strict;
     return bar;
 }
@@ -549,6 +553,9 @@ toml::table toToml(const BarConfig &bar) {
     table.insert("reverse", bar.reverse);
     table.insert("corner_radius", bar.cornerRadius);
     table.insert("corner_mode", std::string(tomlName(bar.cornerMode)));
+    table.insert("floating", bar.floating);
+    table.insert("x", bar.x);
+    table.insert("y", bar.y);
     return table;
 }
 
@@ -735,6 +742,9 @@ corner_radius = 0   # px; 0 = square corners
 corner_mode = "uniform"  # uniform | oppositeedges | edgeaware
                          #   oppositeedges = both corners away from the docked edge
                          #   edgeaware     = only corners touching no screen edge
+floating = false     # true = free-floating bar; drag it anywhere (edge = orientation)
+x = 0                # top-left within the monitor while floating
+y = 0
 
 [power]
 # On battery, multiply every panel's update interval by this (saves wakeups).
@@ -890,6 +900,33 @@ SaveResult saveConfigText(std::string_view editedToml) {
         return SaveResult{false, "cannot replace config: " + error.message(), {}};
     }
     return SaveResult{true, {}, path};
+}
+
+SaveResult saveBarPlacement(bool floating, int x, int y) {
+    toml::table bar;
+    bar.insert("floating", floating);
+    bar.insert("x", x);
+    bar.insert("y", y);
+    toml::table patch;
+    patch.insert("bar", std::move(bar));
+
+    const std::filesystem::path path = configPath();
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) {
+        Config fresh = defaultConfig();
+        fresh.bar.floating = floating;
+        fresh.bar.x = x;
+        fresh.bar.y = y;
+        return saveConfigText(toTomlText(fresh));
+    }
+
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        return SaveResult{false, "cannot read config", {}};
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    const std::string merged = mergeConfigText(buffer.str(), toTomlText(patch));
+    return saveConfigText(merged);
 }
 
 } // namespace xerotop

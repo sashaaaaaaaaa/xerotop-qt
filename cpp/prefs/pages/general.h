@@ -19,7 +19,14 @@ public:
     void reload() override;
 
 private:
+    /// Length/alignment only describe a docked bar; position only exists in
+    /// free-floating mode.
+    void updateFloatingState();
+
     QComboBox *m_edge = nullptr;
+    QCheckBox *m_floating = nullptr;
+    QSpinBox *m_freeX = nullptr;
+    QSpinBox *m_freeY = nullptr;
     QCheckBox *m_reverse = nullptr;
     QSpinBox *m_thickness = nullptr;
     QComboBox *m_lengthMode = nullptr;

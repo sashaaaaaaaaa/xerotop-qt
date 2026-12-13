@@ -62,7 +62,7 @@ private:
     toml::table &parent(const QStringList &parts);
     void setNode(const QStringList &parts, toml::node_view<const toml::node> node);
     void rebase(std::string_view path, const QString &key, const toml::node *value,
-                const QSet<QString> &dirty);
+                const QSet<QString> &dirty, bool materialize = false);
 
     toml::table m_table;
     const Document *m_fallback = nullptr;

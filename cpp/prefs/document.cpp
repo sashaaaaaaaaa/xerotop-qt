@@ -267,16 +267,31 @@ void Document::merge(const toml::table &patch) {
 }
 
 void Document::rebase(std::string_view path, const QString &key, const toml::node *value,
-                      const QSet<QString> &dirty) {
+                      const QSet<QString> &dirty, bool materialize) {
     if (!value || dirty.contains(key))
         return;
     // Only refresh a key the user's file already mentions. The bar serialises
     // its full config, so inserting absent `header_button`/`temp.sensor` keys
     // would grow a sparse config on every Save. An absent key already inherits
-    // the same default on the next bar start.
+    // the same default on the next bar start. `materialize` is used by the
+    // floating-bar position, which the bar itself moves and must be shown in
+    // the prefs document even when the file was sparse.
     const toml::node *current = lookup(path);
-    if (!current)
+    if (!current) {
+        if (!materialize)
+            return;
+        // Insert just this leaf, not the whole fallback section.
+        const QStringList parts = split(path);
+        if (parts.size() != 2)
+            return;
+        toml::table section;
+        section.insert(parts.last().toStdString(),
+                       toml::node_view<const toml::node>(*value));
+        toml::table patch;
+        patch.insert(parts.first().toStdString(), std::move(section));
+        merge(patch);
         return;
+    }
     if (toml::node_view<const toml::node>(*current) == toml::node_view<const toml::node>(*value))
         return;
     setNode(split(path), toml::node_view<const toml::node>(*value));
@@ -290,6 +305,19 @@ void Document::mergeBarOwned(const toml::table &barConfig, const QSet<QString> &
     }
     rebase("header_button", QStringLiteral("header_button"), barConfig.get("header_button"),
            dirty);
+
+    // The bar owns its floating placement because it moves itself while the
+    // user drags it. When the bar is docked, leave an absent key sparse.
+    if (const toml::node *barNode = barConfig.get("bar");
+        barNode && barNode->is_table()) {
+        const toml::table &bar = *barNode->as_table();
+        const toml::node *floatingNode = bar.get("floating");
+        const bool floating =
+            floatingNode && floatingNode->value<bool>().value_or(false);
+        rebase("bar.floating", QStringLiteral("bar.floating"), floatingNode, dirty, floating);
+        rebase("bar.x", QStringLiteral("bar.x"), bar.get("x"), dirty, floating);
+        rebase("bar.y", QStringLiteral("bar.y"), bar.get("y"), dirty, floating);
+    }
 }
 
 } // namespace xerotop

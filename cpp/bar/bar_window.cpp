@@ -10,6 +10,7 @@
 #include <QContextMenuEvent>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
@@ -243,6 +244,32 @@ QScreen *BarWindow::targetScreen() const {
     return screens.isEmpty() ? nullptr : screens.front();
 }
 
+QPoint BarWindow::clampFloatingPosition(const QPoint &pos, const QSize &size) const {
+    QScreen *screen = targetScreen();
+    if (!screen)
+        return pos;
+    const QSize available = screen->geometry().size();
+    const int maxX = std::max(0, available.width() - size.width());
+    const int maxY = std::max(0, available.height() - size.height());
+    return QPoint(std::clamp(pos.x(), 0, maxX), std::clamp(pos.y(), 0, maxY));
+}
+
+bool BarWindow::interactiveAt(const QPoint &pos) const {
+    for (QWidget *widget = childAt(pos); widget && widget != this;
+         widget = widget->parentWidget()) {
+        if (widget->property("interactive").toBool())
+            return true;
+    }
+    return false;
+}
+
+void BarWindow::savePlacement() {
+    const BarConfig &bar = m_controller->config().bar;
+    const SaveResult result = saveBarPlacement(bar.floating, bar.x, bar.y);
+    if (!result.ok)
+        std::cerr << "xerotop-qt: could not save bar position: " << result.error << '\n';
+}
+
 bool BarWindow::configureShell() {
     QWindow *handle = windowHandle();
     if (!handle) {
@@ -263,59 +290,94 @@ bool BarWindow::configureShell() {
     QScreen *screen = targetScreen();
 
     const int thickness = std::max(1, bar.thickness);
-    int length = std::max(1, bar.length.px);
-    if (bar.length.full) {
-        length = screen ? (horizontal ? screen->geometry().width() : screen->geometry().height())
-                        : thickness;
-        length = std::max(1, length);
+    QSize desired;
+    if (bar.floating) {
+        // A free bar is exactly as long as its contents, so its surface size
+        // follows the panel layout instead of a monitor edge.
+        const QSize hint = m_layout->sizeHint();
+        desired = horizontal ? QSize(std::max(1, hint.width()), thickness)
+                             : QSize(thickness, std::max(1, hint.height()));
+        if (screen) {
+            const QSize available = screen->geometry().size();
+            desired.setWidth(std::min(desired.width(), available.width()));
+            desired.setHeight(std::min(desired.height(), available.height()));
+        }
+    } else {
+        int length = std::max(1, bar.length.px);
+        if (bar.length.full) {
+            length =
+                screen ? (horizontal ? screen->geometry().width() : screen->geometry().height())
+                       : thickness;
+            length = std::max(1, length);
+        }
+        desired = horizontal ? QSize(length, thickness) : QSize(thickness, length);
     }
-    const QSize desired = horizontal ? QSize(length, thickness) : QSize(thickness, length);
 
     LayerShellQt::Window::Anchors anchors;
-    LayerShellQt::Window::Anchor main = LayerShellQt::Window::AnchorNone;
-    LayerShellQt::Window::Anchor start = LayerShellQt::Window::AnchorNone;
-    LayerShellQt::Window::Anchor end = LayerShellQt::Window::AnchorNone;
-    switch (bar.edge) {
-    case Edge::Right:
-        main = LayerShellQt::Window::AnchorRight;
-        start = LayerShellQt::Window::AnchorTop;
-        end = LayerShellQt::Window::AnchorBottom;
-        break;
-    case Edge::Left:
-        main = LayerShellQt::Window::AnchorLeft;
-        start = LayerShellQt::Window::AnchorTop;
-        end = LayerShellQt::Window::AnchorBottom;
-        break;
-    case Edge::Top:
-        main = LayerShellQt::Window::AnchorTop;
-        start = LayerShellQt::Window::AnchorLeft;
-        end = LayerShellQt::Window::AnchorRight;
-        break;
-    case Edge::Bottom:
-        main = LayerShellQt::Window::AnchorBottom;
-        start = LayerShellQt::Window::AnchorLeft;
-        end = LayerShellQt::Window::AnchorRight;
-        break;
-    }
-    anchors |= main;
-    if (bar.length.full) {
-        anchors |= start;
-        anchors |= end;
+    if (bar.floating) {
+        // Pin the free bar's top-left corner. With only one anchor per axis the
+        // compositor honours the desired size, and the margins become absolute
+        // monitor coordinates, so a drag maps 1:1 to the surface.
+        anchors |= LayerShellQt::Window::AnchorTop;
+        anchors |= LayerShellQt::Window::AnchorLeft;
     } else {
-        switch (bar.align) {
-        case Align::Start: anchors |= start; break;
-        case Align::End: anchors |= end; break;
-        case Align::Center: break;
+        LayerShellQt::Window::Anchor main = LayerShellQt::Window::AnchorNone;
+        LayerShellQt::Window::Anchor start = LayerShellQt::Window::AnchorNone;
+        LayerShellQt::Window::Anchor end = LayerShellQt::Window::AnchorNone;
+        switch (bar.edge) {
+        case Edge::Right:
+            main = LayerShellQt::Window::AnchorRight;
+            start = LayerShellQt::Window::AnchorTop;
+            end = LayerShellQt::Window::AnchorBottom;
+            break;
+        case Edge::Left:
+            main = LayerShellQt::Window::AnchorLeft;
+            start = LayerShellQt::Window::AnchorTop;
+            end = LayerShellQt::Window::AnchorBottom;
+            break;
+        case Edge::Top:
+            main = LayerShellQt::Window::AnchorTop;
+            start = LayerShellQt::Window::AnchorLeft;
+            end = LayerShellQt::Window::AnchorRight;
+            break;
+        case Edge::Bottom:
+            main = LayerShellQt::Window::AnchorBottom;
+            start = LayerShellQt::Window::AnchorLeft;
+            end = LayerShellQt::Window::AnchorRight;
+            break;
+        }
+        anchors |= main;
+        if (bar.length.full) {
+            anchors |= start;
+            anchors |= end;
+        } else {
+            switch (bar.align) {
+            case Align::Start: anchors |= start; break;
+            case Align::End: anchors |= end; break;
+            case Align::Center: break;
+            }
         }
     }
 
     const LayerShellQt::Window::Layer layer = shellLayer(bar.layer);
-    const int zone = (bar.layer == Layer::Top || bar.layer == Layer::Overlay) ? thickness : 0;
+    const bool exclusive =
+        !bar.floating && (bar.layer == Layer::Top || bar.layer == Layer::Overlay);
+    const int zone = exclusive ? thickness : 0;
+
+    QMargins margins;
+    if (bar.floating) {
+        // `bar.x`/`bar.y` are monitor-relative, so they map straight onto the
+        // top-left layer-shell margins.
+        const QPoint pos = clampFloatingPosition(
+            m_dragging ? m_dragPosition : QPoint(bar.x, bar.y), desired);
+        margins = QMargins(pos.x(), pos.y(), 0, 0);
+    }
 
     const bool unchanged = m_shellValid &&
                            static_cast<int>(anchors.toInt()) == m_shellAnchors &&
                            static_cast<int>(layer) == m_shellLayer && zone == m_shellZone &&
-                           desired == m_shellSize && screen == m_shellScreen;
+                           desired == m_shellSize && margins == m_shellMargins &&
+                           screen == m_shellScreen;
     if (!unchanged) {
         shell->setScope(QStringLiteral("xerotop-qt"));
         shell->setCloseOnDismissed(false);
@@ -328,6 +390,7 @@ bool BarWindow::configureShell() {
         shell->setWantsToBeOnActiveScreen(false);
         if (screen)
             shell->setScreen(screen);
+        shell->setMargins(margins);
         shell->setDesiredSize(desired);
 
         m_shellValid = true;
@@ -335,10 +398,17 @@ bool BarWindow::configureShell() {
         m_shellLayer = static_cast<int>(layer);
         m_shellZone = zone;
         m_shellSize = desired;
+        m_shellMargins = margins;
         m_shellScreen = screen;
     }
 
     setFixedSize(desired);
+    if (m_dragging)
+        setCursor(Qt::ClosedHandCursor);
+    else if (bar.floating)
+        setCursor(Qt::OpenHandCursor);
+    else
+        unsetCursor();
     return !unchanged;
 }
 
@@ -392,6 +462,9 @@ void BarWindow::rebuildPanels() {
     }
 
     updatePanelSpacing();
+    // A free bar is sized to its contents, so the shell geometry has to be
+    // recomputed once the panels exist.
+    relayout();
 
     // Panels only receive their real width once the bar layout has run. Queue
     // one re-measure so narrow rows settle before the first paint (the resize
@@ -400,6 +473,7 @@ void BarWindow::rebuildPanels() {
     QTimer::singleShot(0, this, [this] {
         refreshPanelLayouts();
         updatePanelSpacing();
+        relayout();
     });
 
     m_scheduler.start(&m_panels, config.power.batteryIntervalMultiplier, config.bar.smooth,
@@ -443,6 +517,56 @@ void BarWindow::onControllerChanged() {
 
 void BarWindow::requestPreferences() { emit preferencesRequested(); }
 
+void BarWindow::mousePressEvent(QMouseEvent *event) {
+    const BarConfig &bar = m_controller->config().bar;
+    if (event->button() == Qt::LeftButton && bar.floating && !interactiveAt(event->pos())) {
+        m_dragging = true;
+        m_dragPointerStart = event->globalPosition().toPoint();
+        m_dragWindowStart = clampFloatingPosition(QPoint(bar.x, bar.y), size());
+        m_dragPosition = m_dragWindowStart;
+        setCursor(Qt::ClosedHandCursor);
+        event->accept();
+        return;
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void BarWindow::mouseMoveEvent(QMouseEvent *event) {
+    if (!m_dragging) {
+        QWidget::mouseMoveEvent(event);
+        return;
+    }
+    const QPoint delta = event->globalPosition().toPoint() - m_dragPointerStart;
+    m_dragPosition = clampFloatingPosition(m_dragWindowStart + delta, size());
+    configureShell();
+    event->accept();
+}
+
+void BarWindow::mouseReleaseEvent(QMouseEvent *event) {
+    if (!m_dragging || event->button() != Qt::LeftButton) {
+        QWidget::mouseReleaseEvent(event);
+        return;
+    }
+
+    m_dragging = false;
+    if (m_dragPosition == m_dragWindowStart) {
+        configureShell(); // restore the open-hand cursor
+        event->accept();
+        return;
+    }
+
+    Config next = m_controller->config();
+    next.bar.x = m_dragPosition.x();
+    next.bar.y = m_dragPosition.y();
+    const ApplyResult result = m_controller->apply(next, m_controller->theme());
+    if (!result.ok) {
+        std::cerr << "xerotop-qt: could not move the bar: " << result.error << '\n';
+    } else {
+        savePlacement();
+    }
+    event->accept();
+}
+
 void BarWindow::paintEvent(QPaintEvent *) {
     const BarConfig &bar = m_controller->config().bar;
     const Theme &theme = m_controller->theme();
@@ -463,29 +587,43 @@ void BarWindow::paintEvent(QPaintEvent *) {
 
 void BarWindow::contextMenuEvent(QContextMenuEvent *event) {
     // Only dead space: interactive panels own their right-clicks.
-    bool interactive = false;
-    for (QWidget *widget = childAt(event->pos()); widget && widget != this;
-         widget = widget->parentWidget()) {
-        if (widget->property("interactive").toBool()) {
-            interactive = true;
-            break;
-        }
-    }
-    if (interactive) {
+    if (interactiveAt(event->pos())) {
         event->ignore();
         return;
     }
 
+    const BarConfig &bar = m_controller->config().bar;
     QMenu menu(this);
     menu.setProperty("role", "ctx-menu");
     QAction *preferences = menu.addAction(tr("Preferences"));
+    QAction *floating = menu.addAction(tr("Move bar freely"));
+    floating->setCheckable(true);
+    floating->setChecked(bar.floating);
     menu.addSeparator();
     QAction *quit = menu.addAction(tr("Quit xerotop-qt"));
     QAction *chosen = menu.exec(event->globalPos());
-    if (chosen == preferences)
+    if (chosen == preferences) {
         requestPreferences();
-    else if (chosen == quit)
+    } else if (chosen == floating) {
+        Config next = m_controller->config();
+        next.bar.floating = floating->isChecked();
+        if (next.bar.floating) {
+            // Start the free bar where the user opened the menu, clamped to
+            // the monitor by configureShell().
+            QPoint cursor = event->globalPos();
+            if (QScreen *screen = targetScreen())
+                cursor -= screen->geometry().topLeft();
+            next.bar.x = cursor.x();
+            next.bar.y = cursor.y();
+        }
+        const ApplyResult result = m_controller->apply(next, m_controller->theme());
+        if (!result.ok)
+            std::cerr << "xerotop-qt: could not toggle free mode: " << result.error << '\n';
+        else
+            savePlacement();
+    } else if (chosen == quit) {
         emit quitRequested();
+    }
     event->accept();
 }
 

@@ -103,6 +103,29 @@ void testStarterDocument() {
     CHECK_EQ(panelInterval(starter, "top"), 3.0);
 }
 
+void testFloatingBarConfig() {
+    Config config = defaultConfig();
+    config.bar.floating = true;
+    config.bar.x = 320;
+    config.bar.y = 48;
+
+    Diagnostics diagnostics;
+    const Config roundTripped = parseConfigText(toTomlText(config), &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(roundTripped.bar.floating, true);
+    CHECK_EQ(roundTripped.bar.x, 320);
+    CHECK_EQ(roundTripped.bar.y, 48);
+    CHECK_EQ(roundTripped, config);
+
+    Diagnostics sparseDiagnostics;
+    const Config sparse = parseConfigText("[bar]\nfloating = true\nx = -40\n",
+                                          &sparseDiagnostics, true);
+    CHECK(sparseDiagnostics.ok());
+    CHECK_EQ(sparse.bar.floating, true);
+    CHECK_EQ(sparse.bar.x, -40);
+    CHECK_EQ(sparse.bar.y, 0);
+}
+
 void testTolerantParsing() {
     Diagnostics diagnostics;
     const Config config = parseConfigText(fixture("tolerant_config.toml"), &diagnostics, true);
@@ -652,6 +675,12 @@ void testTierClassification() {
              (Needs{.restyle = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.bar.thickness += 1; }),
              (Needs{.relayout = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.bar.floating = true; }),
+             (Needs{.relayout = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.bar.x += 10; }),
+             (Needs{.relayout = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.bar.y += 10; }),
+             (Needs{.relayout = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.bar.length = BarLength::pixels(600); }),
              (Needs{.restyle = true, .relayout = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.bar.align = Align::End; }),
@@ -859,11 +888,63 @@ void testLoadWritesStarter() {
     std::filesystem::remove_all(root, error);
 }
 
+void testSaveBarPlacement() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "xerotop-qt-placement-test";
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+
+    const std::string oldXdg =
+        std::getenv("XDG_CONFIG_HOME") ? std::getenv("XDG_CONFIG_HOME") : "";
+    setenv("XDG_CONFIG_HOME", root.c_str(), 1);
+    std::filesystem::create_directories(root / "xerotop-qt");
+
+    const std::string original =
+        "# keep this comment\ntheme = \"nyz\"\n\n[bar]\nedge = \"top\"\n";
+    CHECK(saveConfigText(original).ok);
+
+    const SaveResult placed = saveBarPlacement(true, 120, 64);
+    CHECK(placed.ok);
+
+    std::ifstream input(configPath(), std::ios::binary);
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    const std::string text = buffer.str();
+    CHECK(text.find("# keep this comment") != std::string::npos);
+    CHECK(text.find("theme = \"nyz\"") != std::string::npos);
+
+    Diagnostics diagnostics;
+    const Config config = parseConfigText(text, &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.bar.floating, true);
+    CHECK_EQ(config.bar.x, 120);
+    CHECK_EQ(config.bar.y, 64);
+    CHECK_EQ(config.bar.edge, Edge::Top);
+
+    CHECK(saveBarPlacement(false, 120, 64).ok);
+    std::ifstream dockedInput(configPath(), std::ios::binary);
+    std::ostringstream dockedBuffer;
+    dockedBuffer << dockedInput.rdbuf();
+    Diagnostics dockedDiagnostics;
+    const Config docked = parseConfigText(dockedBuffer.str(), &dockedDiagnostics, true);
+    CHECK(dockedDiagnostics.ok());
+    CHECK_EQ(docked.bar.floating, false);
+    CHECK_EQ(docked.bar.x, 120);
+    CHECK_EQ(docked.bar.y, 64);
+
+    if (oldXdg.empty())
+        unsetenv("XDG_CONFIG_HOME");
+    else
+        setenv("XDG_CONFIG_HOME", oldXdg.c_str(), 1);
+    std::filesystem::remove_all(root, error);
+}
+
 } // namespace
 
 int main() {
     testDefaults();
     testStarterDocument();
+    testFloatingBarConfig();
     testTolerantParsing();
     testUptimeIconOption();
     testStrictAndLenientFailures();
@@ -878,6 +959,7 @@ int main() {
     testMergeText();
     testPathsAndImport();
     testLoadWritesStarter();
+    testSaveBarPlacement();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " check(s) failed\n";
