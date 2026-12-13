@@ -106,10 +106,13 @@ private:
     QScreen *m_shellScreen = nullptr;
 
     // Free-floating drag state. The position is local until the release so a
-    // drag does not bump the controller revision on every mouse move.
+    // drag does not bump the controller revision on every mouse move. The grab
+    // point is surface-local: the compositor reports the pointer relative to
+    // the moving surface, so it returns to the grab point as the bar follows.
     bool m_dragging = false;
-    QPoint m_dragPointerStart;
+    QPoint m_dragGrab;
     QPoint m_dragWindowStart;
+    QSize m_dragSize;
     QPoint m_dragPosition;
 };
 

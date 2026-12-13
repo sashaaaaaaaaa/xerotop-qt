@@ -293,10 +293,16 @@ bool BarWindow::configureShell() {
     QSize desired;
     if (bar.floating) {
         // A free bar is exactly as long as its contents, so its surface size
-        // follows the panel layout instead of a monitor edge.
-        const QSize hint = m_layout->sizeHint();
-        desired = horizontal ? QSize(std::max(1, hint.width()), thickness)
-                             : QSize(thickness, std::max(1, hint.height()));
+        // follows the panel layout instead of a monitor edge. Freeze that size
+        // during a drag: a live label changing width would otherwise resize the
+        // surface (and shift the grab point) in the middle of the gesture.
+        if (m_dragging && !m_dragSize.isEmpty()) {
+            desired = m_dragSize;
+        } else {
+            const QSize hint = m_layout->sizeHint();
+            desired = horizontal ? QSize(std::max(1, hint.width()), thickness)
+                                 : QSize(thickness, std::max(1, hint.height()));
+        }
         if (screen) {
             const QSize available = screen->geometry().size();
             desired.setWidth(std::min(desired.width(), available.width()));
@@ -400,6 +406,13 @@ bool BarWindow::configureShell() {
         m_shellSize = desired;
         m_shellMargins = margins;
         m_shellScreen = screen;
+
+        // Layer-shell state is double buffered and only takes effect on a
+        // surface commit. A placement-only change leaves the contents looking
+        // identical, so Qt would not otherwise schedule a frame; without this
+        // the bar moves in jumps (or only on release) instead of following the
+        // drag. Mark the widget dirty so the next frame commits the margins.
+        update();
     }
 
     setFixedSize(desired);
@@ -521,8 +534,13 @@ void BarWindow::mousePressEvent(QMouseEvent *event) {
     const BarConfig &bar = m_controller->config().bar;
     if (event->button() == Qt::LeftButton && bar.floating && !interactiveAt(event->pos())) {
         m_dragging = true;
-        m_dragPointerStart = event->globalPosition().toPoint();
-        m_dragWindowStart = clampFloatingPosition(QPoint(bar.x, bar.y), size());
+        // The compositor reports pointer positions relative to the moving
+        // surface, so remember the grab in surface coordinates and move the bar
+        // by the small step reported since the last position it applied.
+        m_dragGrab = event->position().toPoint();
+        m_dragSize = m_shellValid && !m_shellSize.isEmpty() ? m_shellSize : size();
+        m_dragWindowStart =
+            clampFloatingPosition(QPoint(bar.x, bar.y), m_dragSize);
         m_dragPosition = m_dragWindowStart;
         setCursor(Qt::ClosedHandCursor);
         event->accept();
@@ -536,9 +554,17 @@ void BarWindow::mouseMoveEvent(QMouseEvent *event) {
         QWidget::mouseMoveEvent(event);
         return;
     }
-    const QPoint delta = event->globalPosition().toPoint() - m_dragPointerStart;
-    m_dragPosition = clampFloatingPosition(m_dragWindowStart + delta, size());
-    configureShell();
+    // Using the pointer's distance from the press against a fixed origin does
+    // not work here: the surface moves with the pointer, so the reported local
+    // position collapses back towards the grab point. Instead apply the step
+    // reported since the surface last followed it, which keeps the grab point
+    // under the cursor one-to-one and avoids the bar lagging and snapping back.
+    const QPoint step = event->position().toPoint() - m_dragGrab;
+    if (!step.isNull()) {
+        const QSize size = m_dragSize.isEmpty() ? this->size() : m_dragSize;
+        m_dragPosition = clampFloatingPosition(m_dragPosition + step, size);
+        configureShell();
+    }
     event->accept();
 }
 

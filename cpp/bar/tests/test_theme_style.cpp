@@ -536,19 +536,29 @@ void testFloatingDrag() {
     QMouseEvent press(QEvent::MouseButtonPress, QPointF(local), QPointF(global),
                       Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&window, &press);
+    // First frame: the surface is still at the press position, so the pointer
+    // is reported delta away from the grab point.
     QMouseEvent move(QEvent::MouseMove, QPointF(local + delta), QPointF(moved),
                      Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&window, &move);
-    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(local + delta),
-                        QPointF(moved), Qt::LeftButton, Qt::NoButton,
+    // Second frame: the compositor has applied the move, so a pointer that only
+    // travelled another (10,10) is reported (10,10) from the grab point again.
+    // The bar must add that step instead of jumping back to the press origin.
+    const QPoint drift(10, 10);
+    QMouseEvent move2(QEvent::MouseMove, QPointF(local + drift),
+                      QPointF(global + drift), Qt::NoButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(&window, &move2);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(local + drift),
+                        QPointF(global + drift), Qt::LeftButton, Qt::NoButton,
                         Qt::NoModifier);
     QApplication::sendEvent(&window, &release);
 
     check(controller.config().bar.floating, "drag keeps the bar floating");
-    check(controller.config().bar.x == config.bar.x + delta.x(),
-          "drag updates the floating x position");
-    check(controller.config().bar.y == config.bar.y + delta.y(),
-          "drag updates the floating y position");
+    check(controller.config().bar.x == config.bar.x + delta.x() + drift.x(),
+          "drag tracks the pointer one-to-one across frames");
+    check(controller.config().bar.y == config.bar.y + delta.y() + drift.y(),
+          "drag tracks the pointer one-to-one across frames (y)");
     check(controller.pendingNeeds().relayout && !controller.pendingNeeds().full,
           "drag is a relayout, not a panel rebuild");
     check(window.findChild<xerotop::Graph *>() == graph,
