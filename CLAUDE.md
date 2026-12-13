@@ -20,10 +20,12 @@ interface. GPL-3.0-or-later.
   the controller on release and persists only `bar.floating`/`x`/`y` with
   `saveBarPlacement()`, so comments and unsaved prefs edits survive. Layer-shell
   reports no surface position, so each drag target is derived from the last
-  position the compositor has applied (tracked from the committing paint),
-  never from the last request — otherwise fast motion compounds. The release
-  commits the last motion target, because Wayland button events repeat a stale
-  surface-local position.
+  position the compositor has applied, never from the last request — otherwise
+  fast motion compounds. The drag is paced by the window's frame-callback update
+  request (`QWindow::requestUpdate`), not by widget paints, which can run several
+  times per compositor frame; one target is derived per frame from the newest
+  pointer sample. The release commits the last motion target, because Wayland
+  button events repeat a stale surface-local position.
 - `cpp/bar/panels/` — panel builders. Panel kinds: `header clock cpu cores
   memory gpu disk net sensors battery volume brightness keyboard wx mail top
   uptime tasks tray`.

@@ -589,17 +589,19 @@ void testFloatingDrag() {
     sendMove(QPoint(30, 0));
     sendMove(QPoint(60, 30));
     // The compositor presents the move to +60/+30, so the surface is there now
-    // and the pointer, 75/45 from the press, is only 15/15 from the grab point
-    // in surface coordinates.
+    // and a pointer that travelled another 15/15 reports 15/15 from the grab
+    // point. A second sample reaches 20/20 before the drop; only the newest one
+    // counts, so the bar must not add 15 + 20 of travel.
     window.dragPositionApplied();
     sendMove(QPoint(15, 15));
-    QMouseEvent fastRelease(QEvent::MouseButtonRelease, QPointF(local + QPoint(15, 15)),
-                            QPointF(window.mapToGlobal(local + QPoint(15, 15))),
+    sendMove(QPoint(20, 20));
+    QMouseEvent fastRelease(QEvent::MouseButtonRelease, QPointF(local + QPoint(20, 20)),
+                            QPointF(window.mapToGlobal(local + QPoint(20, 20))),
                             Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(&window, &fastRelease);
-    check(controller.config().bar.x == fastStart.x() + 75,
+    check(controller.config().bar.x == fastStart.x() + 80,
           "a drag that outruns the compositor does not overshoot (x)");
-    check(controller.config().bar.y == fastStart.y() + 45,
+    check(controller.config().bar.y == fastStart.y() + 50,
           "a drag that outruns the compositor does not overshoot (y)");
 
     // Wayland button events carry no coordinates, so Qt repeats the last

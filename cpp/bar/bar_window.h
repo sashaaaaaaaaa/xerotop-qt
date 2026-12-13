@@ -47,11 +47,12 @@ public:
 
     void requestPreferences();
 
-    /// The compositor has put the surface at the most recently requested
-    /// floating position. Layer-shell never reports a position back, so a drag
-    /// feeds this from the frame that commits the margins (paintEvent), which
-    /// is what lets it learn where the surface really is. Public so tests can
-    /// model compositor frames too.
+    /// A compositor frame has presented the surface at the last requested
+    /// floating position. Layer-shell never reports a position back, so the
+    /// drag is paced by the window's frame-callback update request
+    /// (QWindow::requestUpdate, not a widget paint): this advances the applied
+    /// position and turns the newest pointer sample into one target. Public so
+    /// tests can model compositor frames too.
     void dragPositionApplied();
 
 signals:
@@ -64,6 +65,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void onControllerChanged();
@@ -121,13 +123,21 @@ private:
     QPoint m_dragWindowStart;
     QSize m_dragSize;
     QPoint m_dragPosition;
-    /// Where the surface actually is: the last position confirmed applied by
-    /// the compositor. Drag targets are derived from this, not from the last
-    /// requested position, so requests that are still in flight cannot
+    /// Freshest surface-local pointer position. Motion only records it; the
+    /// target is derived once per frame, so a burst of events cannot each add
+    /// a step against a surface that has not caught up yet.
+    QPoint m_dragLocal;
+    /// A pointer sample arrived since the last frame consumed one.
+    bool m_dragDirty = false;
+    /// Where the surface actually is: the position presented by the start of
+    /// the current compositor frame. Drag targets are derived from this, not
+    /// from the last requested position, so requests still in flight cannot
     /// accumulate into an overshoot.
     QPoint m_dragApplied;
     /// Position carried by the most recent margin request.
     QPoint m_dragCommitted;
+    /// Window whose frame callbacks pace the drag, and the filter handle.
+    QWindow *m_dragFrameWindow = nullptr;
 };
 
 } // namespace xerotop
