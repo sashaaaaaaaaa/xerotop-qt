@@ -406,6 +406,8 @@ bool BarWindow::configureShell() {
         m_shellSize = desired;
         m_shellMargins = margins;
         m_shellScreen = screen;
+        if (m_dragging)
+            m_dragCommitted = m_dragPosition;
 
         // Layer-shell state is double buffered and only takes effect on a
         // surface commit. A placement-only change leaves the contents looking
@@ -530,18 +532,27 @@ void BarWindow::onControllerChanged() {
 
 void BarWindow::requestPreferences() { emit preferencesRequested(); }
 
+void BarWindow::dragPositionApplied() {
+    if (m_dragging)
+        m_dragApplied = m_dragCommitted;
+}
+
 void BarWindow::mousePressEvent(QMouseEvent *event) {
     const BarConfig &bar = m_controller->config().bar;
     if (event->button() == Qt::LeftButton && bar.floating && !interactiveAt(event->pos())) {
         m_dragging = true;
-        // The compositor reports pointer positions relative to the moving
-        // surface, so remember the grab in surface coordinates and move the bar
-        // by the small step reported since the last position it applied.
+        // Layer-shell reports pointer positions relative to the surface it has
+        // actually placed, not the position a pending request asks for. Track
+        // the last applied position and derive every drag target from it, so
+        // motion that outruns the compositor cannot compound into an overshoot
+        // (which would clamp at one screen edge and bounce back).
         m_dragGrab = event->position().toPoint();
         m_dragSize = m_shellValid && !m_shellSize.isEmpty() ? m_shellSize : size();
         m_dragWindowStart =
             clampFloatingPosition(QPoint(bar.x, bar.y), m_dragSize);
         m_dragPosition = m_dragWindowStart;
+        m_dragApplied = m_dragWindowStart;
+        m_dragCommitted = m_dragWindowStart;
         setCursor(Qt::ClosedHandCursor);
         event->accept();
         return;
@@ -554,15 +565,16 @@ void BarWindow::mouseMoveEvent(QMouseEvent *event) {
         QWidget::mouseMoveEvent(event);
         return;
     }
-    // Using the pointer's distance from the press against a fixed origin does
-    // not work here: the surface moves with the pointer, so the reported local
-    // position collapses back towards the grab point. Instead apply the step
-    // reported since the surface last followed it, which keeps the grab point
-    // under the cursor one-to-one and avoids the bar lagging and snapping back.
-    const QPoint step = event->position().toPoint() - m_dragGrab;
-    if (!step.isNull()) {
-        const QSize size = m_dragSize.isEmpty() ? this->size() : m_dragSize;
-        m_dragPosition = clampFloatingPosition(m_dragPosition + step, size);
+    // The surface sits at `m_dragApplied`, so the local pointer offset and the
+    // grab point give the absolute target directly. Using the requested
+    // position instead would count every still-unapplied step again on the next
+    // event, overshooting and snapping back at fast pointer speeds.
+    const QSize size = m_dragSize.isEmpty() ? this->size() : m_dragSize;
+    const QPoint target =
+        clampFloatingPosition(m_dragApplied + event->position().toPoint() - m_dragGrab,
+                              size);
+    if (target != m_dragPosition) {
+        m_dragPosition = target;
         configureShell();
     }
     event->accept();
@@ -574,6 +586,10 @@ void BarWindow::mouseReleaseEvent(QMouseEvent *event) {
         return;
     }
 
+    // `m_dragPosition` already is the cursor's position from the last motion
+    // event. Do not recompute it from the release event: Wayland button events
+    // carry no coordinates, so Qt repeats the last motion's surface-local
+    // position, which is stale once the bar has moved under the cursor.
     m_dragging = false;
     if (m_dragPosition == m_dragWindowStart) {
         configureShell(); // restore the open-hand cursor
@@ -594,6 +610,12 @@ void BarWindow::mouseReleaseEvent(QMouseEvent *event) {
 }
 
 void BarWindow::paintEvent(QPaintEvent *) {
+    // This paint is the frame that commits the pending layer-shell margins, so
+    // treat the requested position as the one the compositor now uses. A drag
+    // derives its next target from this instead of the last request, otherwise
+    // motion that arrives faster than frames would keep adding steps and
+    // overshoot (then bounce off a screen edge and back).
+    dragPositionApplied();
     const BarConfig &bar = m_controller->config().bar;
     const Theme &theme = m_controller->theme();
     QPainter painter(this);

@@ -47,6 +47,13 @@ public:
 
     void requestPreferences();
 
+    /// The compositor has put the surface at the most recently requested
+    /// floating position. Layer-shell never reports a position back, so a drag
+    /// feeds this from the frame that commits the margins (paintEvent), which
+    /// is what lets it learn where the surface really is. Public so tests can
+    /// model compositor frames too.
+    void dragPositionApplied();
+
 signals:
     void preferencesRequested();
     void quitRequested();
@@ -114,6 +121,13 @@ private:
     QPoint m_dragWindowStart;
     QSize m_dragSize;
     QPoint m_dragPosition;
+    /// Where the surface actually is: the last position confirmed applied by
+    /// the compositor. Drag targets are derived from this, not from the last
+    /// requested position, so requests that are still in flight cannot
+    /// accumulate into an overshoot.
+    QPoint m_dragApplied;
+    /// Position carried by the most recent margin request.
+    QPoint m_dragCommitted;
 };
 
 } // namespace xerotop

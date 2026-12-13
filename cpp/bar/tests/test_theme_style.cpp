@@ -541,9 +541,12 @@ void testFloatingDrag() {
     QMouseEvent move(QEvent::MouseMove, QPointF(local + delta), QPointF(moved),
                      Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&window, &move);
-    // Second frame: the compositor has applied the move, so a pointer that only
-    // travelled another (10,10) is reported (10,10) from the grab point again.
-    // The bar must add that step instead of jumping back to the press origin.
+    // The compositor presented that frame, so the surface now sits delta away
+    // from the press position.
+    window.dragPositionApplied();
+    // Second frame: a pointer that only travelled another (10,10) is reported
+    // (10,10) from the grab point again. The bar must add that step instead of
+    // jumping back to the press origin.
     const QPoint drift(10, 10);
     QMouseEvent move2(QEvent::MouseMove, QPointF(local + drift),
                       QPointF(global + drift), Qt::NoButton, Qt::LeftButton,
@@ -565,6 +568,59 @@ void testFloatingDrag() {
           "drag keeps the existing graph widget");
     check(std::filesystem::exists(root / "xerotop-qt" / "config.toml"),
           "drag persists the floating placement");
+
+    // A fast pointer outruns the compositor: several motion events arrive
+    // before the frame that applies the first one. Each event reports the
+    // pointer relative to the surface that has *not* moved yet, so the bar must
+    // not add every step on top of the previous request. Doing so overshoots by
+    // the accumulated travel and then clamps/bounces at the screen edge.
+    const QPoint fastStart(controller.config().bar.x, controller.config().bar.y);
+    auto sendMove = [&window, &local](const QPoint &offset) {
+        QMouseEvent move(QEvent::MouseMove, QPointF(local + offset),
+                         QPointF(window.mapToGlobal(local + offset)),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&window, &move);
+    };
+    QMouseEvent fastPress(QEvent::MouseButtonPress, QPointF(local),
+                          QPointF(window.mapToGlobal(local)), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &fastPress);
+    // Two motions before any presented frame: 60/30 of travel, not 30 + 60.
+    sendMove(QPoint(30, 0));
+    sendMove(QPoint(60, 30));
+    // The compositor presents the move to +60/+30, so the surface is there now
+    // and the pointer, 75/45 from the press, is only 15/15 from the grab point
+    // in surface coordinates.
+    window.dragPositionApplied();
+    sendMove(QPoint(15, 15));
+    QMouseEvent fastRelease(QEvent::MouseButtonRelease, QPointF(local + QPoint(15, 15)),
+                            QPointF(window.mapToGlobal(local + QPoint(15, 15))),
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &fastRelease);
+    check(controller.config().bar.x == fastStart.x() + 75,
+          "a drag that outruns the compositor does not overshoot (x)");
+    check(controller.config().bar.y == fastStart.y() + 45,
+          "a drag that outruns the compositor does not overshoot (y)");
+
+    // Wayland button events carry no coordinates, so Qt repeats the last
+    // motion's surface-local position for the release. Once the bar has moved
+    // under the cursor that point is stale; the drop must use the last motion
+    // target instead of applying the stale offset a second time.
+    const QPoint staleStart(controller.config().bar.x, controller.config().bar.y);
+    const QPoint staleTravel(20, 0);
+    QMouseEvent stalePress(QEvent::MouseButtonPress, QPointF(local),
+                           QPointF(window.mapToGlobal(local)), Qt::LeftButton,
+                           Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &stalePress);
+    sendMove(staleTravel);
+    window.dragPositionApplied(); // the surface is at staleTravel now
+    QMouseEvent staleRelease(QEvent::MouseButtonRelease,
+                             QPointF(local + staleTravel),
+                             QPointF(window.mapToGlobal(local + staleTravel)),
+                             Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &staleRelease);
+    check(controller.config().bar.x == staleStart.x() + staleTravel.x(),
+          "a stale release coordinate does not shift the dropped bar");
 
     if (oldXdg.empty())
         unsetenv("XDG_CONFIG_HOME");
