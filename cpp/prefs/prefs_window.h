@@ -66,6 +66,8 @@ signals:
 private:
     void load();
     void buildUi();
+    /// Open tall enough for the General tab's content (capped to the screen).
+    void fitToContent();
     void handleState();
     void patchBarOwned(const QString &barConfig);
     void setThemeText(const QString &text);

@@ -5,8 +5,12 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
+#include <algorithm>
 #include <string>
 
 #include "bar_controller.h"
@@ -52,6 +56,7 @@ PrefsWindow::PrefsWindow(BarController *controller, QWidget *parent)
     addPage(new LayoutPage(this), tr("Layout"));
     addPage(new ThemePage(this), tr("Theme"));
     addPage(new PanelsPage(this), tr("Panels"));
+    fitToContent();
 }
 
 void PrefsWindow::buildUi() {
@@ -75,6 +80,39 @@ void PrefsWindow::buildUi() {
 void PrefsWindow::addPage(PrefsPage *page, const QString &title) {
     m_tabs->addTab(page, title);
     page->reload();
+}
+
+void PrefsWindow::fitToContent() {
+    // Size to the General tab (the landing page). The longer tabs keep their
+    // scroll areas rather than forcing a screen-filling window.
+    int contentHeight = 0;
+    int contentWidth = 0;
+    if (QWidget *page = m_tabs->widget(0)) {
+        auto *scroll = page->findChild<QScrollArea *>();
+        if (scroll && scroll->widget()) {
+            const QSize hint = scroll->widget()->sizeHint();
+            contentHeight = hint.height();
+            contentWidth = hint.width();
+        }
+    }
+
+    QSize desired = sizeHint();
+    if (contentHeight > 0) {
+        const int chrome =
+            m_tabs->tabBar()->sizeHint().height() + statusBar()->sizeHint().height();
+        desired.setHeight(contentHeight + chrome + 8);
+    }
+    if (contentWidth > 0)
+        desired.setWidth(std::max(desired.width(), contentWidth + 80));
+
+    // Never open larger than the screen: a shorter window keeps the scroll
+    // areas, and the user can still resize it afterwards.
+    if (const QScreen *target = screen()) {
+        const QRect available = target->availableGeometry();
+        desired.setHeight(std::min(desired.height(), available.height() - 48));
+        desired.setWidth(std::min(desired.width(), available.width() - 48));
+    }
+    resize(desired);
 }
 
 void PrefsWindow::load() {
