@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=XeroTop Preferences
+Name=xerotop-qt Preferences
 GenericName=Preferences
 Comment=Configure the XeroTop system monitor bar
 Exec=xerotop-qt --prefs
