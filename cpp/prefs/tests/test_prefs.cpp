@@ -787,7 +787,7 @@ StylePanel missing-dot
           "data textures", "bg_separator", "decals", "buttons", "spacers", "cap images",
           "panel krells", "krell slider settings", "frame overlaps", "button borders",
           "grid mode", "scaling", "swap/fs/cal/timer art", "plugin monitors",
-          "artwork surfaces", "2 unparsed gkrellmrc lines"}) {
+          "2 unparsed gkrellmrc lines"}) {
         CHECK(gkrellmImported.notes.find(note) != std::string::npos);
     }
     CHECK(gkrellmImported.caveats.empty());
@@ -806,9 +806,28 @@ StylePanel missing-dot
     CHECK_EQ(gkrellmTheme.textShadows.at("label").color, std::string("#000000"));
     CHECK_EQ(gkrellmTheme.textShadows.at("value").color, std::string("#010203"));
     CHECK_EQ(gkrellmTheme.textShadows.at("clock").color, std::string("#111111"));
-    CHECK(!gkrellmTheme.surfaces.hasAny());
+    // The 1x1 JPEG named .png is probed by content and sampled for the bar.
+    const auto [bgRed, bgGreen, bgBlue] = parseHex(gkrellmTheme.background);
+    CHECK(bgRed > 200 && bgGreen < 80 && bgBlue < 80);
+    CHECK(gkrellmTheme.surfaces.panel.has_value());
+    if (gkrellmTheme.surfaces.panel) {
+        CHECK_EQ(gkrellmTheme.surfaces.panel->image, std::string("bg_panel.png"));
+        CHECK(gkrellmTheme.surfaces.panel->mode == SurfaceMode::NineSlice);
+        CHECK_EQ(gkrellmTheme.surfaces.panel->sliceLeft, 0);
+        CHECK_EQ(gkrellmTheme.surfaces.panel->sliceRight, 0);
+        CHECK_EQ(gkrellmTheme.surfaces.panel->sliceTop, 2);
+        CHECK_EQ(gkrellmTheme.surfaces.panel->sliceBottom, 1);
+    }
+    CHECK(!gkrellmTheme.surfaces.frameTop);
+    CHECK(!gkrellmTheme.surfaces.chart);
+    CHECK(!gkrellmTheme.surfaces.meterIndicator);
+    CHECK(gkrellmTheme.surfaces.panelByKind.empty());
+    CHECK_EQ(gkrellmTheme.metrics.panelPadding, 2);
+    CHECK_EQ(gkrellmTheme.graph.fillOpacity, 1.0);
+    CHECK_EQ(gkrellmTheme.meter.trackOpacity, 0.0);
     CHECK_EQ(gkrellmTheme.assetDir,
              (themesDir() / "gkrellm-sample").lexically_normal().string());
+    CHECK(std::filesystem::exists(themesDir() / "gkrellm-sample" / "bg_panel.png"));
 
     // A collision asks for another name instead of overwriting.
     const ThemeImportResult gkrellmCollision = importGkrellmTheme(gkrellmSource.string());
@@ -878,6 +897,230 @@ StylePanel missing-dot
     CHECK(!largeGkrellm.ok);
     CHECK(largeGkrellm.error.find("64 KiB") != std::string::npos);
     CHECK(!std::filesystem::exists(themesDir() / "too-large"));
+
+    // ---- gkrellm artwork --------------------------------------------------
+    const auto writeArt = [&error](const std::filesystem::path &path, int width, int height,
+                                   QRgb color) {
+        std::filesystem::create_directories(path.parent_path(), error);
+        QImage image(width, height, QImage::Format_ARGB32);
+        image.fill(color);
+        CHECK(image.save(QString::fromStdString(path.string()), "PNG"));
+    };
+
+    const std::filesystem::path gkrellmArt = gkrellmRoot / "Painted";
+    std::filesystem::create_directories(gkrellmArt, error);
+    {
+        std::ofstream out(gkrellmArt / "gkrellmrc", std::ios::trunc);
+        out << R"rc(chart_in_color = #00ff00
+chart_out_color = #ff0000
+frame_top_border = 1,2,3,4
+frame_top_height = 3
+frame_left_border = 2,2,2,2
+frame_left_width = 5
+
+StylePanel *.border = 1,1,1,1
+StylePanel *.margins = 0,2,4,6
+StyleMeter *.krell_depth = 4
+StyleMeter *.krell_expand = bar-mode
+)rc";
+    }
+    // Root art: the generic panel, the per-meter override, the chart and grid
+    // sampling sources, four frame strips and one vertical krell sprite sheet.
+    writeArt(gkrellmArt / "bg_panel.png", 8, 8, qRgb(0x11, 0x22, 0x33));
+    writeArt(gkrellmArt / "bg_meter.png", 8, 8, qRgb(0x22, 0x44, 0x66));
+    writeArt(gkrellmArt / "bg_chart.png", 8, 8, qRgba(0x44, 0x55, 0x66, 128));
+    writeArt(gkrellmArt / "bg_grid.png", 4, 3, qRgb(0x77, 0x88, 0x99));
+    writeArt(gkrellmArt / "frame_top.png", 8, 8, qRgb(0xaa, 0, 0));
+    writeArt(gkrellmArt / "frame_bottom.png", 8, 8, qRgb(0, 0xaa, 0));
+    writeArt(gkrellmArt / "frame_left.png", 8, 8, qRgb(0, 0, 0xaa));
+    writeArt(gkrellmArt / "frame_right.png", 8, 8, qRgb(0xaa, 0xaa, 0));
+    writeArt(gkrellmArt / "krell_meter.png", 8, 32, qRgb(0xff, 0x88, 0));
+    // The volume slider art must not displace the root meter krell.
+    writeArt(gkrellmArt / "krell_slider.png", 6, 12, qRgb(0x88, 0x00, 0xff));
+    // Per-monitor art: a chart panel, a meter panel, competing net/inet art
+    // and a per-kind krell the single global surface has to collapse.
+    writeArt(gkrellmArt / "cpu" / "bg_chart.png", 4, 4, qRgb(0x12, 0x34, 0x56));
+    writeArt(gkrellmArt / "cpu" / "bg_panel.png", 8, 8, qRgb(0x65, 0x43, 0x21));
+    writeArt(gkrellmArt / "mem" / "bg_meter.png", 8, 8, qRgb(0xab, 0xcd, 0xef));
+    writeArt(gkrellmArt / "net" / "bg_panel.png", 8, 8, qRgb(0x11, 0x11, 0x11));
+    writeArt(gkrellmArt / "inet" / "bg_panel.png", 8, 8, qRgb(0x22, 0x22, 0x22));
+    writeArt(gkrellmArt / "mail" / "krell.png", 4, 4, qRgb(0xfe, 0xdc, 0xba));
+    // Unreferenced art must not be copied into the pack.
+    writeArt(gkrellmArt / "unused.png", 2, 2, qRgb(1, 2, 3));
+
+    const ThemeImportResult artImported = importGkrellmTheme(gkrellmArt.string());
+    CHECK(artImported.ok);
+    CHECK_EQ(artImported.name, std::string("painted"));
+    CHECK(artImported.notes.find("per-kind chart art") != std::string::npos);
+    CHECK(artImported.notes.find("per-kind krell art") != std::string::npos);
+    CHECK(artImported.notes.find("krell slider settings") != std::string::npos);
+    CHECK(artImported.caveats.empty());
+
+    const Theme artTheme = resolveTheme("painted");
+    // bg_panel paints the bar, bg_chart the plot and bg_grid the grid; the
+    // chart's half alpha survives as the graph background opacity.
+    CHECK_EQ(artTheme.background, std::string("#112233"));
+    CHECK_EQ(artTheme.graphBackground, std::string("#445566"));
+    CHECK(artTheme.graphBackgroundOpacity > 0.49 && artTheme.graphBackgroundOpacity < 0.51);
+    CHECK_EQ(artTheme.graph.gridColor, std::string("#778899"));
+    CHECK_EQ(artTheme.graph.gridOpacity, 1.0);
+    CHECK_EQ(artTheme.graph.fillOpacity, 1.0);
+    CHECK_EQ(artTheme.metrics.chartGridLines, 4);
+    CHECK_EQ(artTheme.metrics.chartGridWidth, 3);
+    CHECK_EQ(artTheme.metrics.panelPadding, 3);
+
+    const auto panelSurface = artTheme.surfaces.panel;
+    CHECK(panelSurface.has_value());
+    if (panelSurface) {
+        CHECK_EQ(panelSurface->image, std::string("bg_panel.png"));
+        CHECK_EQ(panelSurface->sliceLeft, 1);
+        CHECK_EQ(panelSurface->sliceRight, 1);
+        CHECK_EQ(panelSurface->sliceTop, 1);
+        CHECK_EQ(panelSurface->sliceBottom, 1);
+    }
+
+    // Chart art is global; the CPU chart art is reported as collapsed.
+    const auto chartSurface = artTheme.surfaces.chart;
+    CHECK(chartSurface.has_value());
+    if (chartSurface) {
+        CHECK_EQ(chartSurface->image, std::string("bg_chart.png"));
+        CHECK(chartSurface->mode == SurfaceMode::NineSlice);
+    }
+
+    // Frame strips keep gkrellm's per-edge border and thickness overrides.
+    CHECK(artTheme.surfaces.frameTop.has_value());
+    if (artTheme.surfaces.frameTop) {
+        CHECK_EQ(artTheme.surfaces.frameTop->image, std::string("frame_top.png"));
+        CHECK_EQ(artTheme.surfaces.frameTop->sliceLeft, 1);
+        CHECK_EQ(artTheme.surfaces.frameTop->sliceRight, 2);
+        CHECK_EQ(artTheme.surfaces.frameTop->sliceTop, 3);
+        CHECK_EQ(artTheme.surfaces.frameTop->sliceBottom, 4);
+        CHECK_EQ(artTheme.surfaces.frameTop->thickness, 3);
+    }
+    CHECK(artTheme.surfaces.frameLeft.has_value());
+    if (artTheme.surfaces.frameLeft) {
+        CHECK_EQ(artTheme.surfaces.frameLeft->thickness, 5);
+        CHECK_EQ(artTheme.surfaces.frameLeft->sliceLeft, 2);
+    }
+    CHECK(artTheme.surfaces.frameBottom.has_value());
+    CHECK(artTheme.surfaces.frameBottom &&
+          artTheme.surfaces.frameBottom->thickness == 0);
+    CHECK(artTheme.surfaces.frameRight.has_value());
+
+    // The vertical krell sheet slices along y; frames follow krell_depth and
+    // the bar-mode expand selects the hard-edged meter.
+    const auto indicator = artTheme.surfaces.meterIndicator;
+    CHECK(indicator.has_value());
+    if (indicator) {
+        CHECK_EQ(indicator->image, std::string("krell_meter.png"));
+        CHECK(indicator->mode == SurfaceMode::Stretch);
+        CHECK(indicator->frameAxis == FrameAxis::Vertical);
+        CHECK_EQ(indicator->frames, 4);
+    }
+    CHECK(artTheme.meter.style == MeterStyle::Krell);
+    CHECK_EQ(artTheme.metrics.meterHeight, 8);
+    CHECK_EQ(artTheme.meter.trackOpacity, 0.0);
+
+    // Meter monitors take bg_meter; net art beats inet; chart monitors take
+    // their own bg_panel. Only monitor art with a panel is overridden.
+    const auto meterPanel = artTheme.surfaces.panelByKind.find("memory");
+    CHECK(meterPanel != artTheme.surfaces.panelByKind.end());
+    if (meterPanel != artTheme.surfaces.panelByKind.end())
+        CHECK_EQ(meterPanel->second.image, std::string("mem/bg_meter.png"));
+    const auto cpuPanel = artTheme.surfaces.panelByKind.find("cpu");
+    CHECK(cpuPanel != artTheme.surfaces.panelByKind.end());
+    if (cpuPanel != artTheme.surfaces.panelByKind.end())
+        CHECK_EQ(cpuPanel->second.image, std::string("cpu/bg_panel.png"));
+    const auto netPanel = artTheme.surfaces.panelByKind.find("net");
+    CHECK(netPanel != artTheme.surfaces.panelByKind.end());
+    if (netPanel != artTheme.surfaces.panelByKind.end())
+        CHECK_EQ(netPanel->second.image, std::string("net/bg_panel.png"));
+    CHECK(artTheme.surfaces.panelByKind.find("inet") == artTheme.surfaces.panelByKind.end());
+    const auto sensorsPanel = artTheme.surfaces.panelByKind.find("sensors");
+    CHECK(sensorsPanel != artTheme.surfaces.panelByKind.end());
+    if (sensorsPanel != artTheme.surfaces.panelByKind.end())
+        CHECK_EQ(sensorsPanel->second.image, std::string("bg_meter.png"));
+    CHECK(artTheme.surfaces.panelByKind.find("top") == artTheme.surfaces.panelByKind.end());
+
+    // Referenced assets are copied with their subdirectories; unused art stays
+    // behind.
+    const std::filesystem::path artPack = themesDir() / "painted";
+    CHECK(std::filesystem::exists(artPack / "bg_panel.png"));
+    CHECK(std::filesystem::exists(artPack / "bg_chart.png"));
+    CHECK(std::filesystem::exists(artPack / "krell_meter.png"));
+    CHECK(std::filesystem::exists(artPack / "cpu" / "bg_panel.png"));
+    CHECK(std::filesystem::exists(artPack / "mem" / "bg_meter.png"));
+    CHECK(!std::filesystem::exists(artPack / "unused.png"));
+
+    // Transparency 1 drops the art, 2 approximates it at half opacity and is
+    // called out as a caveat.
+    const std::filesystem::path gkrellmFaded = gkrellmRoot / "Faded";
+    std::filesystem::create_directories(gkrellmFaded, error);
+    {
+        std::ofstream out(gkrellmFaded / "gkrellmrc", std::ios::trunc);
+        out << R"rc(StylePanel *.border = 1,1,1,1
+StylePanel *.transparency = 2
+StyleChart *.transparency = 1
+)rc";
+    }
+    writeArt(gkrellmFaded / "bg_panel.png", 8, 8, qRgb(0x33, 0x33, 0x33));
+    writeArt(gkrellmFaded / "bg_chart.png", 8, 8, qRgb(0x44, 0x44, 0x44));
+    const ThemeImportResult fadedImported = importGkrellmTheme(gkrellmFaded.string());
+    CHECK(fadedImported.ok);
+    CHECK(fadedImported.caveats.find("panel transparency approximated") != std::string::npos);
+    const Theme fadedTheme = resolveTheme("faded");
+    CHECK(fadedTheme.surfaces.panel.has_value());
+    if (fadedTheme.surfaces.panel)
+        CHECK_EQ(fadedTheme.surfaces.panel->opacity, 0.5);
+    CHECK(!fadedTheme.surfaces.chart);
+
+    // An image that cannot be decoded fails the import and leaves no pack.
+    const std::filesystem::path gkrellmBrokenArt = gkrellmRoot / "Broken Art";
+    std::filesystem::create_directories(gkrellmBrokenArt, error);
+    {
+        std::ofstream out(gkrellmBrokenArt / "bg_panel.png", std::ios::binary | std::ios::trunc);
+        out << "not an image";
+    }
+    const ThemeImportResult brokenArt = importGkrellmTheme(gkrellmBrokenArt.string());
+    CHECK(!brokenArt.ok);
+    CHECK(brokenArt.error.find("cannot decode image") != std::string::npos);
+    CHECK(!std::filesystem::exists(themesDir() / "broken-art"));
+
+    // A symlink that resolves outside the theme is refused before it is read,
+    // and the partial pack is removed.
+    const std::filesystem::path gkrellmEscape = gkrellmRoot / "Escape";
+    std::filesystem::create_directories(gkrellmEscape, error);
+    const std::filesystem::path outsideArt = root / "outside.png";
+    writeArt(outsideArt, 2, 2, qRgb(9, 9, 9));
+    std::error_code linkError;
+    std::filesystem::create_symlink(outsideArt, gkrellmEscape / "bg_panel.png", linkError);
+    CHECK(!linkError);
+    const ThemeImportResult escapedArt = importGkrellmTheme(gkrellmEscape.string());
+    CHECK(!escapedArt.ok);
+    CHECK(escapedArt.error.find("escapes the theme directory") != std::string::npos);
+    CHECK(!std::filesystem::exists(themesDir() / "escape"));
+
+    // Without a meter krell, the volume slider art becomes the indicator and
+    // takes its depth/expand from the krell_slider_* scalars.
+    const std::filesystem::path gkrellmSlider = gkrellmRoot / "Slider";
+    std::filesystem::create_directories(gkrellmSlider, error);
+    {
+        std::ofstream out(gkrellmSlider / "gkrellmrc", std::ios::trunc);
+        out << "krell_slider_depth = 3\nkrell_slider_expand = left-scaled\n";
+    }
+    writeArt(gkrellmSlider / "krell_slider.png", 6, 12, qRgb(0x88, 0x00, 0xff));
+    const ThemeImportResult sliderImported = importGkrellmTheme(gkrellmSlider.string());
+    CHECK(sliderImported.ok);
+    CHECK(sliderImported.notes.find("krell slider art") != std::string::npos);
+    CHECK(sliderImported.notes.find("scaled krell") != std::string::npos);
+    const Theme sliderTheme = resolveTheme("slider");
+    CHECK(sliderTheme.surfaces.meterIndicator.has_value());
+    if (sliderTheme.surfaces.meterIndicator) {
+        CHECK_EQ(sliderTheme.surfaces.meterIndicator->image, std::string("krell_slider.png"));
+        CHECK_EQ(sliderTheme.surfaces.meterIndicator->frames, 3);
+    }
+    CHECK(sliderTheme.meter.style == MeterStyle::Krell);
+    CHECK_EQ(sliderTheme.metrics.meterHeight, 4);
 
     // ---- floating placement ----------------------------------------------
     // The bar owns its placement and persists a drag itself. Prefs rebases

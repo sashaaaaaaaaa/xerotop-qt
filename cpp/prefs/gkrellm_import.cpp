@@ -1,7 +1,9 @@
 #include "gkrellm_import.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cmath>
 #include <compare>
 #include <cstdint>
 #include <cstdio>
@@ -18,8 +20,10 @@
 #include <vector>
 
 #include <QColor>
+#include <QImage>
 #include <QImageReader>
 #include <QString>
+#include <QSize>
 
 #include "config.h"
 #include "theme.h"
@@ -323,11 +327,8 @@ bool scalarBool(const RcData &data, std::string_view key, bool fallback = false)
     return value == "1" || value == "true" || value == "on" || value == "yes";
 }
 
-std::optional<int> scalarInt(const RcData &data, std::string_view key) {
-    const auto it = data.scalars.find(lower(key));
-    if (it == data.scalars.end())
-        return std::nullopt;
-    const std::string value = trim(it->second);
+std::optional<int> parseInt(std::string_view text) {
+    const std::string value = trim(text);
     if (value.empty())
         return std::nullopt;
     char *end = nullptr;
@@ -335,6 +336,40 @@ std::optional<int> scalarInt(const RcData &data, std::string_view key) {
     if (end == value.c_str())
         return std::nullopt;
     return static_cast<int>(std::clamp(parsed, -100000L, 100000L));
+}
+
+std::optional<int> scalarInt(const RcData &data, std::string_view key) {
+    const auto it = data.scalars.find(lower(key));
+    if (it == data.scalars.end())
+        return std::nullopt;
+    return parseInt(it->second);
+}
+
+std::optional<std::string> scalarString(const RcData &data, std::string_view key) {
+    const auto it = data.scalars.find(lower(key));
+    if (it == data.scalars.end())
+        return std::nullopt;
+    return it->second;
+}
+
+std::vector<int> parseIntList(std::string_view value) {
+    std::string text(value);
+    std::replace(text.begin(), text.end(), ',', ' ');
+    std::istringstream input(text);
+    std::vector<int> out;
+    int number = 0;
+    while (input >> number)
+        out.push_back(number);
+    return out;
+}
+
+std::optional<std::array<int, 4>> parseBorder(const std::optional<std::string> &value) {
+    if (!value)
+        return std::nullopt;
+    const std::vector<int> parts = parseIntList(*value);
+    if (parts.size() != 4)
+        return std::nullopt;
+    return std::array<int, 4>{parts[0], parts[1], parts[2], parts[3]};
 }
 
 void applyPalette(Theme &theme, const GkrellmStyles &styles) {
@@ -396,33 +431,469 @@ void applyGraphColors(Theme &theme, const RcData &data) {
     theme.red = outColor;
     theme.violet = blendColors(inColor, outColor);
     theme.ledOn = lightenHex(inColor, 0.10);
+    // gkrellm fills the area under the plot solid; xerotop's default 0.35 is a
+    // lighter look that would wash out the imported chart colours.
+    theme.graph.fillOpacity = 1.0;
 }
 
-std::optional<std::string> findImage(const fs::path &source, const std::string &subdir,
-                                     const std::string &name) {
-    std::vector<fs::path> dirs;
-    if (!subdir.empty())
-        dirs.emplace_back(subdir);
-    dirs.emplace_back();
+struct FoundImage {
+    std::string relative;
+    QSize size;
+};
 
-    for (const fs::path &dir : dirs) {
-        for (const char *extension : {".png", ".jpg", ".xpm", ".gif"}) {
-            const fs::path relative =
-                dir.empty() ? fs::path(name + extension) : dir / (name + extension);
-            const fs::path candidate = source / relative;
-            std::error_code error;
-            if (!fs::is_regular_file(candidate, error))
+/// Resolve `name` in `subdir` (or the theme root when `subdir` is empty), trying
+/// the image extensions GKrellM accepts. A missing image is normal (gkrellm
+/// falls back to its built-in art), but an existing candidate that escapes the
+/// theme or does not decode is reported through `error` when the caller imports
+/// it. gkrellm never falls back from `cpu/bg_panel` to the root `bg_panel`, so a
+/// per-monitor lookup stays inside its subdirectory.
+std::optional<FoundImage> findImage(const fs::path &source, const std::string &subdir,
+                                    const std::string &name, std::string *error = nullptr) {
+    std::string deferredError;
+    const fs::path dir(subdir);
+    for (const char *extension : {".png", ".jpg", ".xpm", ".gif"}) {
+        const fs::path relative =
+            dir.empty() ? fs::path(name + extension) : dir / (name + extension);
+        const fs::path candidate = source / relative;
+        std::error_code errorCode;
+        if (!fs::is_regular_file(candidate, errorCode))
+            continue;
+        const fs::path canonical = fs::weakly_canonical(candidate, errorCode);
+        if (errorCode || !isInside(source, canonical)) {
+            if (deferredError.empty())
+                deferredError = "image escapes the theme directory: " +
+                                relative.generic_string();
+            continue;
+        }
+        QImageReader reader(QString::fromStdString(canonical.string()));
+        reader.setDecideFormatFromContent(true);
+        if (!reader.canRead()) {
+            if (deferredError.empty())
+                deferredError = "cannot decode image: " + relative.generic_string();
+            continue;
+        }
+        QSize size = reader.size();
+        if (size.isEmpty()) {
+            const QImage probe = reader.read();
+            if (probe.isNull()) {
+                if (deferredError.empty())
+                    deferredError = "cannot decode image: " + relative.generic_string();
                 continue;
-            const fs::path canonical = fs::weakly_canonical(candidate, error);
-            if (error || !isInside(source, canonical))
+            }
+            size = probe.size();
+        }
+        return FoundImage{relative.generic_string(), size};
+    }
+    if (error && !deferredError.empty())
+        *error = deferredError;
+    return std::nullopt;
+}
+
+struct ImageSample {
+    QColor color;
+    /// Alpha-weighted mean alpha, 0..1.
+    double alpha = 1.0;
+};
+
+std::optional<ImageSample> sampleImage(const fs::path &source, const std::string &relative) {
+    QImageReader reader(QString::fromStdString((source / relative).string()));
+    reader.setDecideFormatFromContent(true);
+    QImage image = reader.read();
+    if (image.isNull())
+        return std::nullopt;
+    if (image.width() > 64 || image.height() > 64)
+        image = image.scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    image = image.convertToFormat(QImage::Format_ARGB32);
+
+    double sumAlpha = 0.0;
+    double sumRed = 0.0;
+    double sumGreen = 0.0;
+    double sumBlue = 0.0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor pixel = image.pixelColor(x, y);
+            const double alpha = pixel.alphaF();
+            sumAlpha += alpha;
+            sumRed += pixel.redF() * alpha;
+            sumGreen += pixel.greenF() * alpha;
+            sumBlue += pixel.blueF() * alpha;
+        }
+    }
+    const double count = static_cast<double>(image.width()) * image.height();
+    if (count <= 0.0)
+        return std::nullopt;
+    if (sumAlpha <= 0.0)
+        return ImageSample{QColor(0, 0, 0), 0.0};
+    return ImageSample{QColor::fromRgbF(sumRed / sumAlpha, sumGreen / sumAlpha, sumBlue / sumAlpha),
+                       sumAlpha / count};
+}
+
+/// gkrellm monitor directories in mapping order and the xerotop panel kind each
+/// one feeds. `net`/`inet` and `clock`/`host` share a kind; the earlier entry
+/// wins, so net art beats inet art and clock art beats host art.
+struct MonitorArt {
+    const char *kind;
+    const char *dir;
+    const char *fallback;
+    bool chart;
+};
+
+constexpr MonitorArt kMonitorArt[] = {
+    {"cpu", "cpu", nullptr, true},        {"memory", "mem", nullptr, false},
+    {"top", "proc", nullptr, true},       {"disk", "disk", nullptr, true},
+    {"net", "net", "inet", true},         {"sensors", "sensors", nullptr, false},
+    {"uptime", "uptime", nullptr, false}, {"battery", "apm", nullptr, false},
+    {"mail", "mail", nullptr, false},     {"header", "clock", "host", false},
+    {"volume", "volume", nullptr, false},
+};
+
+std::optional<FoundImage> findArt(const fs::path &source, const std::string &subdir,
+                                  const std::string &name, std::string *error) {
+    std::string deferred;
+    auto found = findImage(source, subdir, name, &deferred);
+    if (!found && !deferred.empty() && error)
+        *error = deferred;
+    return found;
+}
+
+/// A monitor image plus the style scope (`cpu`, `mem`, `host`, ...) it belongs
+/// to; the scope selects the border and transparency gkrellm would use.
+struct ScopedImage {
+    FoundImage image;
+    std::string scope;
+    bool meter = false;
+};
+
+std::optional<ScopedImage> findMonitorPanel(const fs::path &source, const MonitorArt &monitor,
+                                            std::string *error) {
+    for (const char *dir : {monitor.dir, monitor.fallback}) {
+        if (!dir)
+            continue;
+        if (monitor.chart) {
+            if (auto found = findArt(source, dir, "bg_panel", error))
+                return ScopedImage{*found, dir, false};
+        } else {
+            if (auto found = findArt(source, dir, "bg_meter", error))
+                return ScopedImage{*found, dir, true};
+            if (auto found = findArt(source, dir, "bg_panel", error))
+                return ScopedImage{*found, dir, true};
+        }
+        if (error && !error->empty())
+            return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+std::optional<ScopedImage> findMonitorChart(const fs::path &source, std::string *error) {
+    for (const MonitorArt &monitor : kMonitorArt) {
+        if (!monitor.chart)
+            continue;
+        for (const char *dir : {monitor.dir, monitor.fallback}) {
+            if (!dir)
                 continue;
-            QImageReader reader(QString::fromStdString(canonical.string()));
-            reader.setDecideFormatFromContent(true);
-            if (reader.canRead())
-                return relative.generic_string();
+            if (auto found = findArt(source, dir, "bg_chart", error))
+                return ScopedImage{*found, dir, false};
+            if (error && !error->empty())
+                return std::nullopt;
         }
     }
     return std::nullopt;
+}
+
+std::optional<ScopedImage> findMonitorKrell(const fs::path &source, std::string *error) {
+    for (const MonitorArt &monitor : kMonitorArt) {
+        if (monitor.chart)
+            continue;
+        for (const char *dir : {monitor.dir, monitor.fallback}) {
+            if (!dir)
+                continue;
+            if (auto found = findArt(source, dir, "krell", error))
+                return ScopedImage{*found, dir, true};
+            if (error && !error->empty())
+                return std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+/// True when a theme carries per-kind art that the single global surface
+/// cannot represent; the importer then reports the collapse.
+bool hasMonitorChart(const fs::path &source) {
+    for (const MonitorArt &monitor : kMonitorArt) {
+        if (!monitor.chart)
+            continue;
+        for (const char *dir : {monitor.dir, monitor.fallback}) {
+            if (dir && findImage(source, dir, "bg_chart"))
+                return true;
+        }
+    }
+    return false;
+}
+
+bool hasMonitorKrell(const fs::path &source) {
+    // krell_mail is gkrellm's root-level per-kind krell override for the mail
+    // meter; it cannot become the single global indicator either.
+    if (findImage(source, {}, "krell_mail"))
+        return true;
+    for (const MonitorArt &monitor : kMonitorArt) {
+        if (monitor.chart)
+            continue;
+        for (const char *dir : {monitor.dir, monitor.fallback}) {
+            if (dir && findImage(source, dir, "krell"))
+                return true;
+        }
+    }
+    return false;
+}
+
+/// 0 = opaque art, 1 = fully transparent (the art is not drawn), 2 = partial.
+int transparencyFor(const GkrellmStyles &styles, std::string_view area, std::string_view scope) {
+    const auto value = styles.value(area, scope, "transparency");
+    if (!value)
+        return 0;
+    const auto parsed = parseInt(*value);
+    if (!parsed)
+        return 0;
+    return std::clamp(*parsed, 0, 2);
+}
+
+ThemeSurface imageSurface(const FoundImage &image,
+                          const std::optional<std::array<int, 4>> &border, double opacity) {
+    ThemeSurface surface;
+    surface.image = image.relative;
+    // gkrellm stretches art without a border, so a zero slice reproduces it;
+    // paintNineSlice() with all-zero edges draws one stretched pixmap.
+    surface.mode = SurfaceMode::NineSlice;
+    surface.slice = 0;
+    if (border) {
+        // gkrellm borders are left,right,top,bottom.
+        surface.sliceLeft = (*border)[0];
+        surface.sliceRight = (*border)[1];
+        surface.sliceTop = (*border)[2];
+        surface.sliceBottom = (*border)[3];
+    }
+    surface.opacity = opacity;
+    return surface;
+}
+
+void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &styles,
+                  std::set<std::string> &assets, std::set<std::string> &notes,
+                  std::set<std::string> &caveats, std::string *error) {
+    const auto keep = [&assets](const FoundImage &image) { assets.insert(image.relative); };
+    const auto failed = [error]() { return error && !error->empty(); };
+
+    const auto rootPanel = findArt(source, {}, "bg_panel", error);
+    if (failed())
+        return;
+    const auto rootMeter = findArt(source, {}, "bg_meter", error);
+    if (failed())
+        return;
+    const auto rootChart = findArt(source, {}, "bg_chart", error);
+    if (failed())
+        return;
+    const auto rootGrid = findArt(source, {}, "bg_grid", error);
+    if (failed())
+        return;
+    const auto rootKrell = findArt(source, {}, "krell_meter", error);
+    if (failed())
+        return;
+    const auto sliderKrell = findArt(source, {}, "krell_slider", error);
+    if (failed())
+        return;
+
+    // gkrellm has no window-background key, so the artwork is the only source
+    // for the bar, chart and grid backgrounds.
+    if (rootPanel) {
+        if (const auto sample = sampleImage(source, rootPanel->relative)) {
+            theme.background = sample->color.name(QColor::HexRgb).toStdString();
+        }
+    }
+    if (rootChart) {
+        if (const auto sample = sampleImage(source, rootChart->relative)) {
+            theme.graphBackground = sample->color.name(QColor::HexRgb).toStdString();
+            theme.graphBackgroundOpacity = std::clamp(sample->alpha, 0.0, 1.0);
+        }
+    }
+    if (rootGrid) {
+        if (const auto sample = sampleImage(source, rootGrid->relative)) {
+            theme.graph.gridColor = sample->color.name(QColor::HexRgb).toStdString();
+            theme.graph.gridOpacity = std::clamp(sample->alpha, 0.0, 1.0);
+            theme.metrics.chartGridLines = 4;
+            theme.metrics.chartGridWidth = std::clamp(rootGrid->size.height(), 1, 4);
+        }
+    }
+
+    // Frames are the one surface with a thickness override: gkrellm lets a
+    // theme render a strip slimmer than its image.
+    const auto frame = [&](const char *name, const char *borderKey, const char *thicknessKey,
+                           std::optional<ThemeSurface> &target) {
+        if (failed())
+            return;
+        const auto found = findArt(source, {}, name, error);
+        if (!found || failed())
+            return;
+        ThemeSurface surface =
+            imageSurface(*found, parseBorder(scalarString(styles.themeData(), borderKey)), 1.0);
+        const auto thickness = scalarInt(styles.themeData(), thicknessKey);
+        if (thickness && *thickness > 0)
+            surface.thickness = *thickness;
+        target = std::move(surface);
+        keep(*found);
+    };
+    frame("frame_top", "frame_top_border", "frame_top_height", theme.surfaces.frameTop);
+    frame("frame_bottom", "frame_bottom_border", "frame_bottom_height",
+          theme.surfaces.frameBottom);
+    frame("frame_left", "frame_left_border", "frame_left_width", theme.surfaces.frameLeft);
+    frame("frame_right", "frame_right_border", "frame_right_width", theme.surfaces.frameRight);
+    if (failed())
+        return;
+
+    // Generic chart-panel art, then per-monitor overrides. Meter monitors use
+    // bg_meter for their whole panel; chart monitors use bg_panel.
+    if (rootPanel) {
+        const int transparency = transparencyFor(styles, "StylePanel", "*");
+        if (transparency != 1) {
+            const double opacity = transparency >= 2 ? 0.5 : 1.0;
+            if (transparency >= 2)
+                caveats.insert("panel transparency approximated");
+            theme.surfaces.panel =
+                imageSurface(*rootPanel,
+                             parseBorder(styles.value("StylePanel", "*", "border")), opacity);
+            keep(*rootPanel);
+        }
+    }
+
+    for (const MonitorArt &monitor : kMonitorArt) {
+        if (failed())
+            return;
+        auto panel = findMonitorPanel(source, monitor, error);
+        if (failed())
+            return;
+        bool meter = panel ? panel->meter : true;
+        std::string scope = panel ? panel->scope : monitor.dir;
+        if (!panel && !monitor.chart && rootMeter) {
+            // Root meter art backs every meter panel without its own art.
+            panel = ScopedImage{*rootMeter, monitor.dir, true};
+            meter = true;
+            scope = monitor.dir;
+        }
+        if (!panel)
+            continue;
+
+        const std::string_view area = meter ? "StyleMeter" : "StylePanel";
+        const int transparency = transparencyFor(styles, area, scope);
+        if (transparency == 1)
+            continue;
+        const double opacity = transparency >= 2 ? 0.5 : 1.0;
+        if (transparency >= 2)
+            caveats.insert("panel transparency approximated");
+        theme.surfaces.panelByKind.insert_or_assign(
+            monitor.kind,
+            imageSurface(panel->image, parseBorder(styles.value(area, scope, "border")),
+                         opacity));
+        keep(panel->image);
+    }
+
+    // One global chart surface: the root art wins; otherwise the first mapped
+    // chart kind with art is used and the collapse is reported.
+    const auto chart =
+        rootChart ? std::optional<ScopedImage>(ScopedImage{*rootChart, "*", false})
+                  : findMonitorChart(source, error);
+    if (failed())
+        return;
+    if (chart) {
+        const int transparency = transparencyFor(styles, "StyleChart", chart->scope);
+        if (transparency != 1) {
+            const double opacity = transparency >= 2 ? 0.5 : 1.0;
+            if (transparency >= 2)
+                caveats.insert("chart transparency approximated");
+            theme.surfaces.chart =
+                imageSurface(chart->image,
+                             parseBorder(styles.value("StyleChart", chart->scope, "border")),
+                             opacity);
+            keep(chart->image);
+        }
+    }
+    if (hasMonitorChart(source))
+        notes.insert("per-kind chart art");
+
+    // One global meter indicator: the root krell wins, a per-kind krell is the
+    // fallback, then the volume slider art. The scaled expand variants differ
+    // only in source cropping, so they use the same filled meter.
+    std::optional<ScopedImage> indicator;
+    bool sliderArt = false;
+    if (rootKrell)
+        indicator = ScopedImage{*rootKrell, "*", true};
+    else
+        indicator = findMonitorKrell(source, error);
+    if (failed())
+        return;
+    if (!indicator && sliderKrell) {
+        // gkrellm keeps the volume slider in its own style (krell_slider_*),
+        // not in a StyleMeter scope.
+        indicator = ScopedImage{*sliderKrell, "*", true};
+        sliderArt = true;
+    }
+    if (hasMonitorKrell(source))
+        notes.insert("per-kind krell art");
+
+    if (indicator) {
+        int depth = 1;
+        std::optional<std::string> expandValue;
+        if (sliderArt) {
+            if (const auto parsed = scalarInt(styles.themeData(), "krell_slider_depth"))
+                depth = std::clamp(*parsed, 1, 1000);
+            expandValue = scalarString(styles.themeData(), "krell_slider_expand");
+            notes.insert("krell slider art");
+        } else {
+            if (const auto value =
+                    styles.value("StyleMeter", indicator->scope, "krell_depth")) {
+                if (const auto parsed = parseInt(*value))
+                    depth = std::clamp(*parsed, 1, 1000);
+            }
+            expandValue = styles.value("StyleMeter", indicator->scope, "krell_expand");
+        }
+        const std::string expand = expandValue ? lower(trim(*expandValue)) : std::string();
+        const bool barMode = expand == "left" || expand == "left-scaled" ||
+                             expand == "right" || expand == "right-scaled" ||
+                             expand == "bar-mode" || expand == "bar-mode-scaled";
+        theme.meter.style = barMode ? MeterStyle::Krell : MeterStyle::Slider;
+        if (expand.ends_with("-scaled"))
+            notes.insert("scaled krell");
+
+        ThemeSurface krell;
+        krell.image = indicator->image.relative;
+        krell.mode = SurfaceMode::Stretch;
+        krell.frames = depth;
+        krell.frameAxis = FrameAxis::Vertical;
+        theme.surfaces.meterIndicator = std::move(krell);
+        keep(indicator->image);
+
+        const int frameHeight = std::max(1, indicator->image.size.height() / depth);
+        theme.metrics.meterHeight = std::clamp(frameHeight, 2, 48);
+    }
+
+    if (theme.surfaces.panel || theme.surfaces.meterIndicator ||
+        !theme.surfaces.panelByKind.empty()) {
+        // The krell floats on the imported art instead of a painted track.
+        theme.meter.trackOpacity = 0.0;
+    }
+
+    // gkrellm's panel margins are its only equivalent to the panel padding.
+    const auto margins = styles.value("StylePanel", "*", "margins");
+    const auto margin = styles.value("StylePanel", "*", "margin");
+    const std::vector<int> numbers = margins ? parseIntList(*margins)
+                                   : margin ? parseIntList(*margin)
+                                            : std::vector<int>{};
+    if (!numbers.empty()) {
+        long total = 0;
+        for (const int number : numbers)
+            total += number;
+        theme.metrics.panelPadding = std::clamp(
+            static_cast<int>(
+                std::lround(static_cast<double>(total) / static_cast<double>(numbers.size()))),
+            0, 12);
+    }
 }
 
 bool hasImageFile(const fs::path &directory) {
@@ -464,27 +935,6 @@ bool anyFilePrefix(const fs::path &root, std::string_view prefix) {
         std::error_code typeError;
         if (it->is_directory(typeError) && anyFilePrefixIn(it->path(), prefix))
             return true;
-    }
-    return false;
-}
-
-bool hasDecodableArtwork(const fs::path &source) {
-    for (const char *name :
-         {"bg_panel", "bg_meter", "bg_chart", "krell_meter", "krell_panel", "krell_slider"}) {
-        if (findImage(source, {}, name))
-            return true;
-    }
-    for (const char *edge : {"frame_top", "frame_bottom", "frame_left", "frame_right"}) {
-        if (findImage(source, {}, edge))
-            return true;
-    }
-    for (const char *kind :
-         {"cpu", "proc", "disk", "inet", "net", "mem", "sensors", "uptime", "apm", "mail",
-          "clock", "host", "volume"}) {
-        for (const char *name : {"bg_panel", "bg_meter", "bg_chart", "krell"}) {
-            if (findImage(source, kind, name))
-                return true;
-        }
     }
     return false;
 }
@@ -532,13 +982,22 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data) {
         anyFilePrefix(source / "inet", "krell") || anyFilePrefix(source / "net", "krell")) {
         notes.insert("panel krells");
     }
-    if (hasScalarPrefix(data, "krell_slider") || hasStyleOption(data, "krell_slider"))
+    if (hasScalarPrefix(data, "krell_slider") || hasStyleOption(data, "krell_slider") ||
+        anyFilePrefix(source, "krell_slider")) {
         notes.insert("krell slider settings");
+    }
     if (std::any_of(data.scalars.begin(), data.scalars.end(), [](const auto &entry) {
             return entry.first.starts_with("frame_") &&
                    entry.first.find("_overlap") != std::string::npos;
         })) {
         notes.insert("frame overlaps");
+    }
+    if (std::any_of(data.scalars.begin(), data.scalars.end(), [](const auto &entry) {
+            return entry.first.starts_with("frame_") &&
+                   (entry.first.find("_chart_") != std::string::npos ||
+                    entry.first.find("_panel_") != std::string::npos);
+        })) {
+        notes.insert("per-area frame borders");
     }
     if (std::any_of(data.scalars.begin(), data.scalars.end(), [](const auto &entry) {
             return entry.first.starts_with("button_") && entry.first.ends_with("_border");
@@ -550,6 +1009,27 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data) {
     const auto themeScale = scalarInt(data, "theme_scale");
     if (scalarBool(data, "allow_scaling") || (themeScale && *themeScale != 100))
         notes.insert("scaling");
+    if (data.scalars.contains("chart_in_color_grid") ||
+        data.scalars.contains("chart_out_color_grid")) {
+        notes.insert("chart grid colours");
+    }
+    if (data.scalars.contains("chart_width_ref") || data.scalars.contains("chart_width_min") ||
+        data.scalars.contains("chart_width_max") || data.scalars.contains("chart_text_no_fill")) {
+        notes.insert("chart width");
+    }
+    if (std::any_of(data.styles.begin(), data.styles.end(), [](const auto &entry) {
+            return entry.first.option == "label_position" || entry.first.option == "label_yoff";
+        })) {
+        notes.insert("label placement");
+    }
+    if (std::any_of(data.styles.begin(), data.styles.end(), [](const auto &entry) {
+            return entry.first.option == "krell_x_hot" ||
+                   entry.first.option == "krell_yoff" ||
+                   entry.first.option == "krell_left_margin" ||
+                   entry.first.option == "krell_right_margin";
+        })) {
+        notes.insert("krell positioning");
+    }
 
     for (const char *kind : {"swap", "fs", "cal", "timer"}) {
         if (hasImageFile(source / kind)) {
@@ -714,8 +1194,14 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
     applyGraphColors(theme, styles.themeData());
 
     std::set<std::string> notes = collectNotes(source, styles.themeData());
-    if (hasDecodableArtwork(source))
-        notes.insert("artwork surfaces");
+    std::set<std::string> caveats;
+    std::set<std::string> assets;
+    std::string artworkError;
+    applyArtwork(theme, source, styles, assets, notes, caveats, &artworkError);
+    if (!artworkError.empty()) {
+        result.error = artworkError;
+        return result;
+    }
 
     fs::create_directories(pack, ec);
     if (ec) {
@@ -726,6 +1212,27 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
         std::error_code cleanup;
         fs::remove_all(pack, cleanup);
     };
+    for (const std::string &relative : assets) {
+        const fs::path from = fs::weakly_canonical(source / relative, ec);
+        const fs::path to = pack / relative;
+        if (ec || !fs::is_regular_file(from, ec) || !isInside(source, from)) {
+            discard();
+            result.error = "cannot copy asset '" + relative + "'";
+            return result;
+        }
+        fs::create_directories(to.parent_path(), ec);
+        if (ec) {
+            discard();
+            result.error = "cannot create theme asset directory";
+            return result;
+        }
+        fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            discard();
+            result.error = "cannot copy asset '" + relative + "'";
+            return result;
+        }
+    }
     theme.assetDir = pack.string();
     {
         std::ofstream file(pack / "theme.toml", std::ios::binary | std::ios::trunc);
@@ -744,6 +1251,7 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
 
     result.ok = true;
     result.notes = joinNotes(notes);
+    result.caveats = joinNotes(caveats);
     return result;
 }
 

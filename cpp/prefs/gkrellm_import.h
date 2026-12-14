@@ -1,8 +1,7 @@
 // One-way importer for GKrellM 2 theme directories. Reads gkrellmrc (when
-// present), resolves its style table against GKrellM's built-in defaults and
-// reports the features that have no xerotop-qt mapping. The source is never
-// modified. Artwork surfaces are mapped by a later pass; this entry point
-// currently imports the palette and reports what it finds.
+// present), resolves its style table against GKrellM's built-in defaults, maps
+// the supported palette and artwork to a native pack and reports the features
+// that have no xerotop-qt mapping. The source is never modified.
 
 #pragma once
 
