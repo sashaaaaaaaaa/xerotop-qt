@@ -70,6 +70,10 @@ struct ThemeMeter {
 /// How an image surface is stretched over its target rectangle.
 enum class SurfaceMode { Tile, Stretch, NineSlice };
 
+/// Axis a sprite sheet is sliced along: horizontally (xerotop's historical
+/// layout) or vertically (GKrellM krells).
+enum class FrameAxis { Horizontal, Vertical };
+
 /// One image-backed surface in a theme pack. Paths are relative to the pack
 /// directory (`Theme::assetDir`) and are never absolute.
 struct ThemeSurface {
@@ -80,8 +84,17 @@ struct ThemeSurface {
     double opacity = 1.0;
     std::string tint = "#000000";
     double tintOpacity = 0.0;
-    /// Horizontal sprite-sheet frames (meter indicator); 1 = a single image.
+    /// Sprite-sheet frames (meter indicator); 1 = a single image.
     int frames = 1;
+    /// Per-edge nine-slice overrides; -1 means "use `slice`".
+    int sliceLeft = -1;
+    int sliceRight = -1;
+    int sliceTop = -1;
+    int sliceBottom = -1;
+    /// Frame strip extent perpendicular to its long axis; 0 uses the image
+    /// size. Also namespaces naturally for future fixed-size surfaces.
+    int thickness = 0;
+    FrameAxis frameAxis = FrameAxis::Horizontal;
 
     bool operator==(const ThemeSurface &) const = default;
 };
@@ -205,6 +218,8 @@ std::string_view meterStyleToToml(MeterStyle style);
 
 std::optional<SurfaceMode> surfaceModeFromToml(std::string_view text);
 std::string_view surfaceModeToToml(SurfaceMode mode);
+std::optional<FrameAxis> frameAxisFromToml(std::string_view text);
+std::string_view frameAxisToToml(FrameAxis axis);
 
 /// True when a surface image path is relative and stays inside its pack.
 bool isSafeThemeAssetPath(std::string_view image);

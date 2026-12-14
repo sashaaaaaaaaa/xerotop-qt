@@ -276,6 +276,20 @@ std::string_view surfaceModeToToml(SurfaceMode mode) {
     return "nine-slice";
 }
 
+std::optional<FrameAxis> frameAxisFromToml(std::string_view text) {
+    if (text == "horizontal") return FrameAxis::Horizontal;
+    if (text == "vertical") return FrameAxis::Vertical;
+    return std::nullopt;
+}
+
+std::string_view frameAxisToToml(FrameAxis axis) {
+    switch (axis) {
+    case FrameAxis::Horizontal: return "horizontal";
+    case FrameAxis::Vertical: return "vertical";
+    }
+    return "horizontal";
+}
+
 std::vector<std::string> embeddedThemeNames() {
     std::vector<std::string> names;
     names.reserve(embeddedThemes().size());
@@ -541,6 +555,15 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
             }
             surface.mode = sr.enumeration("mode", surface.mode, surfaceModeFromToml);
             surface.slice = std::max(0, sr.intValue("slice", surface.slice));
+            surface.sliceLeft = std::clamp(sr.intValue("slice_left", surface.sliceLeft), -1, 256);
+            surface.sliceRight =
+                std::clamp(sr.intValue("slice_right", surface.sliceRight), -1, 256);
+            surface.sliceTop = std::clamp(sr.intValue("slice_top", surface.sliceTop), -1, 256);
+            surface.sliceBottom =
+                std::clamp(sr.intValue("slice_bottom", surface.sliceBottom), -1, 256);
+            surface.thickness = std::max(0, sr.intValue("thickness", surface.thickness));
+            surface.frameAxis =
+                sr.enumeration("frame_axis", surface.frameAxis, frameAxisFromToml);
             surface.opacity =
                 std::clamp(sr.number("opacity", surface.opacity), 0.0, 1.0);
             surface.tint = sr.string("tint", surface.tint);
@@ -745,6 +768,18 @@ toml::table toToml(const Theme &theme) {
                 out.insert("mode", std::string(surfaceModeToToml(surface.mode)));
             if (surface.slice != 4)
                 out.insert("slice", surface.slice);
+            if (surface.sliceLeft >= 0)
+                out.insert("slice_left", surface.sliceLeft);
+            if (surface.sliceRight >= 0)
+                out.insert("slice_right", surface.sliceRight);
+            if (surface.sliceTop >= 0)
+                out.insert("slice_top", surface.sliceTop);
+            if (surface.sliceBottom >= 0)
+                out.insert("slice_bottom", surface.sliceBottom);
+            if (surface.thickness > 0)
+                out.insert("thickness", surface.thickness);
+            if (surface.frameAxis != FrameAxis::Horizontal)
+                out.insert("frame_axis", std::string(frameAxisToToml(surface.frameAxis)));
             if (surface.opacity != 1.0)
                 out.insert("opacity", surface.opacity);
             if (surface.tint != "#000000")

@@ -128,6 +128,31 @@ void testThemeAssets() {
     }
     check(sprites.save(assetsPath + QStringLiteral("/krell.png"), "PNG"), "save sprite sheet");
 
+    // Asymmetric edges: 2 px on the left, 4 px on the right, stretchy rows.
+    QImage asymmetric(12, 12, QImage::Format_ARGB32_Premultiplied);
+    asymmetric.fill(Qt::transparent);
+    {
+        QPainter painter(&asymmetric);
+        painter.fillRect(QRect(0, 0, 2, 12), QColor(255, 0, 0));
+        painter.fillRect(QRect(2, 0, 6, 12), QColor(0, 0, 255));
+        painter.fillRect(QRect(8, 0, 4, 12), QColor(0, 255, 0));
+    }
+    check(asymmetric.save(assetsPath + QStringLiteral("/asymmetric.png"), "PNG"),
+          "save asymmetric 9-slice image");
+
+    // Vertical sprite sheet: green, blue, red, yellow rows.
+    QImage vertical(4, 32, QImage::Format_ARGB32_Premultiplied);
+    vertical.fill(Qt::transparent);
+    {
+        QPainter painter(&vertical);
+        const QColor colors[] = {QColor(0, 255, 0), QColor(0, 0, 255), QColor(255, 0, 0),
+                                 QColor(255, 255, 0)};
+        for (int frame = 0; frame < 4; ++frame)
+            painter.fillRect(QRect(0, frame * 8, 4, 8), colors[frame]);
+    }
+    check(vertical.save(assetsPath + QStringLiteral("/vertical.png"), "PNG"),
+          "save vertical sprite sheet");
+
     xerotop::Theme theme = xerotop::defaultTheme();
     theme.assetDir = packPath.toStdString();
     xerotop::ThemeAssets assets;
@@ -146,6 +171,20 @@ void testThemeAssets() {
     check(topLeft.blue() > 200 && topLeft.red() < 30, "9-slice top-left corner is fixed");
     check(topRight.green() > 200 && topRight.red() < 30, "9-slice top-right corner is fixed");
     check(centre.red() > 200 && centre.blue() < 30, "9-slice centre stretches");
+
+    const xerotop::ThemeSurface asymmetricEdges{
+        .image = "assets/asymmetric.png",
+        .mode = xerotop::SurfaceMode::NineSlice,
+        .sliceLeft = 2,
+        .sliceRight = 4,
+        .sliceTop = 0,
+        .sliceBottom = 0,
+    };
+    const QImage asym = renderSurface(assets, asymmetricEdges, QSize(40, 40));
+    check(pixel(asym, 1, 20).red() > 200 && pixel(asym, 1, 20).blue() < 30,
+          "per-edge slice keeps the left border at its own width");
+    check(pixel(asym, 3, 20).blue() > 200, "per-edge slice starts the centre after the left edge");
+    check(pixel(asym, 38, 20).green() > 200, "per-edge slice keeps the right border at its width");
 
     const xerotop::ThemeSurface tile{
         .image = "assets/tile.png",
@@ -191,6 +230,16 @@ void testThemeAssets() {
     const QImage frame = renderFrame(assets, spritesSurface, QSize(20, 8), 2);
     check(pixel(frame, 10, 4).red() > 200 && pixel(frame, 10, 4).green() < 30,
           "sprite frame follows the value");
+
+    const xerotop::ThemeSurface verticalFrames{
+        .image = "assets/vertical.png",
+        .mode = xerotop::SurfaceMode::Stretch,
+        .frames = 4,
+        .frameAxis = xerotop::FrameAxis::Vertical,
+    };
+    const QImage verticalFrame = renderFrame(assets, verticalFrames, QSize(20, 8), 2);
+    check(pixel(verticalFrame, 10, 4).red() > 200 && pixel(verticalFrame, 10, 4).green() < 30,
+          "vertical sprite frame picks the row for the value");
 
     const xerotop::ThemeSurface missing{.image = "assets/nope.png"};
     check(!assets.has(missing), "missing asset fails closed");
@@ -809,6 +858,33 @@ void testFrameOrientation() {
         const QMargins margins = window.layout()->contentsMargins();
         const QMargins expected = horizontal ? QMargins(9, 8, 15, 10) : QMargins(8, 9, 10, 15);
         check(margins == expected, "frame strips reserve matching margins" + where);
+    }
+
+    // Theme-authored thickness overrides the image extent, so a tall frame
+    // strip can reserve a slim rail.
+    xerotop::Theme slim = theme;
+    slim.surfaces.frameTop->thickness = 1;
+    slim.surfaces.frameLeft->thickness = 1;
+    slim.surfaces.frameBottom->thickness = 4;
+    slim.surfaces.frameRight->thickness = 3;
+    for (const bool horizontal : {false, true}) {
+        xerotop::Config config = xerotop::defaultConfig();
+        config.bar.edge = horizontal ? xerotop::Edge::Top : xerotop::Edge::Right;
+        config.bar.thickness = 100;
+        config.bar.length.full = false;
+        config.bar.length.px = 400;
+        xerotop::PanelConfig uptime = xerotop::defaultPanelConfig();
+        uptime.kind = "uptime";
+        config.panel = {uptime};
+        xerotop::BarController controller(config, slim);
+        xerotop::BarWindow window(&controller);
+        window.resize(horizontal ? QSize(400, 100) : QSize(100, 400));
+        const QMargins margins = window.layout()->contentsMargins();
+        const QMargins expected =
+            horizontal ? QMargins(7, 7, 10, 9) : QMargins(7, 7, 9, 10);
+        check(margins == expected,
+              "frame thickness overrides the image extent" +
+                  std::string(horizontal ? " (horizontal)" : " (vertical)"));
     }
 }
 

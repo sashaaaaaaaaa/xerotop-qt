@@ -24,24 +24,30 @@ bool isInside(const fs::path &base, const fs::path &path) {
     return true;
 }
 
-void paintNineSlice(QPainter &painter, const QRectF &target, const QPixmap &source, int slice) {
+void paintNineSlice(QPainter &painter, const QRectF &target, const QPixmap &source, int left,
+                    int right, int top, int bottom) {
     const int width = source.width();
     const int height = source.height();
-    const int s = std::clamp(slice, 0, std::min(width, height) / 2);
-    if (s <= 0) {
+    const int l = std::clamp(left, 0, width / 2);
+    const int r = std::clamp(right, 0, width / 2);
+    const int t = std::clamp(top, 0, height / 2);
+    const int b = std::clamp(bottom, 0, height / 2);
+    if (l == 0 && r == 0 && t == 0 && b == 0) {
         painter.drawPixmap(target, source, QRectF(source.rect()));
         return;
     }
 
-    const double tx = std::min<double>(s, target.width() / 2.0);
-    const double ty = std::min<double>(s, target.height() / 2.0);
-    const double srcX[4] = {0.0, static_cast<double>(s), static_cast<double>(width - s),
+    const double txL = std::min<double>(l, target.width() / 2.0);
+    const double txR = std::min<double>(r, target.width() / 2.0);
+    const double tyT = std::min<double>(t, target.height() / 2.0);
+    const double tyB = std::min<double>(b, target.height() / 2.0);
+    const double srcX[4] = {0.0, static_cast<double>(l), static_cast<double>(width - r),
                             static_cast<double>(width)};
-    const double srcY[4] = {0.0, static_cast<double>(s), static_cast<double>(height - s),
+    const double srcY[4] = {0.0, static_cast<double>(t), static_cast<double>(height - b),
                             static_cast<double>(height)};
-    const double dstX[4] = {target.left(), target.left() + tx, target.right() - tx,
+    const double dstX[4] = {target.left(), target.left() + txL, target.right() - txR,
                             target.right()};
-    const double dstY[4] = {target.top(), target.top() + ty, target.bottom() - ty,
+    const double dstY[4] = {target.top(), target.top() + tyT, target.bottom() - tyB,
                             target.bottom()};
 
     for (int row = 0; row < 3; ++row) {
@@ -55,6 +61,24 @@ void paintNineSlice(QPainter &painter, const QRectF &target, const QPixmap &sour
             painter.drawPixmap(targetRect, source, sourceRect);
         }
     }
+}
+
+/// One frame of a sprite sheet, sliced along the surface's configured axis.
+QRect spriteFrame(const QPixmap &source, const ThemeSurface &surface, int frame) {
+    const int frames = std::max(1, surface.frames);
+    const int index = std::clamp(frame, 0, frames - 1);
+    if (surface.frameAxis == FrameAxis::Vertical) {
+        const int frameHeight = std::max(1, source.height() / frames);
+        QRect rect(0, index * frameHeight, source.width(), frameHeight);
+        if (rect.y() + rect.height() > source.height())
+            rect.setHeight(std::max(1, source.height() - rect.y()));
+        return rect;
+    }
+    const int frameWidth = std::max(1, source.width() / frames);
+    QRect rect(index * frameWidth, 0, frameWidth, source.height());
+    if (rect.x() + rect.width() > source.width())
+        rect.setWidth(std::max(1, source.width() - rect.x()));
+    return rect;
 }
 
 } // namespace
@@ -171,7 +195,11 @@ bool ThemeAssets::paint(QPainter &painter, const QRectF &rect,
         break;
     }
     case SurfaceMode::NineSlice:
-        paintNineSlice(painter, rect, *source, surface.slice);
+        paintNineSlice(painter, rect, *source,
+                       surface.sliceLeft >= 0 ? surface.sliceLeft : surface.slice,
+                       surface.sliceRight >= 0 ? surface.sliceRight : surface.slice,
+                       surface.sliceTop >= 0 ? surface.sliceTop : surface.slice,
+                       surface.sliceBottom >= 0 ? surface.sliceBottom : surface.slice);
         break;
     }
     painter.restore();
@@ -184,13 +212,8 @@ bool ThemeAssets::paintFrame(QPainter &painter, const QRectF &rect, const ThemeS
     if (!source || rect.isEmpty())
         return false;
 
-    const int frames = std::max(1, surface.frames);
-    const int frameWidth = std::max(1, source->width() / frames);
-    const int index = std::clamp(frame, 0, frames - 1);
-    QRect sourceRect(index * frameWidth, 0, frameWidth, source->height());
-    if (sourceRect.right() > source->width())
-        sourceRect.setWidth(std::max(1, source->width() - sourceRect.x()));
-    if (sourceRect.width() <= 0)
+    const QRect sourceRect = spriteFrame(*source, surface, frame);
+    if (sourceRect.width() <= 0 || sourceRect.height() <= 0)
         return false;
 
     painter.save();
@@ -206,19 +229,20 @@ bool ThemeAssets::paintFrameAtFraction(QPainter &painter, double fraction, int t
     const QPixmap *source = composed(surface);
     if (!source || trackHeight <= 0 || trackWidth <= 0)
         return false;
-    const int frames = std::max(1, surface.frames);
-    const int frameWidth = std::max(1, source->width() / frames);
-    const int index = std::clamp(frame, 0, frames - 1);
-    QRect sourceRect(index * frameWidth, 0, frameWidth, source->height());
-    if (sourceRect.right() > source->width())
-        sourceRect.setWidth(std::max(1, source->width() - sourceRect.x()));
-    if (sourceRect.width() <= 0)
+    const QRect sourceRect = spriteFrame(*source, surface, frame);
+    if (sourceRect.width() <= 0 || sourceRect.height() <= 0)
         return false;
     painter.save();
     painter.setOpacity(painter.opacity() * std::clamp(surface.opacity, 0.0, 1.0));
-    const int height = std::min(trackHeight, std::max(1, static_cast<int>(std::lround(
-        sourceRect.height() * 2.0 / 3.0))));
-    const double x = std::clamp(fraction, 0.0, 1.0) * std::max(0, trackWidth - sourceRect.width());
+    // Historical xerotop packs shrink the notch to two thirds; GKrellM krells
+    // are already slim, so their vertical frames keep their natural height.
+    const int height =
+        surface.frameAxis == FrameAxis::Vertical
+            ? std::min(trackHeight, sourceRect.height())
+            : std::min(trackHeight, std::max(1, static_cast<int>(
+                                                   std::lround(sourceRect.height() * 2.0 / 3.0))));
+    const double x =
+        std::clamp(fraction, 0.0, 1.0) * std::max(0, trackWidth - sourceRect.width());
     const double y = (trackHeight - height) / 2.0;
     painter.drawPixmap(QRectF(x, y, sourceRect.width(), height), *source, QRectF(sourceRect));
     painter.restore();

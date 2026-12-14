@@ -64,21 +64,28 @@ struct FrameInsets {
 
 /// `cross` is the bar's thickness, across which the stack is framed.
 FrameInsets frameInsets(const ThemeSurfaces &surfaces, const ThemeAssets &assets, int cross) {
-    const auto sizeOf = [&assets](const std::optional<ThemeSurface> &surface) {
-        return surface ? assets.imageSize(*surface) : QSize(0, 0);
+    const auto extent = [&assets](const std::optional<ThemeSurface> &surface, bool horizontal) {
+        if (!surface)
+            return 0;
+        if (surface->thickness > 0)
+            return surface->thickness;
+        const QSize size = assets.imageSize(*surface);
+        return horizontal ? size.height() : size.width();
     };
     FrameInsets insets;
-    insets.top = std::max(0, sizeOf(surfaces.frameTop).height());
-    insets.bottom = std::max(0, sizeOf(surfaces.frameBottom).height());
-    insets.left = std::max(0, sizeOf(surfaces.frameLeft).width());
-    insets.right = std::max(0, sizeOf(surfaces.frameRight).width());
+    insets.top = std::max(0, extent(surfaces.frameTop, true));
+    insets.bottom = std::max(0, extent(surfaces.frameBottom, true));
+    insets.left = std::max(0, extent(surfaces.frameLeft, false));
+    insets.right = std::max(0, extent(surfaces.frameRight, false));
     // A stretched footer spans the space between the rails and keeps its aspect.
-    const QSize footer = sizeOf(surfaces.frameBottom);
     if (surfaces.frameBottom && surfaces.frameBottom->mode == SurfaceMode::Stretch &&
-        footer.width() > 0) {
-        const int inner = std::max(0, cross - insets.left - insets.right);
-        insets.bottom = static_cast<int>(
-            std::lround(inner * static_cast<double>(footer.height()) / footer.width()));
+        surfaces.frameBottom->thickness == 0) {
+        const QSize footer = assets.imageSize(*surfaces.frameBottom);
+        if (footer.width() > 0) {
+            const int inner = std::max(0, cross - insets.left - insets.right);
+            insets.bottom = static_cast<int>(
+                std::lround(inner * static_cast<double>(footer.height()) / footer.width()));
+        }
     }
     return insets;
 }

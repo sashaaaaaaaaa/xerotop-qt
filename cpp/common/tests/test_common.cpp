@@ -551,6 +551,10 @@ opacity = 0.8
 image = "assets/panel.png"
 mode = "nine-slice"
 slice = 6
+slice_left = 2
+slice_right = 7
+slice_top = 1
+slice_bottom = 3
 tint = "#112233"
 tint_opacity = 0.2
 [surfaces.chart]
@@ -562,9 +566,11 @@ image = "assets/track.png"
 image = "assets/krell.png"
 mode = "stretch"
 frames = 32
+frame_axis = "vertical"
 [surfaces.frame_top]
 image = "assets/top.png"
 mode = "tile"
+thickness = 4
 [surfaces.frame_bottom]
 image = "assets/bottom.png"
 mode = "stretch"
@@ -611,11 +617,19 @@ mode = "stretch"
     if (parsed.surfaces.panel) {
         CHECK(parsed.surfaces.panel->mode == SurfaceMode::NineSlice);
         CHECK_EQ(parsed.surfaces.panel->slice, 6);
+        CHECK_EQ(parsed.surfaces.panel->sliceLeft, 2);
+        CHECK_EQ(parsed.surfaces.panel->sliceRight, 7);
+        CHECK_EQ(parsed.surfaces.panel->sliceTop, 1);
+        CHECK_EQ(parsed.surfaces.panel->sliceBottom, 3);
         CHECK_EQ(parsed.surfaces.panel->tint, std::string("#112233"));
         CHECK(std::abs(parsed.surfaces.panel->tintOpacity - 0.2) < 1e-9);
     }
-    if (parsed.surfaces.meterIndicator)
+    if (parsed.surfaces.meterIndicator) {
         CHECK_EQ(parsed.surfaces.meterIndicator->frames, 32);
+        CHECK(parsed.surfaces.meterIndicator->frameAxis == FrameAxis::Vertical);
+    }
+    if (parsed.surfaces.frameTop)
+        CHECK_EQ(parsed.surfaces.frameTop->thickness, 4);
 
     Diagnostics roundDiagnostics;
     const Theme roundTripped = parseThemeText(toTomlText(parsed), &roundDiagnostics, true);
@@ -629,6 +643,24 @@ mode = "stretch"
     CHECK(serialized.find("[surfaces.top]") != std::string::npos);
     CHECK(serialized.find("[surfaces.panel_cpu]") != std::string::npos);
     CHECK(serialized.find("[surfaces.panel_icon_cpu]") != std::string::npos);
+    CHECK(serialized.find("slice_left") != std::string::npos);
+    CHECK(serialized.find("slice_right") != std::string::npos);
+    CHECK(serialized.find("slice_top") != std::string::npos);
+    CHECK(serialized.find("slice_bottom") != std::string::npos);
+    CHECK(serialized.find("thickness") != std::string::npos);
+    CHECK(serialized.find("frame_axis") != std::string::npos);
+
+    // A surface with only the historical fields still serializes without the
+    // new keys, so existing packs stay byte-identical.
+    const Theme plainSurface =
+        parseThemeText("[surfaces.panel]\nimage = \"a.png\"\n");
+    const std::string plainText = toTomlText(plainSurface);
+    CHECK(plainText.find("slice_left") == std::string::npos);
+    CHECK(plainText.find("slice_right") == std::string::npos);
+    CHECK(plainText.find("slice_top") == std::string::npos);
+    CHECK(plainText.find("slice_bottom") == std::string::npos);
+    CHECK(plainText.find("thickness") == std::string::npos);
+    CHECK(plainText.find("frame_axis") == std::string::npos);
 
     Diagnostics unsafe;
     const Theme rejected =
@@ -642,6 +674,10 @@ mode = "stretch"
     Diagnostics unknownMode;
     parseThemeText("[surfaces.chart]\nimage = \"a.png\"\nmode = \"mirror\"\n", &unknownMode, true);
     CHECK(!unknownMode.ok());
+    Diagnostics unknownAxis;
+    parseThemeText("[surfaces.chart]\nimage = \"a.png\"\nframe_axis = \"diagonal\"\n",
+                   &unknownAxis, true);
+    CHECK(!unknownAxis.ok());
 }
 
 void testThemeDiscovery() {
