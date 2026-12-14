@@ -84,9 +84,9 @@ Working:
 - **themes** — colors + font tiers (small/normal/large) are data, not baked CSS.
   The built-in `default` reproduces the dark look. A theme can also carry
   `[metrics]`, `[graph]` and `[meter]` tables for spacing, chart grid/line
-  style, and glossy/flat/krell level meters. The Theme tab edits all of it live:
+  style, and glossy/flat/krell/slider level meters. The Theme tab edits all of it live:
   fonts, palette, panel padding/spacing, meter and chart height, grid
-  colour/lines/width, icon width, panel border, and meter style, track and
+  colour/lines/width, icon width, panel border, and meter style (including slider), track and
   indicator colours. It has two save buttons: **Save theme** (palette + fonts)
   and **Save + panel colors** (also bundles the current sensor colors + header
   buttons); both write `~/.config/xerotop-qt/themes/<name>.toml`. Loading a

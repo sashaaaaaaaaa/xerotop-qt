@@ -7,6 +7,7 @@
 
 #include <array>
 #include <optional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,7 +21,7 @@ namespace xerotop {
 
 /// How a level meter is filled. `glossy` is the historical gradient, `flat` is
 /// a solid fill and `krell` is a compact, hard-edged neon bar.
-enum class MeterStyle { Glossy, Flat, Krell };
+enum class MeterStyle { Glossy, Flat, Krell, Slider };
 
 /// Theme-owned spacing and sizing. Defaults reproduce the historical layout.
 struct ThemeMetrics {
@@ -85,6 +86,14 @@ struct ThemeSurface {
     bool operator==(const ThemeSurface &) const = default;
 };
 
+/// The leading full-width banner is distinct from the bar background.
+struct ThemeTopBanner {
+    ThemeSurface surface;
+    int height = 0;
+    bool keepAspect = false;
+    bool operator==(const ThemeTopBanner &) const = default;
+};
+
 /// Image surfaces a theme pack may provide. Absent surfaces fall back to the
 /// palette-painted look, so flat `.toml` themes remain valid.
 struct ThemeSurfaces {
@@ -93,11 +102,30 @@ struct ThemeSurfaces {
     std::optional<ThemeSurface> chart;
     std::optional<ThemeSurface> meterTrack;
     std::optional<ThemeSurface> meterIndicator;
+    std::optional<ThemeSurface> frameTop;
+    std::optional<ThemeSurface> frameBottom;
+    std::optional<ThemeSurface> frameLeft;
+    std::optional<ThemeSurface> frameRight;
+    std::optional<ThemeTopBanner> top;
+    /// Per-panel overrides; keys are xerotop panel kinds.
+    std::map<std::string, ThemeSurface> panelByKind;
+    /// Per-kind icon artwork, keyed by xerotop panel kind.
+    std::map<std::string, ThemeSurface> panelIcons;
 
-    bool hasAny() const {
-        return bar || panel || chart || meterTrack || meterIndicator;
-    }
+    /// Every referenced surface, the banner's included. Save/validate paths use
+    /// this so a new surface kind cannot be forgotten in one of them.
+    std::vector<const ThemeSurface *> all() const;
+    bool hasAny() const { return !all().empty(); }
     bool operator==(const ThemeSurfaces &) const = default;
+};
+
+/// Drop shadow painted behind role text. Alpha is carried by `color` (including
+/// #AARRGGBB); offsets are device-independent pixels.
+struct ThemeTextShadow {
+    std::string color = "#000000";
+    int x = 1;
+    int y = 1;
+    bool operator==(const ThemeTextShadow &) const = default;
 };
 
 struct Theme {
@@ -125,6 +153,8 @@ struct Theme {
     /// (bold labels, normal values); krellix uses the opposite convention.
     bool labelBold = true;
     bool valueBold = false;
+    /// Optional shadows keyed by `label`, `value`, or `clock` text role.
+    std::map<std::string, ThemeTextShadow> textShadows;
     std::string green = "#66ff66";
     std::string cyan = "#66ccff";
     std::string amber = "#ffbf4d";

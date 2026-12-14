@@ -235,6 +235,7 @@ std::optional<MeterStyle> meterStyleFromToml(std::string_view text) {
     if (text == "glossy") return MeterStyle::Glossy;
     if (text == "flat") return MeterStyle::Flat;
     if (text == "krell") return MeterStyle::Krell;
+    if (text == "slider") return MeterStyle::Slider;
     return std::nullopt;
 }
 
@@ -243,6 +244,7 @@ std::string_view meterStyleToToml(MeterStyle style) {
     case MeterStyle::Glossy: return "glossy";
     case MeterStyle::Flat: return "flat";
     case MeterStyle::Krell: return "krell";
+    case MeterStyle::Slider: return "slider";
     }
     return "glossy";
 }
@@ -382,6 +384,18 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
     theme.fontLarge = r.intValue("font_large", theme.fontLarge);
     theme.labelBold = r.boolean("label_bold", theme.labelBold);
     theme.valueBold = r.boolean("value_bold", theme.valueBold);
+    if (const toml::table *shadows = r.section("text_shadows")) {
+        for (const char *role : {"label", "value", "clock"}) {
+            if (const toml::table *entry = shadows->get_as<toml::table>(role)) {
+                Reader shadow(*entry, diagnostics, std::string("text_shadows.") + role, strict);
+                ThemeTextShadow value;
+                value.color = shadow.string("color", value.color);
+                value.x = shadow.intValue("x", value.x);
+                value.y = shadow.intValue("y", value.y);
+                theme.textShadows.insert_or_assign(role, std::move(value));
+            }
+        }
+    }
     theme.green = r.string("green", theme.green);
     theme.cyan = r.string("cyan", theme.cyan);
     theme.amber = r.string("amber", theme.amber);
@@ -460,6 +474,31 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
         theme.surfaces.chart = parseSurface("chart");
         theme.surfaces.meterTrack = parseSurface("meter_track");
         theme.surfaces.meterIndicator = parseSurface("meter_indicator");
+        theme.surfaces.frameTop = parseSurface("frame_top");
+        theme.surfaces.frameBottom = parseSurface("frame_bottom");
+        theme.surfaces.frameLeft = parseSurface("frame_left");
+        theme.surfaces.frameRight = parseSurface("frame_right");
+        if (auto surface = parseSurface("top")) {
+            Reader topReader(*surfaceRoot.section("top"), diagnostics, "surfaces.top", strict);
+            ThemeTopBanner banner;
+            banner.surface = std::move(*surface);
+            banner.height = std::max(0, topReader.intValue("height", 0));
+            banner.keepAspect = topReader.boolean("keep_aspect", false);
+            theme.surfaces.top = std::move(banner);
+        }
+        for (const auto &[key, node] : *surfaces) {
+            (void)node;
+            const std::string name(key.str());
+            if (name.rfind("panel_icon_", 0) == 0) {
+                const std::string kind = name.substr(11);
+                if (auto surface = parseSurface(name))
+                    theme.surfaces.panelIcons.insert_or_assign(kind, std::move(*surface));
+            } else if (name.rfind("panel_", 0) == 0 && name != "panel_bg") {
+                const std::string kind = name.substr(6);
+                if (auto surface = parseSurface(name))
+                    theme.surfaces.panelByKind.insert_or_assign(kind, std::move(*surface));
+            }
+        }
     }
 
     if (const toml::array *items = r.array("sensors")) {
@@ -504,6 +543,27 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
     return theme;
 }
 
+std::vector<const ThemeSurface *> ThemeSurfaces::all() const {
+    std::vector<const ThemeSurface *> out;
+    for (const std::optional<ThemeSurface> *surface :
+         {&bar, &panel, &chart, &meterTrack, &meterIndicator, &frameTop, &frameBottom,
+          &frameLeft, &frameRight}) {
+        if (*surface)
+            out.push_back(&**surface);
+    }
+    if (top)
+        out.push_back(&top->surface);
+    for (const auto &[kind, surface] : panelByKind) {
+        (void)kind;
+        out.push_back(&surface);
+    }
+    for (const auto &[kind, surface] : panelIcons) {
+        (void)kind;
+        out.push_back(&surface);
+    }
+    return out;
+}
+
 Theme parseThemeText(std::string_view text, Diagnostics *diagnostics, bool strict) {
     try {
         const toml::table root = toml::parse(text, "theme.toml");
@@ -545,6 +605,17 @@ toml::table toToml(const Theme &theme) {
         table.insert("label_bold", theme.labelBold);
     if (theme.valueBold != Theme{}.valueBold)
         table.insert("value_bold", theme.valueBold);
+    if (!theme.textShadows.empty()) {
+        toml::table shadows;
+        for (const auto &[role, shadow] : theme.textShadows) {
+            toml::table entry;
+            entry.insert("color", shadow.color);
+            entry.insert("x", shadow.x);
+            entry.insert("y", shadow.y);
+            shadows.insert(role, std::move(entry));
+        }
+        table.insert("text_shadows", std::move(shadows));
+    }
     table.insert("green", theme.green);
     table.insert("cyan", theme.cyan);
     table.insert("amber", theme.amber);
@@ -615,6 +686,26 @@ toml::table toToml(const Theme &theme) {
             surfaces.insert("meter_track", surfaceTable(*theme.surfaces.meterTrack));
         if (theme.surfaces.meterIndicator)
             surfaces.insert("meter_indicator", surfaceTable(*theme.surfaces.meterIndicator));
+        if (theme.surfaces.frameTop)
+            surfaces.insert("frame_top", surfaceTable(*theme.surfaces.frameTop));
+        if (theme.surfaces.frameBottom)
+            surfaces.insert("frame_bottom", surfaceTable(*theme.surfaces.frameBottom));
+        if (theme.surfaces.frameLeft)
+            surfaces.insert("frame_left", surfaceTable(*theme.surfaces.frameLeft));
+        if (theme.surfaces.frameRight)
+            surfaces.insert("frame_right", surfaceTable(*theme.surfaces.frameRight));
+        if (theme.surfaces.top) {
+            toml::table top = surfaceTable(theme.surfaces.top->surface);
+            if (theme.surfaces.top->height != 0)
+                top.insert("height", theme.surfaces.top->height);
+            if (theme.surfaces.top->keepAspect)
+                top.insert("keep_aspect", true);
+            surfaces.insert("top", std::move(top));
+        }
+        for (const auto &[kind, surface] : theme.surfaces.panelByKind)
+            surfaces.insert("panel_" + kind, surfaceTable(surface));
+        for (const auto &[kind, surface] : theme.surfaces.panelIcons)
+            surfaces.insert("panel_icon_" + kind, surfaceTable(surface));
         table.insert("surfaces", std::move(surfaces));
     }
 

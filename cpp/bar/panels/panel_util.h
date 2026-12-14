@@ -22,7 +22,18 @@ class ThemeAssets;
 /// A label that elides its stored text to the available width and keeps the
 /// full text in a tooltip. Long `top` process names and weather conditions use
 /// it so they cannot force a panel wider than the bar at 100 px thickness.
-class ElidedLabel : public QLabel {
+/// QLabel with an inexpensive, paint-only text shadow (no graphics effect).
+class ShadowLabel : public QLabel {
+public:
+    explicit ShadowLabel(const QString &text = {}, QWidget *parent = nullptr);
+    void setTextShadow(const std::optional<ThemeTextShadow> &shadow);
+protected:
+    void paintEvent(QPaintEvent *event) override;
+private:
+    std::optional<ThemeTextShadow> m_shadow;
+};
+
+class ElidedLabel : public ShadowLabel {
 public:
     explicit ElidedLabel(QWidget *parent = nullptr);
 
@@ -43,6 +54,27 @@ private:
     QString m_full;
 };
 
+/// Icon label that prefers theme-pack artwork and falls back to its Nerd Font glyph.
+class PanelIconLabel : public QLabel {
+    Q_OBJECT
+
+public:
+    explicit PanelIconLabel(const QString &glyph, QWidget *parent = nullptr);
+    void setTheme(const Theme &theme, ThemeAssets *assets, const std::string &kind);
+    /// For slots with no glyph to fall back to: hidden unless the theme has
+    /// artwork, and sized from `icon_width`. Call before `setTheme()`.
+    void setArtworkOnly() { m_artworkOnly = true; }
+    /// Whether the active theme supplies a readable image for this slot.
+    bool hasArtwork() const { return m_hasArtwork; }
+protected:
+    void paintEvent(QPaintEvent *event) override;
+private:
+    ThemeAssets *m_assets = nullptr;
+    std::optional<ThemeSurface> m_surface;
+    bool m_artworkOnly = false;
+    bool m_hasArtwork = false;
+};
+
 /// A vertical panel container with the theme's inner padding and spacing. It
 /// also paints the optional theme-pack panel surface and border behind its
 /// contents; `BarWindow::restyle()` updates it in place.
@@ -52,7 +84,7 @@ class PanelFrame : public QWidget {
 public:
     explicit PanelFrame(QWidget *parent = nullptr);
 
-    void setTheme(const Theme &theme, ThemeAssets *assets);
+    void setTheme(const Theme &theme, ThemeAssets *assets, std::string panelKind = {});
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -60,6 +92,7 @@ protected:
 private:
     ThemeAssets *m_assets = nullptr;
     std::optional<ThemeSurface> m_surface;
+    std::string m_panelKind;
     int m_border = 0;
     QColor m_borderColor;
 };
@@ -69,6 +102,15 @@ PanelFrame *panelBox(const ThemeMetrics &metrics = ThemeMetrics{});
 PanelFrame *panelBox(const PanelContext &context);
 
 QLabel *panelLabel(const QString &text, const char *role);
+PanelIconLabel *panelIcon(const QString &glyph, const char *role,
+                          const PanelContext &context);
+
+/// An artwork-only icon for a panel heading. `parent` is required so that
+/// showing it on a live theme change never opens a window of its own.
+PanelIconLabel *headingIcon(const PanelContext &context, QWidget *parent);
+
+/// `title` in a row behind the panel's heading icon.
+QWidget *titleRow(QLabel *title, const PanelContext &context, bool showIcon);
 
 QLabel *subLabel(const QString &text = {});
 

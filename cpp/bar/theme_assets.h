@@ -28,6 +28,7 @@ public:
     /// True when the surface names an image that exists inside the pack and
     /// decodes.
     bool has(const ThemeSurface &surface) const;
+    QSize imageSize(const ThemeSurface &surface) const;
 
     /// Paint a surface into `rect` with its tile/stretch/nine-slice mode,
     /// opacity and tint. Returns false when nothing could be painted, so the
@@ -37,6 +38,9 @@ public:
     /// Paint one horizontal frame of a sprite sheet, stretched into `rect`.
     bool paintFrame(QPainter &painter, const QRectF &rect, const ThemeSurface &surface,
                     int frame) const;
+    /// Paint a sprite at its natural frame width and a caller-selected height.
+    bool paintFrameAtFraction(QPainter &painter, double fraction, int trackWidth, int trackHeight,
+                              const ThemeSurface &surface, int frame) const;
 
 private:
     const QPixmap *raw(const ThemeSurface &surface) const;

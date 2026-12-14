@@ -28,7 +28,7 @@ namespace xerotop {
 namespace {
 
 QLabel *panelLabel(const char *role, const QString &text = {}) {
-    auto *label = new QLabel(text);
+    auto *label = new ShadowLabel(text);
     label->setProperty("role", role);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(false);
@@ -823,6 +823,14 @@ std::optional<Panel> buildClock(const PanelConfig &config, const PanelContext &c
 
     QVBoxLayout *layout = panelLayout(box);
     clock.area->setAuxRows(hostRow, kernelRow, config.hostAboveClock);
+    if (config.showIcon.value_or(true)) {
+        // Above the clock on a vertical bar. A horizontal bar's thickness has
+        // no room to stack it, so there it sits beside the clock.
+        if (context.horizontal)
+            layout->setDirection(QBoxLayout::LeftToRight);
+        layout->addWidget(headingIcon(context, box), 0,
+                          context.horizontal ? Qt::AlignVCenter : Qt::AlignHCenter);
+    }
     layout->addWidget(clock.area);
 
     const QString timeFormat =

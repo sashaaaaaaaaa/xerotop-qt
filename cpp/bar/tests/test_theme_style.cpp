@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <QApplication>
+#include <QBoxLayout>
 #include <QColor>
 #include <QDir>
 #include <QImage>
@@ -298,6 +299,21 @@ void testMeterStyles() {
           "glossy meter paints a lighter highlight than flat");
     check(glossyImage != flatImage, "glossy and flat meters render differently");
 
+    // Slider paints a moving notch, never a progressive filled half-bar.
+    xerotop::Theme slider = flat;
+    slider.meter.style = xerotop::MeterStyle::Slider;
+    slider.meter.track = "#0000ff";
+    slider.meter.trackOpacity = 1.0;
+    slider.meter.indicator = "#00ff00";
+    meter.setThemeStyle(slider);
+    meter.setValue(50.0);
+    const QImage sliderImage = render(meter);
+    const QColor sliderLeft = pixel(sliderImage, 10, 4);
+    const QColor sliderRight = pixel(sliderImage, 70, 4);
+    check(sliderLeft.blue() > 200 && sliderRight.blue() > 200,
+          "slider keeps both sides of the track visible");
+    check(sliderImage != flatImage, "slider differs from a filled meter");
+
     // The track colour is theme-owned too (empty meter shows only the track).
     meter.setValue(0.0);
     meter.setThemeStyle(flat);
@@ -329,9 +345,25 @@ void testSurfaceWiring() {
     solid.fill(QColor(0, 128, 128));
     check(solid.save(packPath + QStringLiteral("/assets/solid.png"), "PNG"),
           "save surface wiring image");
+    QImage alternate(8, 8, QImage::Format_ARGB32_Premultiplied);
+    alternate.fill(QColor(180, 20, 20));
+    check(alternate.save(packPath + QStringLiteral("/assets/alternate.png"), "PNG"),
+          "save alternate panel surface image");
+    QImage sprite(40, 6, QImage::Format_ARGB32_Premultiplied);
+    sprite.fill(Qt::transparent);
+    const QColor frameColors[] = {Qt::red, Qt::green, Qt::blue, Qt::yellow};
+    for (int frame = 0; frame < 4; ++frame) {
+        for (int x = frame * 10; x < (frame + 1) * 10; ++x)
+            for (int y = 0; y < sprite.height(); ++y)
+                sprite.setPixelColor(x, y, frameColors[frame]);
+    }
+    check(sprite.save(packPath + QStringLiteral("/assets/slider.png"), "PNG"),
+          "save slider sprite sheet");
 
     xerotop::Theme theme = xerotop::defaultTheme();
     theme.assetDir = packPath.toStdString();
+    theme.surfaces.panelByKind["cpu"] = xerotop::ThemeSurface{.image = "assets/alternate.png",
+                                                     .mode = xerotop::SurfaceMode::Stretch};
     theme.graphBackground = "#ff0000";
     theme.graphBackgroundOpacity = 1.0;
     theme.meter.track = "#ff0000";
@@ -377,6 +409,22 @@ void testSurfaceWiring() {
     check(trackFallback.red() > 200 && trackFallback.green() < 40,
           "meter track falls back to the theme colour");
 
+    xerotop::Theme sliderTheme = theme;
+    sliderTheme.meter.style = xerotop::MeterStyle::Slider;
+    sliderTheme.surfaces.meterIndicator = xerotop::ThemeSurface{
+        .image = "assets/slider.png", .mode = xerotop::SurfaceMode::Stretch, .frames = 4};
+    meter.setThemeAssets(&assets);
+    meter.setThemeStyle(sliderTheme);
+    meter.setValue(50.0);
+    const QImage sliderFrame = render(meter);
+    const QColor middleFrame = pixel(sliderFrame, 40, 4);
+    check(middleFrame.blue() > 200 && middleFrame.red() < 40,
+          "slider selects the sprite frame for the current fraction");
+    meter.setValue(75.0);
+    const QColor lastFrame = pixel(render(meter), 60, 4);
+    check(lastFrame.red() > 200 && lastFrame.green() > 200,
+          "slider sprite frame and position advance with the value");
+
     // Panel surface sits behind the panel contents.
     auto *panel = xerotop::panelBox();
     panel->resize(40, 40);
@@ -384,6 +432,26 @@ void testSurfaceWiring() {
     const QColor panelPixel = pixel(render(*panel), 20, 20);
     check(panelPixel.green() > 80 && panelPixel.blue() > 80 && panelPixel.red() < 40,
           "panel paints the theme panel surface");
+    panel->setTheme(theme, &assets, "cpu");
+    const QColor cpuPixel = pixel(render(*panel), 20, 20);
+    check(cpuPixel.red() > 140 && cpuPixel.green() < 50,
+          "kind-specific panel surface overrides the generic surface");
+    panel->setTheme(theme, &assets, "memory");
+    const QColor missingKindPixel = pixel(render(*panel), 20, 20);
+    check(missingKindPixel.green() > 80 && missingKindPixel.blue() > 80 &&
+              missingKindPixel.red() < 40,
+          "missing kind-specific surface falls back to generic panel surface");
+    theme.surfaces.panelIcons["cpu"] = xerotop::ThemeSurface{.image = "assets/solid.png",
+                                                     .mode = xerotop::SurfaceMode::Stretch};
+    xerotop::PanelIconLabel icon(QStringLiteral("X"));
+    icon.resize(16, 16);
+    icon.setTheme(theme, &assets, "cpu");
+    const QImage iconImage = render(icon);
+    const QColor iconPixel = pixel(iconImage, 8, 8);
+    check(iconPixel.green() > 80 && iconPixel.blue() > 80 && iconPixel.red() < 40,
+          "panel icon artwork replaces the Nerd Font glyph");
+    icon.setTheme(theme, &none, "cpu");
+    check(render(icon) != iconImage, "missing panel icon artwork keeps the glyph fallback");
     panel->setTheme(theme, &none);
     const QColor barePanel = pixel(render(*panel), 20, 20);
     check(barePanel != panelPixel, "panel falls back to no surface");
@@ -430,8 +498,34 @@ void testLiveRestyle() {
     config.bar.meterThickness = 0; // let the theme choose the meter height
 
     xerotop::Theme theme = xerotop::defaultTheme();
+    QTemporaryDir frameDir;
+    check(frameDir.isValid(), "frame-strip temporary directory");
+    if (frameDir.isValid()) {
+        QDir root(frameDir.path());
+        check(root.mkpath(QStringLiteral("assets")), "frame-strip asset directory");
+        QImage strip(16, 3, QImage::Format_ARGB32_Premultiplied);
+        strip.fill(QColor(220, 30, 30));
+        check(strip.save(root.filePath(QStringLiteral("assets/top.png")), "PNG"),
+              "save top frame strip");
+        QImage banner(16, 4, QImage::Format_ARGB32_Premultiplied);
+        banner.fill(QColor(30, 180, 30));
+        check(banner.save(root.filePath(QStringLiteral("assets/banner.png")), "PNG"),
+              "save top banner image");
+        theme.assetDir = frameDir.path().toStdString();
+        theme.surfaces.frameTop = xerotop::ThemeSurface{.image = "assets/top.png",
+                                                        .mode = xerotop::SurfaceMode::Tile};
+        theme.surfaces.top = xerotop::ThemeTopBanner{
+            .surface = xerotop::ThemeSurface{.image = "assets/banner.png",
+                                             .mode = xerotop::SurfaceMode::Stretch},
+            .height = 4, .keepAspect = false};
+    }
     xerotop::BarController controller(config, theme);
     xerotop::BarWindow window(&controller);
+    if (auto *layout = qobject_cast<QBoxLayout *>(window.layout()))
+        check(layout->contentsMargins().top() == 13,
+              "top frame strip and banner reserve their image heights");
+    else
+        check(false, "bar has a box layout for frame margins");
 
     const auto graphs = window.findChildren<xerotop::Graph *>();
     check(!graphs.empty(), "bar built meter charts");
@@ -461,11 +555,16 @@ void testLiveRestyle() {
     styled.metrics.meterHeight = 11;
     styled.metrics.panelPadding = 9;
     styled.metrics.panelSpacing = 5;
+    if (styled.surfaces.top)
+        styled.surfaces.top->height = 100000; // longer than the bar
 
     const xerotop::ApplyResult result = controller.apply(config, styled);
     check(result.ok, "metrics-only theme edit applies");
     check(result.needs.restyle && !result.needs.full,
           "metrics-only theme edit is a restyle, not a rebuild");
+    if (auto *layout = qobject_cast<QBoxLayout *>(window.layout()))
+        check(layout->contentsMargins().top() == 9,
+              "top banner collapses when the bar cannot fit it");
 
     bool historyKept = true;
     for (qsizetype i = 0; i < graphs.size(); ++i)
@@ -639,6 +738,233 @@ void testAccentRestyle() {
     check(hasColor(render(*meterRow), blue), "the uptime row paints text_meter_bg");
 }
 
+/// Strips are authored for a vertical bar; a horizontal one transposes them.
+void testFrameOrientation() {
+    QTemporaryDir dir;
+    QDir root(dir.path());
+    check(dir.isValid() && root.mkpath(QStringLiteral("assets")), "frame orientation assets");
+    // A theme without strips keeps the plain 6 px bar margins.
+    {
+        xerotop::Config config = xerotop::defaultConfig();
+        config.bar.edge = xerotop::Edge::Top;
+        config.bar.thickness = 100;
+        config.bar.length.full = false;
+        config.bar.length.px = 400;
+        xerotop::PanelConfig uptime = xerotop::defaultPanelConfig();
+        uptime.kind = "uptime";
+        config.panel = {uptime};
+        xerotop::BarController controller(config, xerotop::defaultTheme());
+        xerotop::BarWindow window(&controller);
+        if (auto *layout = qobject_cast<QBoxLayout *>(window.layout()))
+            check(layout->contentsMargins() == QMargins(6, 6, 6, 6),
+                  "a theme without strips keeps the plain bar margins");
+    }
+    const auto strip = [&](const char *name, int w, int h, const QColor &color) {
+        QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
+        image.fill(color);
+        const QString file = QStringLiteral("assets/") + QString::fromLatin1(name);
+        check(image.save(root.filePath(file), "PNG"), "save frame strip");
+        return xerotop::ThemeSurface{.image = file.toStdString(),
+                                     .mode = xerotop::SurfaceMode::Tile};
+    };
+    xerotop::Theme theme = xerotop::defaultTheme();
+    theme.assetDir = dir.path().toStdString();
+    theme.surfaces.frameTop = strip("top.png", 8, 3, Qt::red);
+    theme.surfaces.frameBottom = strip("bottom.png", 50, 5, Qt::green);
+    theme.surfaces.frameBottom->mode = xerotop::SurfaceMode::Stretch;
+    theme.surfaces.frameLeft = strip("left.png", 2, 8, Qt::blue);
+    theme.surfaces.frameRight = strip("right.png", 4, 8, Qt::yellow);
+
+    for (const bool horizontal : {false, true}) {
+        xerotop::Config config = xerotop::defaultConfig();
+        config.bar.edge = horizontal ? xerotop::Edge::Top : xerotop::Edge::Right;
+        config.bar.thickness = 100;
+        config.bar.length.full = false;
+        config.bar.length.px = 400;
+        // One small panel, so the bar's minimum size stays below the test size.
+        xerotop::PanelConfig uptime = xerotop::defaultPanelConfig();
+        uptime.kind = "uptime";
+        config.panel = {uptime};
+        xerotop::BarController controller(config, theme);
+        xerotop::BarWindow window(&controller);
+        const QSize size = horizontal ? QSize(400, 100) : QSize(100, 400);
+        window.resize(size);
+        check(window.size() == size, "frame test bar has the requested size");
+        QImage image(window.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        window.render(&image, QPoint(), QRegion(), QWidget::DrawWindowBackground);
+
+        // Sample in vertical-bar coordinates, transposing for a horizontal one.
+        const auto at = [&](int x, int y) {
+            return horizontal ? pixel(image, y, x) : pixel(image, x, y);
+        };
+        const std::string where = horizontal ? " (horizontal)" : " (vertical)";
+        check(at(50, 1) == QColor(Qt::red), "frame_top leads the stack" + where);
+        // The stretched footer is (100 - 2 - 4) * 5 / 50 = 9 px between rails.
+        check(at(50, 392) == QColor(Qt::green) && at(50, 389) != QColor(Qt::green),
+              "stretched frame_bottom trails and keeps its aspect" + where);
+        check(at(0, 200) == QColor(Qt::blue), "frame_left side rail" + where);
+        check(at(98, 200) == QColor(Qt::yellow), "frame_right side rail" + where);
+
+        const QMargins margins = window.layout()->contentsMargins();
+        const QMargins expected = horizontal ? QMargins(9, 8, 15, 10) : QMargins(8, 9, 10, 15);
+        check(margins == expected, "frame strips reserve matching margins" + where);
+    }
+}
+
+void testShadowRendering() {
+    xerotop::ShadowLabel label(QStringLiteral("MMMM"));
+    label.setStyleSheet(QStringLiteral("color: #ffffff; font-size: 20px;"));
+    label.resize(120, 40);
+    label.ensurePolished();
+    const QColor magenta(255, 0, 255);
+    check(!hasColor(render(label), magenta), "a label has no shadow by default");
+    label.setTextShadow(xerotop::ThemeTextShadow{.color = "#ff00ff", .x = 3, .y = 3});
+    check(hasColor(render(label), magenta), "the text shadow is painted behind the text");
+    check(hasColor(render(label), Qt::white), "the text stays on top of its shadow");
+    label.setTextShadow(std::nullopt);
+    check(!hasColor(render(label), magenta), "the shadow can be removed");
+}
+
+/// Panels without a glyph show artwork only when the theme has it, live.
+void testHeadingIcons() {
+    QTemporaryDir dir;
+    check(dir.isValid() && QDir(dir.path()).mkpath(QStringLiteral("assets")), "icon assets");
+    QImage image(8, 8, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::magenta);
+    check(image.save(dir.filePath(QStringLiteral("assets/icon.png")), "PNG"), "save icon");
+
+    const char *kinds[] = {"header", "clock", "cpu",     "cores", "memory",
+                           "gpu",    "disk",  "net",     "sensors", "top"};
+    for (const bool horizontal : {false, true}) {
+        xerotop::Config config = xerotop::defaultConfig();
+        config.bar.edge = horizontal ? xerotop::Edge::Top : xerotop::Edge::Right;
+        config.panel.clear();
+        for (const char *kind : kinds) {
+            xerotop::PanelConfig panel = xerotop::defaultPanelConfig();
+            panel.kind = kind;
+            panel.showLabel = true;
+            panel.graph = true;
+            config.panel.push_back(panel);
+        }
+        // These use the inline icon slot instead of a heading slot.
+        for (const char *kind : {"battery", "volume", "brightness"}) {
+            xerotop::PanelConfig panel = xerotop::defaultPanelConfig();
+            panel.kind = kind;
+            panel.showLabel = true;
+            config.panel.push_back(panel);
+        }
+        const xerotop::Theme plain = xerotop::defaultTheme();
+        xerotop::BarController controller(config, plain);
+        xerotop::BarWindow window(&controller);
+
+        const auto icons = window.findChildren<xerotop::PanelIconLabel *>(
+            QString(), Qt::FindChildrenRecursively);
+        int headings = 0;
+        bool allHidden = true;
+        for (auto *icon : icons) {
+            if (icon->property("role").toString() != QLatin1String("heading-icon"))
+                continue;
+            ++headings;
+            allHidden = allHidden && icon->isHidden();
+        }
+        check(headings == 10, "every glyphless panel kind has an icon slot");
+        check(allHidden, "icon slots stay hidden without artwork");
+        const auto graphs = window.findChildren<xerotop::Graph *>();
+        check(!graphs.empty(), "icon test bar has charts");
+        if (graphs.empty())
+            return;
+        graphs.front()->push({40.0});
+        const std::size_t samples = graphs.front()->sampleCount();
+
+        xerotop::Theme themed = plain;
+        themed.assetDir = dir.path().toStdString();
+        themed.metrics.iconWidth = 16;
+        for (const char *kind : kinds) {
+            themed.surfaces.panelIcons[kind] = xerotop::ThemeSurface{
+                .image = "assets/icon.png", .mode = xerotop::SurfaceMode::Stretch};
+        }
+        for (const char *kind : {"battery", "volume", "brightness"}) {
+            themed.surfaces.panelIcons[kind] = xerotop::ThemeSurface{
+                .image = "assets/icon.png", .mode = xerotop::SurfaceMode::Stretch};
+        }
+        const xerotop::ApplyResult result = controller.apply(config, themed);
+        check(result.ok && !result.needs.full, "adding icon artwork is not a rebuild");
+        check(graphs.front()->sampleCount() == samples, "icons keep chart history");
+        for (auto *icon : icons) {
+            if (icon->property("role").toString() != QLatin1String("heading-icon"))
+                continue;
+            const std::string kind = icon->property("panel-kind").toString().toStdString();
+            check(!icon->isHidden() && icon->width() == 16 &&
+                      hasColor(render(*icon), Qt::magenta),
+                  "heading icon shows its artwork: " + kind);
+        }
+        // Kinds with a heading slot paint their artwork once there; kinds
+        // without one use it in their inline icon instead. No panel has both.
+        int inlineIcons = 0;
+        int repeatedArtwork = 0;
+        for (auto *icon : icons) {
+            if (icon->property("role").toString() != QLatin1String("meter-icon"))
+                continue;
+            const QString kind = icon->property("panel-kind").toString();
+            if (kind != QLatin1String("battery") && kind != QLatin1String("volume") &&
+                kind != QLatin1String("brightness"))
+                continue;
+            ++inlineIcons;
+            if (hasColor(render(*icon), Qt::magenta))
+                ++repeatedArtwork;
+        }
+        check(inlineIcons > 0, "battery/volume/brightness panels have inline icons");
+        check(repeatedArtwork == inlineIcons,
+              "inline icons without a heading slot show the artwork");
+
+        controller.apply(config, plain);
+        for (auto *icon : icons) {
+            if (icon->property("role").toString() == QLatin1String("heading-icon"))
+                check(icon->isHidden(), "heading icon hides again without artwork");
+        }
+    }
+}
+
+/// The net rates need the whole row on a narrow bar, so its icon gives way.
+void testNetIconFit() {
+    QTemporaryDir dir;
+    check(dir.isValid() && QDir(dir.path()).mkpath(QStringLiteral("assets")), "net icon assets");
+    QImage image(8, 8, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::magenta);
+    check(image.save(dir.filePath(QStringLiteral("assets/icon.png")), "PNG"), "save net icon");
+
+    for (const int thickness : {100, 240}) {
+        xerotop::Config config = xerotop::defaultConfig();
+        config.bar.thickness = thickness;
+        config.bar.length.full = false;
+        config.bar.length.px = 400;
+        xerotop::PanelConfig net = xerotop::defaultPanelConfig();
+        net.kind = "net";
+        net.showLabel = true;
+        config.panel = {net};
+        const xerotop::Theme plain = xerotop::defaultTheme();
+        xerotop::BarController controller(config, plain);
+        xerotop::BarWindow window(&controller);
+        window.resize(thickness, 400);
+        render(window); // activate the layouts so the row has its real width
+
+        xerotop::Theme themed = plain;
+        themed.assetDir = dir.path().toStdString();
+        themed.metrics.iconWidth = 16;
+        themed.surfaces.panelIcons["net"] = xerotop::ThemeSurface{
+            .image = "assets/icon.png", .mode = xerotop::SurfaceMode::Stretch};
+        controller.apply(config, themed);
+        auto *icon = window.findChild<xerotop::PanelIconLabel *>();
+        check(icon != nullptr, "net panel has an icon slot");
+        if (icon) {
+            check(icon->isHidden() == (thickness == 100),
+                  "net icon shows only when the rates fit beside it, at " +
+                      std::to_string(thickness));
+        }
+    }
+}
+
 void testClockStylesheet() {
     const xerotop::Config config;
     xerotop::Theme theme;
@@ -795,6 +1121,10 @@ int main(int argc, char **argv) {
     testSurfaceWiring();
     testFontWeights();
     testClockStylesheet();
+    testFrameOrientation();
+    testShadowRendering();
+    testHeadingIcons();
+    testNetIconFit();
     testPanelBorderColor();
     testPanelMetrics();
     testThemeAssets();

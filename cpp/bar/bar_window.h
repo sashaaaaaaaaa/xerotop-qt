@@ -65,6 +65,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
@@ -75,6 +76,9 @@ private:
     /// Tighten the gap between panels when the bar is too short for their
     /// natural size, so Qt does not squeeze (and clip) the panel contents.
     void updatePanelSpacing();
+    /// Height of the theme's leading banner, or 0 when it does not fit.
+    int bannerHeight() const;
+    void updateFrameMargins();
     /// Re-measure width-dependent panel rows (sensors, meters, elided text).
     void refreshPanelLayouts();
     /// Re-apply theme metrics and graph/meter painting to existing widgets

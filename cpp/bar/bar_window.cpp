@@ -1,6 +1,7 @@
 #include "bar_window.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 #include <LayerShellQt/window.h>
@@ -30,6 +31,74 @@ namespace xerotop {
 namespace {
 
 bool isHorizontal(Edge edge) { return edge == Edge::Top || edge == Edge::Bottom; }
+
+void applyTextShadows(QWidget *root, const Theme &theme) {
+    for (QLabel *candidate : root->findChildren<QLabel *>()) {
+        auto *label = dynamic_cast<ShadowLabel *>(candidate);
+        if (!label)
+            continue;
+        const QString role = label->property("role").toString();
+        const char *key = role == QLatin1String("clock-time") ? "clock"
+                          : role == QLatin1String("value") ? "value"
+                          : role == QLatin1String("label") ? "label" : nullptr;
+        if (!key) {
+            label->setTextShadow(std::nullopt);
+            continue;
+        }
+        const auto it = theme.textShadows.find(key);
+        label->setTextShadow(it == theme.textShadows.end()
+                                 ? std::optional<ThemeTextShadow>{}
+                                 : std::optional<ThemeTextShadow>{it->second});
+    }
+}
+
+/// Frame strip extents as authored: krellix frames a vertical stack. A
+/// horizontal bar transposes that layout (x <-> y), so `top` leads on the left,
+/// `bottom` trails on the right and the side rails run along the top and bottom.
+struct FrameInsets {
+    int top = 0;
+    int bottom = 0;
+    int left = 0;
+    int right = 0;
+};
+
+/// `cross` is the bar's thickness, across which the stack is framed.
+FrameInsets frameInsets(const ThemeSurfaces &surfaces, const ThemeAssets &assets, int cross) {
+    const auto sizeOf = [&assets](const std::optional<ThemeSurface> &surface) {
+        return surface ? assets.imageSize(*surface) : QSize(0, 0);
+    };
+    FrameInsets insets;
+    insets.top = std::max(0, sizeOf(surfaces.frameTop).height());
+    insets.bottom = std::max(0, sizeOf(surfaces.frameBottom).height());
+    insets.left = std::max(0, sizeOf(surfaces.frameLeft).width());
+    insets.right = std::max(0, sizeOf(surfaces.frameRight).width());
+    // A stretched footer spans the space between the rails and keeps its aspect.
+    const QSize footer = sizeOf(surfaces.frameBottom);
+    if (surfaces.frameBottom && surfaces.frameBottom->mode == SurfaceMode::Stretch &&
+        footer.width() > 0) {
+        const int inner = std::max(0, cross - insets.left - insets.right);
+        insets.bottom = static_cast<int>(
+            std::lround(inner * static_cast<double>(footer.height()) / footer.width()));
+    }
+    return insets;
+}
+
+int topBannerHeight(const std::optional<ThemeTopBanner> &banner, const ThemeAssets &assets,
+                    int innerWidth, int availableHeight) {
+    if (!banner)
+        return 0;
+    const QSize image = assets.imageSize(banner->surface);
+    if (image.isEmpty())
+        return 0;
+    int height = banner->height > 0 ? banner->height : image.height();
+    if (banner->keepAspect && image.width() > 0)
+        height = static_cast<int>(std::lround(
+            std::max(0, innerWidth) * static_cast<double>(image.height()) / image.width()));
+    height = std::max(0, height);
+    // Leave at least two pixels for the panel stack; never clip its contents
+    // just to force the banner into a user-fixed bar size.
+    return height + 2 <= std::max(0, availableHeight) ? height : 0;
+}
 
 /// Clockwise rounded path with independent corner radii.
 QPainterPath roundedPath(const QRectF &rect, BarCorners corners) {
@@ -145,6 +214,43 @@ void BarWindow::updatePanelSpacing() {
     m_layout->setSpacing(spacing);
 }
 
+int BarWindow::bannerHeight() const {
+    const BarConfig &bar = m_controller->config().bar;
+    const ThemeSurfaces &surfaces = m_controller->theme().surfaces;
+    const FrameInsets frame = frameInsets(surfaces, m_assets, bar.thickness);
+    if (isHorizontal(bar.edge)) {
+        // The thickness limits its height; the side rails run above and below.
+        return topBannerHeight(surfaces.top, m_assets, width() - 12 - frame.top - frame.bottom,
+                               bar.thickness - 12 - frame.left - frame.right);
+    }
+    // A vertical bar limits it by length. A floating bar grows to fit.
+    const int available =
+        bar.floating ? QWIDGETSIZE_MAX : height() - 12 - frame.top - frame.bottom;
+    return topBannerHeight(surfaces.top, m_assets, bar.thickness - 12 - frame.left - frame.right,
+                           available);
+}
+
+void BarWindow::updateFrameMargins() {
+    const BarConfig &bar = m_controller->config().bar;
+    const FrameInsets frame =
+        frameInsets(m_controller->theme().surfaces, m_assets, bar.thickness);
+    const int banner = bannerHeight();
+    if (isHorizontal(bar.edge)) {
+        m_layout->setContentsMargins(6 + frame.top, 6 + frame.left + banner, 6 + frame.bottom,
+                                     6 + frame.right);
+    } else {
+        m_layout->setContentsMargins(6 + frame.left, 6 + frame.top + banner, 6 + frame.right,
+                                     6 + frame.bottom);
+    }
+}
+
+void BarWindow::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    // A layer surface gets its final length from the compositor, later than
+    // the first restyle, and the banner fit depends on it.
+    updateFrameMargins();
+}
+
 void BarWindow::refreshPanelLayouts() {
     for (Panel &panel : m_panels) {
         if (panel.relayout)
@@ -174,6 +280,8 @@ void BarWindow::applyThemeStyles() {
         meter->setThemeStyle(theme);
     for (PanelFrame *panel : findChildren<PanelFrame *>())
         panel->setTheme(theme, &m_assets);
+    for (PanelIconLabel *icon : findChildren<PanelIconLabel *>())
+        icon->setTheme(theme, &m_assets, icon->property("panel-kind").toString().toStdString());
 
     const int padding = std::max(0, theme.metrics.panelPadding);
     const int spacing = std::max(0, theme.metrics.panelSpacing);
@@ -200,7 +308,10 @@ void BarWindow::restyle() {
     const Theme &theme = m_controller->theme();
     setFont(barFont(theme, config));
     setStyleSheet(buildStylesheet(theme, config));
+    // Shadows are painted by lightweight labels, not graphics effects.
+    applyTextShadows(this, theme);
     m_assets.setTheme(theme);
+    updateFrameMargins();
     // Theme metrics and meter/chart styles apply to the existing widgets, so a
     // metrics-only edit never rebuilds the panels (and never drops graph
     // history).
@@ -210,6 +321,7 @@ void BarWindow::restyle() {
     // the panel spacing is recomputed.
     refreshPanelLayouts();
     updatePanelSpacing();
+    relayout();
     // The root fill is painted by paintEvent; a color/opacity/corner change is
     // not necessarily visible to the style engine, so request a repaint.
     update();
@@ -221,7 +333,12 @@ void BarWindow::relayout() {
                                                   : QBoxLayout::TopToBottom);
     // A length/thickness edit changes how much room the panels have. The
     // per-tick relayout is a no-op when the shell geometry is unchanged.
-    if (configureShell()) {
+    bool geometryChanged = configureShell();
+    const QMargins beforeFrames = m_layout->contentsMargins();
+    updateFrameMargins();
+    if (m_layout->contentsMargins() != beforeFrames)
+        geometryChanged = configureShell() || geometryChanged;
+    if (geometryChanged) {
         refreshPanelLayouts();
         updatePanelSpacing();
     }
@@ -463,7 +580,9 @@ void BarWindow::rebuildPanels() {
     context.assets = &m_assets;
 
     const auto build = [&](const PanelConfig &panelConfig) {
-        if (auto panel = buildPanel(panelConfig, context)) {
+        PanelContext panelContext = context;
+        panelContext.panelKind = panelConfig.kind;
+        if (auto panel = buildPanel(panelConfig, panelContext)) {
             m_layout->addWidget(panel->widget);
             m_panels.push_back(std::move(*panel));
         }
@@ -475,6 +594,7 @@ void BarWindow::rebuildPanels() {
         for (const PanelConfig &panelConfig : config.panel)
             build(panelConfig);
     }
+    applyTextShadows(this, theme);
 
     // GTK packs panels at the start of the box; the remainder of a full-length
     // bar stays empty instead of stretching the panels to fill it.
@@ -655,16 +775,49 @@ void BarWindow::paintEvent(QPaintEvent *) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QPainterPath path = roundedPath(QRectF(rect()), barCorners(bar));
-
+    painter.save();
+    painter.setClipPath(path);
     if (theme.surfaces.bar) {
-        painter.save();
-        painter.setClipPath(path);
         if (!m_assets.paint(painter, QRectF(rect()), *theme.surfaces.bar))
             painter.fillPath(path, barBackground(theme, m_controller->config()));
-        painter.restore();
-        return;
+    } else {
+        painter.fillPath(path, barBackground(theme, m_controller->config()));
     }
-    painter.fillPath(path, barBackground(theme, m_controller->config()));
+
+    const bool horizontal = isHorizontal(bar.edge);
+    const int cross = horizontal ? height() : width();
+    const int length = horizontal ? width() : height();
+    const FrameInsets frame = frameInsets(theme.surfaces, m_assets, cross);
+    const auto paintStrip = [this, &painter](const std::optional<ThemeSurface> &surface,
+                                             const QRectF &target) {
+        if (surface && !target.isEmpty())
+            m_assets.paint(painter, target, *surface);
+    };
+    // Strips are placed as for a vertical bar, then transposed if horizontal.
+    painter.save();
+    if (horizontal)
+        painter.setTransform(QTransform(0, 1, 1, 0, 0, 0), true);
+    const bool stretched = theme.surfaces.frameBottom &&
+                           theme.surfaces.frameBottom->mode == SurfaceMode::Stretch;
+    paintStrip(theme.surfaces.frameTop, QRectF(0, 0, cross, frame.top));
+    paintStrip(theme.surfaces.frameBottom,
+               stretched ? QRectF(frame.left, length - frame.bottom,
+                                  cross - frame.left - frame.right, frame.bottom)
+                         : QRectF(0, length - frame.bottom, cross, frame.bottom));
+    paintStrip(theme.surfaces.frameLeft, QRectF(0, 0, frame.left, length));
+    paintStrip(theme.surfaces.frameRight, QRectF(cross - frame.right, 0, frame.right, length));
+    painter.restore();
+
+    const int banner = bannerHeight();
+    if (theme.surfaces.top && banner > 0) {
+        const QRectF target =
+            horizontal ? QRectF(6 + frame.top, 6 + frame.left,
+                                width() - 12 - frame.top - frame.bottom, banner)
+                       : QRectF(6 + frame.left, 6 + frame.top,
+                                width() - 12 - frame.left - frame.right, banner);
+        paintStrip(theme.surfaces.top->surface, target);
+    }
+    painter.restore();
 }
 
 void BarWindow::contextMenuEvent(QContextMenuEvent *event) {

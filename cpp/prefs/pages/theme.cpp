@@ -56,7 +56,7 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     form->addRow(tr("Theme"), m_selector);
 
     m_surfaceNote = new QLabel(
-        tr("This theme pack includes image surfaces (bar, panels, charts or meters). "
+        tr("This theme pack includes artwork (backgrounds, meters, frames or icons). "
            "Its artwork is used as-is; v1 has no asset editor."));
     m_surfaceNote->setWordWrap(true);
     m_surfaceNote->setVisible(false);
@@ -240,6 +240,7 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     m_meterStyle->addItem(tr("Glossy"), QStringLiteral("glossy"));
     m_meterStyle->addItem(tr("Flat"), QStringLiteral("flat"));
     m_meterStyle->addItem(tr("Krell"), QStringLiteral("krell"));
+    m_meterStyle->addItem(tr("Slider"), QStringLiteral("slider"));
     form->addRow(tr("Style"), m_meterStyle);
     m_trackColor = new ColorSwatch(parseColor(qs(defaults.meter.track)));
     m_trackColor->setObjectName(QStringLiteral("theme.meter.track"));
@@ -568,6 +569,8 @@ void ThemePage::importKrellix() {
     QString status = tr("Imported krellix theme as \"%1\"").arg(qs(result.name));
     if (!result.notes.empty())
         status += tr(" (not imported: %1)").arg(qs(result.notes));
+    if (!result.caveats.empty())
+        status += tr(" (note: %1)").arg(qs(result.caveats));
     m_window->setStatus(status);
     reload();
 }

@@ -9,6 +9,8 @@
 #include <QPaintEvent>
 #include <QRectF>
 #include <QResizeEvent>
+#include <QStyle>
+#include <QStyleOption>
 #include <QVBoxLayout>
 
 #include "../theme_assets.h"
@@ -16,7 +18,30 @@
 
 namespace xerotop {
 
-ElidedLabel::ElidedLabel(QWidget *parent) : QLabel(parent) {
+ShadowLabel::ShadowLabel(const QString &text, QWidget *parent) : QLabel(text, parent) {
+    setTextFormat(Qt::PlainText);
+}
+
+void ShadowLabel::setTextShadow(const std::optional<ThemeTextShadow> &shadow) {
+    m_shadow = shadow;
+    update();
+}
+
+void ShadowLabel::paintEvent(QPaintEvent *event) {
+    if (m_shadow && !text().isEmpty()) {
+        QPainter painter(this);
+        QColor color(QString::fromStdString(m_shadow->color));
+        if (color.isValid()) {
+            painter.setFont(font());
+            const QRect target = contentsRect().translated(m_shadow->x, m_shadow->y);
+            painter.setPen(color);
+            painter.drawText(target, alignment(), text());
+        }
+    }
+    QLabel::paintEvent(event);
+}
+
+ElidedLabel::ElidedLabel(QWidget *parent) : ShadowLabel({}, parent) {
     setTextFormat(Qt::PlainText);
     setWordWrap(false);
     setMinimumWidth(0);
@@ -59,11 +84,58 @@ void ElidedLabel::updateElision() {
     setToolTip(m_full);
 }
 
+PanelIconLabel::PanelIconLabel(const QString &glyph, QWidget *parent) : QLabel(glyph, parent) {
+    setTextFormat(Qt::PlainText);
+    setAlignment(Qt::AlignCenter);
+}
+
+void PanelIconLabel::setTheme(const Theme &theme, ThemeAssets *assets,
+                              const std::string &kind) {
+    m_assets = assets;
+    const std::string resolvedKind = kind == "clock" ? "header" : kind;
+    const auto it = theme.surfaces.panelIcons.find(resolvedKind);
+    m_surface = it == theme.surfaces.panelIcons.end()
+                    ? std::optional<ThemeSurface>{}
+                    : std::optional<ThemeSurface>{it->second};
+    m_hasArtwork = m_assets && m_surface && !m_assets->imageSize(*m_surface).isEmpty();
+    if (m_artworkOnly) {
+        const int side = theme.metrics.iconWidth > 0 ? theme.metrics.iconWidth : 24;
+        setFixedSize(side, side);
+        setHidden(!m_hasArtwork);
+    }
+    update();
+}
+
+void PanelIconLabel::paintEvent(QPaintEvent *event) {
+    if (m_assets && m_surface) {
+        QPainter painter(this);
+        const QSize source = m_assets->imageSize(*m_surface);
+        if (!source.isEmpty()) {
+            QSize target = source;
+            target.scale(size(), Qt::KeepAspectRatio);
+            const QRectF targetRect(QPointF((width() - target.width()) / 2.0,
+                                            (height() - target.height()) / 2.0),
+                                   QSizeF(target));
+            if (m_assets->paint(painter, targetRect, *m_surface))
+                return;
+        }
+    }
+    QLabel::paintEvent(event);
+}
+
 PanelFrame::PanelFrame(QWidget *parent) : QWidget(parent) {}
 
-void PanelFrame::setTheme(const Theme &theme, ThemeAssets *assets) {
+void PanelFrame::setTheme(const Theme &theme, ThemeAssets *assets, std::string panelKind) {
     m_assets = assets;
-    m_surface = theme.surfaces.panel;
+    if (!panelKind.empty())
+        m_panelKind = std::move(panelKind);
+    m_surface.reset();
+    const std::string resolvedKind = m_panelKind == "clock" ? "header" : m_panelKind;
+    if (const auto it = theme.surfaces.panelByKind.find(resolvedKind);
+        it != theme.surfaces.panelByKind.end())
+        m_surface = it->second;
+    else
+        m_surface = theme.surfaces.panel;
     m_border = std::max(0, theme.metrics.panelBorder);
     if (!theme.panelBorderColor.empty()) {
         m_borderColor = QColor(QString::fromStdString(normalizeHex(theme.panelBorderColor)));
@@ -100,16 +172,45 @@ PanelFrame *panelBox(const ThemeMetrics &metrics) {
 
 PanelFrame *panelBox(const PanelContext &context) {
     PanelFrame *box = panelBox(context.theme.metrics);
-    box->setTheme(context.theme, context.assets);
+    box->setTheme(context.theme, context.assets, context.panelKind);
     return box;
 }
 
 QLabel *panelLabel(const QString &text, const char *role) {
-    auto *label = new QLabel(text);
+    auto *label = new ShadowLabel(text);
     label->setProperty("role", role);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(false);
     return label;
+}
+
+PanelIconLabel *panelIcon(const QString &glyph, const char *role,
+                          const PanelContext &context) {
+    auto *label = new PanelIconLabel(glyph);
+    label->setProperty("role", role);
+    label->setProperty("panel-kind", QString::fromStdString(context.panelKind));
+    label->setTheme(context.theme, context.assets, context.panelKind);
+    return label;
+}
+
+PanelIconLabel *headingIcon(const PanelContext &context, QWidget *parent) {
+    auto *label = new PanelIconLabel(QString(), parent);
+    label->setProperty("role", "heading-icon");
+    label->setProperty("panel-kind", QString::fromStdString(context.panelKind));
+    label->setArtworkOnly();
+    label->setTheme(context.theme, context.assets, context.panelKind);
+    return label;
+}
+
+QWidget *titleRow(QLabel *title, const PanelContext &context, bool showIcon) {
+    auto *row = new QWidget;
+    auto *layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(std::max(0, context.theme.metrics.panelSpacing));
+    if (showIcon)
+        layout->addWidget(headingIcon(context, row));
+    layout->addWidget(title, 1);
+    return row;
 }
 
 QLabel *subLabel(const QString &text) {

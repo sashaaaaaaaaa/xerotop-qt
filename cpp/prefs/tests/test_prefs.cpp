@@ -122,6 +122,10 @@ int main(int argc, char **argv) {
         std::ofstream image(pack / "assets" / "panel.png", std::ios::binary | std::ios::trunc);
         image << "not decoded by the save path";
     }
+    for (const char *asset : {"frame.png", "banner.png", "cpu.png", "icon.png"}) {
+        std::ofstream image(pack / "assets" / asset, std::ios::binary | std::ios::trunc);
+        image << "asset " << asset;
+    }
     {
         std::ofstream out(pack / "theme.toml", std::ios::trunc);
         out << "background = \"#101014\"\n"
@@ -129,7 +133,19 @@ int main(int argc, char **argv) {
                "[surfaces.panel]\n"
                "image = \"assets/panel.png\"\n"
                "mode = \"nine-slice\"\n"
-               "slice = 4\n";
+               "slice = 4\n"
+               "[surfaces.panel_cpu]\n"
+               "image = \"assets/cpu.png\"\n"
+               "[surfaces.panel_icon_cpu]\n"
+               "image = \"assets/icon.png\"\n"
+               "mode = \"stretch\"\n"
+               "[surfaces.frame_top]\n"
+               "image = \"assets/frame.png\"\n"
+               "mode = \"tile\"\n"
+               "[surfaces.top]\n"
+               "image = \"assets/banner.png\"\n"
+               "mode = \"stretch\"\n"
+               "height = 8\n";
     }
 
     CHECK(themeHasSurfaces("testpack"));
@@ -158,15 +174,24 @@ int main(int argc, char **argv) {
     CHECK_EQ(savedPack.path, (pack / "theme.toml").string());
     CHECK(readFile(pack / "theme.toml").find("[surfaces.panel]") != std::string::npos);
 
-    // "Save as" copies the referenced assets into the new pack directory.
+    // "Save as" copies the referenced assets into the new pack directory,
+    // including frame strips, the banner and per-kind artwork.
     const PrefsSaveResult copied = saveThemeFile("copiedpack", packToml, "testpack");
     CHECK(copied.ok);
     CHECK(std::filesystem::exists(themesDir() / "copiedpack" / "theme.toml"));
     CHECK(std::filesystem::exists(themesDir() / "copiedpack" / "assets" / "panel.png"));
+    CHECK(std::filesystem::exists(themesDir() / "copiedpack" / "assets" / "frame.png"));
+    CHECK(std::filesystem::exists(themesDir() / "copiedpack" / "assets" / "banner.png"));
+    CHECK(std::filesystem::exists(themesDir() / "copiedpack" / "assets" / "cpu.png"));
+    CHECK(std::filesystem::exists(themesDir() / "copiedpack" / "assets" / "icon.png"));
     const Theme copiedTheme = resolveTheme("copiedpack");
     CHECK(copiedTheme.surfaces.panel.has_value());
     if (copiedTheme.surfaces.panel)
         CHECK_EQ(copiedTheme.surfaces.panel->image, std::string("assets/panel.png"));
+    CHECK(copiedTheme.surfaces.frameTop.has_value());
+    CHECK(copiedTheme.surfaces.top.has_value());
+    CHECK(copiedTheme.surfaces.panelByKind.contains("cpu"));
+    CHECK(copiedTheme.surfaces.panelIcons.contains("cpu"));
 
     // A source pack whose asset is a symlink escaping the pack is not copied.
     const std::filesystem::path outside = root / "outside.png";
@@ -282,7 +307,7 @@ int main(int argc, char **argv) {
     const std::filesystem::path krellixRoot = root / "krellix" / "themes";
     const std::filesystem::path sourceTheme = krellixRoot / "Krellix Sample";
     std::filesystem::create_directories(sourceTheme / "assets", error);
-    for (const char *asset : {"panel.png", "chart.png", "track.png", "krell.png", "cpu.png"}) {
+    for (const char *asset : {"panel.png", "chart.png", "track.png", "krell.png", "cpu.png", "cpu-icon.png", "frame-top.png", "frame-bottom.png", "top-banner.png"}) {
         std::ofstream out(sourceTheme / "assets" / asset, std::ios::binary | std::ios::trunc);
         out << "asset " << asset;
     }
@@ -319,14 +344,20 @@ int main(int argc, char **argv) {
     "chart_height": 48,
     "chart_grid_lines": 3,
     "chart_grid_width": 2,
-    "panel_icon_size": 16
+    "panel_icon_size": 16,
+    "top_strip_height": 7,
+    "top_strip_keep_aspect": true
   },
   "images": {
     "krell_track": "assets/track.png",
-    "krell": {"image": "assets/krell.png", "frames": 4}
+    "krell": {"image": "assets/krell.png", "frames": 4},
+    "panel_icon_cpu": "assets/cpu-icon.png",
+    "frame_top": "assets/frame-top.png",
+    "frame_bottom": {"image": "assets/frame-bottom.png", "mode": "stretch"}
   },
   "surfaces": {
     "panel_bg": {"image": "assets/panel.png", "slice": 6},
+    "panel_bg_top": {"image": "assets/top-banner.png"},
     "chart_bg": {"image": "assets/chart.png"},
     "panel_bg_cpu": {"image": "assets/cpu.png"}
   },
@@ -345,8 +376,14 @@ int main(int argc, char **argv) {
     CHECK(imported.ok);
     CHECK_EQ(imported.name, std::string("krellix-sample"));
     CHECK(imported.notes.find("network krell colours") != std::string::npos);
-    CHECK(imported.notes.find("per-panel surfaces") != std::string::npos);
-    CHECK(imported.notes.find("text shadows") != std::string::npos);
+    CHECK(imported.notes.find("per-panel surfaces") == std::string::npos);
+    // `panel_bg_top` is the leading banner, not an unknown panel kind.
+    CHECK(imported.notes.find("plugin-only panel kinds") == std::string::npos);
+    // The banner is imported; its collapse on a short bar is a caveat, not an
+    // unsupported feature.
+    CHECK(imported.notes.find("top banner") == std::string::npos);
+    CHECK(imported.caveats.find("top banner collapses") != std::string::npos);
+    CHECK_EQ(resolveTheme("krellix-sample").textShadows.at("value").color, std::string("#00000000"));
     CHECK(imported.notes.find("gradient colours approximated") != std::string::npos);
     // Mapped since the accent keys exist, so no longer reported.
     CHECK(imported.notes.find("panel border colour") == std::string::npos);
@@ -359,8 +396,12 @@ int main(int argc, char **argv) {
     CHECK(std::filesystem::exists(importedPack / "assets" / "chart.png"));
     CHECK(std::filesystem::exists(importedPack / "assets" / "track.png"));
     CHECK(std::filesystem::exists(importedPack / "assets" / "krell.png"));
-    // A panel-specific surface has no mapping and its artwork is not copied.
-    CHECK(!std::filesystem::exists(importedPack / "assets" / "cpu.png"));
+    // A mapped CPU-specific surface is copied into the pack.
+    CHECK(std::filesystem::exists(importedPack / "assets" / "cpu.png"));
+    CHECK(std::filesystem::exists(importedPack / "assets" / "cpu-icon.png"));
+    CHECK(std::filesystem::exists(importedPack / "assets" / "frame-top.png"));
+    CHECK(std::filesystem::exists(importedPack / "assets" / "frame-bottom.png"));
+    CHECK(std::filesystem::exists(importedPack / "assets" / "top-banner.png"));
 
     const Theme importedTheme = resolveTheme("krellix-sample");
     // The three-stop gradient is now an area-weighted average (0.25 / 0.5 /
@@ -376,6 +417,7 @@ int main(int argc, char **argv) {
     CHECK_EQ(importedTheme.meter.track, std::string("#222222"));
     CHECK(std::abs(importedTheme.meter.trackOpacity - 128.0 / 255.0) < 1e-6);
     CHECK_EQ(importedTheme.meter.indicator, std::string("#ff0000"));
+    CHECK(importedTheme.meter.style == MeterStyle::Slider);
     CHECK_EQ(importedTheme.green, std::string("#00ff00"));
     CHECK_EQ(importedTheme.fontFamily, std::string("Inter"));
     CHECK_EQ(importedTheme.fontSmall, 12);
@@ -399,6 +441,19 @@ int main(int argc, char **argv) {
     // krell_height 10 is slimmed to two thirds, as Krell::sizeHint() does.
     CHECK_EQ(importedTheme.metrics.meterHeight, 7);
     CHECK(importedTheme.surfaces.panel.has_value());
+    CHECK(importedTheme.surfaces.panelByKind.contains("cpu"));
+    CHECK(importedTheme.surfaces.panelIcons.contains("cpu"));
+    CHECK(importedTheme.surfaces.frameTop.has_value());
+    CHECK(importedTheme.surfaces.frameBottom.has_value());
+    if (importedTheme.surfaces.frameTop)
+        CHECK_EQ(importedTheme.surfaces.frameTop->mode, SurfaceMode::Tile);
+    if (importedTheme.surfaces.frameBottom)
+        CHECK_EQ(importedTheme.surfaces.frameBottom->mode, SurfaceMode::Stretch);
+    CHECK(importedTheme.surfaces.top.has_value());
+    if (importedTheme.surfaces.top) {
+        CHECK_EQ(importedTheme.surfaces.top->height, 7);
+        CHECK(importedTheme.surfaces.top->keepAspect);
+    }
     if (importedTheme.surfaces.panel) {
         CHECK_EQ(importedTheme.surfaces.panel->mode, SurfaceMode::NineSlice);
         CHECK_EQ(importedTheme.surfaces.panel->slice, 6);
@@ -515,6 +570,21 @@ int main(int argc, char **argv) {
     CHECK(importKrellixTheme(taller.string()).ok);
     CHECK_EQ(resolveTheme("krell-height").metrics.meterHeight, 8);
 
+    // A banner surface alone draws nothing: krellix keys the strip off the
+    // `top_strip_height` metric, so nothing is imported without one.
+    const auto banner = writeBadTheme(
+        "banner-no-height", R"json({"surfaces": {"panel_bg_top": {"image": "assets/top.png"}}})json");
+    std::filesystem::create_directories(banner / "assets", error);
+    {
+        std::ofstream out(banner / "assets" / "top.png", std::ios::binary | std::ios::trunc);
+        out << "asset top";
+    }
+    const ThemeImportResult bannerResult = importKrellixTheme(banner.string());
+    CHECK(bannerResult.ok);
+    CHECK(!resolveTheme("banner-no-height").surfaces.top.has_value());
+    CHECK(bannerResult.notes.find("plugin-only panel kinds") == std::string::npos);
+    CHECK(bannerResult.caveats.empty());
+
     // A narrow gradient segment cannot dominate a long one: the red stop at
     // 0.05 covers half the ramp, so it still contributes to the average instead
     // of being skipped as "not the middle stop".
@@ -529,10 +599,9 @@ int main(int argc, char **argv) {
     const auto notesTheme = writeBadTheme("notes-check", R"json({
       "colors": {"panel_border": "#111111", "text_clock": "#ffffff",
                  "text_meter_bg": "#000000", "net_krell_track": "#123456"},
-      "surfaces": {"panel_bg_top": {"image": "top.png"},
-                   "panel_bg_host": {"image": "host.png"},
+      "surfaces": {"panel_bg_krellpkg": {"image": "plugin.png"},
                    "weird": {"image": "x.png"}},
-      "images": {"frame_top": "frame.png", "panel_icon_cpu": "cpu.png",
+      "images": {"frame_unknown": "frame.png", "panel_icon_weather": "weather.png",
                  "mystery": "mystery.png"},
       "text_styles": {"text_primary": {"color": "#ffffff",
                                        "shadow": {"x": 1, "y": 1, "color": "#00000080"}}}
@@ -540,9 +609,17 @@ int main(int argc, char **argv) {
     const ThemeImportResult notesResult = importKrellixTheme(notesTheme.string());
     CHECK(notesResult.ok);
     for (const char *note :
-         {"top banner", "per-panel surfaces", "extra surfaces", "frame strips", "panel icons",
-          "extra images", "text shadows", "network krell colours"})
+         {"plugin-only panel kinds", "extra surfaces", "extra frame strips",
+          "plugin-only panel icons", "extra images", "network krell colours"})
         CHECK(notesResult.notes.find(note) != std::string::npos);
+
+    // A chart overlay shadow is a text style too, and has no xerotop target.
+    const auto overlayShadow = writeBadTheme("overlay-shadow", R"json({
+      "text_styles": {"chart_overlay": {"shadow": {"x": 1, "y": 1, "color": "#80000000"}}}
+    })json");
+    const ThemeImportResult overlayResult = importKrellixTheme(overlayShadow.string());
+    CHECK(overlayResult.ok);
+    CHECK(overlayResult.notes.find("text_accent/chart_overlay shadows") != std::string::npos);
 
     // ---- floating placement ----------------------------------------------
     // The bar owns its placement and persists a drag itself. Prefs rebases

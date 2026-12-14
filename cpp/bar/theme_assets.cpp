@@ -144,6 +144,11 @@ const QPixmap *ThemeAssets::composed(const ThemeSurface &surface) const {
 
 bool ThemeAssets::has(const ThemeSurface &surface) const { return composed(surface) != nullptr; }
 
+QSize ThemeAssets::imageSize(const ThemeSurface &surface) const {
+    const QPixmap *source = raw(surface);
+    return source ? source->size() : QSize();
+}
+
 bool ThemeAssets::paint(QPainter &painter, const QRectF &rect,
                         const ThemeSurface &surface) const {
     const QPixmap *source = composed(surface);
@@ -191,6 +196,31 @@ bool ThemeAssets::paintFrame(QPainter &painter, const QRectF &rect, const ThemeS
     painter.save();
     painter.setOpacity(painter.opacity() * std::clamp(surface.opacity, 0.0, 1.0));
     painter.drawPixmap(rect, *source, QRectF(sourceRect));
+    painter.restore();
+    return true;
+}
+
+bool ThemeAssets::paintFrameAtFraction(QPainter &painter, double fraction, int trackWidth,
+                                        int trackHeight, const ThemeSurface &surface,
+                                        int frame) const {
+    const QPixmap *source = composed(surface);
+    if (!source || trackHeight <= 0 || trackWidth <= 0)
+        return false;
+    const int frames = std::max(1, surface.frames);
+    const int frameWidth = std::max(1, source->width() / frames);
+    const int index = std::clamp(frame, 0, frames - 1);
+    QRect sourceRect(index * frameWidth, 0, frameWidth, source->height());
+    if (sourceRect.right() > source->width())
+        sourceRect.setWidth(std::max(1, source->width() - sourceRect.x()));
+    if (sourceRect.width() <= 0)
+        return false;
+    painter.save();
+    painter.setOpacity(painter.opacity() * std::clamp(surface.opacity, 0.0, 1.0));
+    const int height = std::min(trackHeight, std::max(1, static_cast<int>(std::lround(
+        sourceRect.height() * 2.0 / 3.0))));
+    const double x = std::clamp(fraction, 0.0, 1.0) * std::max(0, trackWidth - sourceRect.width());
+    const double y = (trackHeight - height) / 2.0;
+    painter.drawPixmap(QRectF(x, y, sourceRect.width(), height), *source, QRectF(sourceRect));
     painter.restore();
     return true;
 }

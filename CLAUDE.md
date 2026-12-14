@@ -151,7 +151,7 @@ line_width = 1
 fill_opacity = 0.35
 
 [meter]
-style = "glossy"          # glossy | flat | krell
+style = "glossy"          # glossy | flat | krell | slider
 track = "#ffffff"
 track_opacity = 0.10
 indicator = ""            # empty = use the series/palette colour
@@ -199,9 +199,14 @@ Surface paths are relative to the pack and confined to it: absolute paths, `..`
 and symlinks escaping the pack are rejected, and a missing image falls back to
 the palette-painted look. Packs resolve live through `restyle()`, so editing
 metrics or surfaces keeps graph history. `panel_border`/`[surfaces.panel]` paint
-behind panel contents; `[surfaces.chart]` replaces the chart background;
+behind panel contents; per-kind `[surfaces.panel_<kind>]` wins over the generic
+panel. `[surfaces.chart]` replaces the chart background;
 `[surfaces.meter_track]`/`[surfaces.meter_indicator]` back level meters
-(`CoresMeter` stays palette-painted).
+(`CoresMeter` stays palette-painted). `[surfaces.frame_top/bottom/left/right]`
+reserve matching layout margins and transpose on a horizontal bar;
+`[surfaces.top]` is the leading banner. `[surfaces.panel_icon_<kind>]` paints
+beside the heading of the kinds that have one, while kinds without a heading
+slot use it in place of their inline glyph.
 
 Theme discovery order (first match wins):
 
@@ -222,7 +227,7 @@ artwork lives in user/system packs. Saving a pack in prefs writes its
 The Theme tab edits the active theme document live: font family/sizes, palette
 swatches, appearance metrics (padding/spacing, meter/chart height, grid
 lines/width, icon width, panel border), chart grid colour/opacity/line width/
-fill opacity, and meter style/track/indicator. Each control writes through
+fill opacity, and meter style (including slider)/track/indicator. Each control writes through
 `themeDoc()` and `themeEdited()` (which marks `theme` dirty), so an edit applies
 through the normal `BarController` path; metric/surface-only changes use
 `restyle()` and keep graph history. Pack artwork itself stays read-only.
@@ -235,17 +240,22 @@ import (`cpp/prefs/theme_import.{h,cpp}`): it reads a krellix directory's
 subset to a native pack under `themes/<name>/`, and copies only referenced
 assets. It is not a krellix runtime and does not promise pixel-identical
 results. `colors`, `fonts`, flat `images` (`panel_bg`, `chart_bg`,
-`krell_track`, `krell` with frames), `surfaces.panel_bg`/`chart_bg` and
-`metrics` are mapped; gradient colours are approximated by an area-weighted
-average of the stops (and keep their own alpha), and imported colours include
-the panel border, clock and text-meter background. Fonts carry both role
-weights and the clock weight. Imports start from krellix's metric defaults and
-slim meters to two thirds of `krell_height`.
-Panel-specific surfaces/overlays, top banners, frame strips, panel icons, text
-shadows, network-only krell colours and `animation.json` are reported in the
-status line as not imported. Asset paths must canonicalize inside the source
-directory; collisions ask for another name, and a failed import removes the
-partial pack. There is no gkrellm importer.
+`krell_track`, `krell` with frames, `frame_top/bottom/left/right` and supported
+`panel_icon_<kind>`), `surfaces.panel_bg`, `surfaces.panel_bg_<kind>`
+(host/clock → header, mem → memory, proc → top, …), `surfaces.panel_bg_top`
+(only with a positive `metrics.top_strip_height`), `surfaces.chart_bg` and the
+label/value/clock `text_styles` shadows are mapped; gradient colours are
+approximated by an area-weighted average of the stops (and keep their own
+alpha), and imported colours include the panel border, clock and text-meter
+background. Fonts carry both role weights and the clock weight. Imports start
+from krellix's metric defaults, slim meters to two thirds of `krell_height` and
+select the `slider` meter style. Existing packs keep their stored style until
+they are re-imported.
+Overlays, unsupported surfaces/images/frame edges, plugin-only panel kinds and
+icons, network-only krell colours, accent/chart_overlay shadows and
+`animation.json` are reported in the status line as not imported. Asset paths
+must canonicalize inside the source directory; collisions ask for another name,
+and a failed import removes the partial pack. There is no gkrellm importer.
 
 ## Packaging
 

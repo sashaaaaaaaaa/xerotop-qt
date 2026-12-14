@@ -289,10 +289,23 @@ void BarMeter::paintEvent(QPaintEvent *) {
 
     const double fraction = std::clamp(m_value / m_max, 0.0, 1.0);
     const double fillWidth = width() * fraction;
+    const QColor base = m_indicator.isValid() ? m_indicator : toColor(m_color);
+    if (m_style == MeterStyle::Slider) {
+        if (m_indicatorSurface && m_assets) {
+            const int frames = std::max(1, m_indicatorSurface->frames);
+            const int frame = std::min(frames - 1, static_cast<int>(fraction * frames));
+            if (m_assets->paintFrameAtFraction(painter, fraction, width(), height(),
+                                               *m_indicatorSurface, frame))
+                return;
+        }
+        const double notchWidth = std::max(2, width() / 24);
+        const double x = fraction * std::max(0.0, width() - notchWidth);
+        painter.fillRect(QRectF(x, 0.0, notchWidth, height()), base);
+        return;
+    }
     if (fillWidth <= 0.5)
         return;
 
-    const QColor base = m_indicator.isValid() ? m_indicator : toColor(m_color);
     const QRectF fillRect(0.0, 0.0, fillWidth, height());
     const double radius = height() / 2.0;
 
@@ -317,6 +330,8 @@ void BarMeter::paintEvent(QPaintEvent *) {
     }
     case MeterStyle::Flat:
         painter.fillPath(roundedRect(fillRect, radius), base);
+        break;
+    case MeterStyle::Slider:
         break;
     case MeterStyle::Krell: {
         // Hard-edged neon: solid core plus a bright 1 px top edge.
@@ -383,6 +398,10 @@ void CoresMeter::paintEvent(QPaintEvent *) {
             break;
         }
         case MeterStyle::Flat:
+            painter.fillRect(fillRect, base);
+            break;
+        case MeterStyle::Slider:
+            // Core meters deliberately retain vertical fill semantics.
             painter.fillRect(fillRect, base);
             break;
         case MeterStyle::Krell: {

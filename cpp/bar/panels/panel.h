@@ -46,6 +46,8 @@ struct PanelContext {
     TrayHost *tray = nullptr;
     /// Theme-pack image surfaces; null for tests and flat themes.
     ThemeAssets *assets = nullptr;
+    /// Kind currently being built (header, cpu, memory, ...).
+    std::string panelKind{};
 };
 
 /// Build a panel from its config, or nullopt for an unknown type. Header/clock,

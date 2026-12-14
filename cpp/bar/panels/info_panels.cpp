@@ -48,7 +48,7 @@ std::optional<Panel> buildMail(const PanelConfig &, const PanelContext &context)
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(6);
 
-    auto *icon = panelLabel(QStringLiteral("\uF003"), "mail-icon");
+    auto *icon = panelIcon(QStringLiteral("\uF003"), "mail-icon", context);
     icon->setFixedWidth(iconWidthFor(context.theme));
     icon->setAlignment(Qt::AlignCenter);
     auto *count = panelLabel(QStringLiteral("--"), "value");
@@ -114,7 +114,7 @@ std::optional<Panel> buildWeather(const PanelConfig &, const PanelContext &conte
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(6);
 
-    auto *icon = panelLabel(QStringLiteral("\uE30D"), "weather-icon");
+    auto *icon = panelIcon(QStringLiteral("\uE30D"), "weather-icon", context);
     icon->setFixedWidth(iconWidthFor(context.theme));
     icon->setAlignment(Qt::AlignCenter);
 

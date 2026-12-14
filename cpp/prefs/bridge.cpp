@@ -75,14 +75,7 @@ bool isInside(const fs::path &base, const fs::path &path) {
 }
 
 std::vector<const ThemeSurface *> themeSurfaces(const Theme &theme) {
-    std::vector<const ThemeSurface *> out;
-    for (const std::optional<ThemeSurface> *surface :
-         {&theme.surfaces.bar, &theme.surfaces.panel, &theme.surfaces.chart,
-          &theme.surfaces.meterTrack, &theme.surfaces.meterIndicator}) {
-        if (*surface)
-            out.push_back(&**surface);
-    }
-    return out;
+    return theme.surfaces.all();
 }
 
 bool copyPackAssets(const fs::path &packDir, const Theme &theme, const Theme &source,

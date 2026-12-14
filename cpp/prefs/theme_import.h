@@ -18,6 +18,9 @@ struct ThemeImportResult {
     std::string error;
     /// Comma-separated krellix features that were not imported.
     std::string notes;
+    /// Comma-separated caveats about features that were imported but may stay
+    /// hidden, such as a banner that collapses on a short bar.
+    std::string caveats;
 };
 
 /// The first existing krellix theme directory, used as the picker start.

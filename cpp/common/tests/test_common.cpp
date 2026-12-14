@@ -433,6 +433,15 @@ indicator = "#aabbcc"
     CHECK_EQ(roundTripped.metrics, parsed.metrics);
     CHECK_EQ(roundTripped.graph, parsed.graph);
     CHECK_EQ(roundTripped.meter, parsed.meter);
+    const Theme slider = parseThemeText("[meter]\nstyle = \"slider\"\n");
+    CHECK(slider.meter.style == MeterStyle::Slider);
+    CHECK(toTomlText(slider).find("slider") != std::string::npos);
+    const Theme shadowTheme = parseThemeText(
+        "[text_shadows.label]\ncolor = \"#80112233\"\nx = -2\ny = 3\n"
+        "[text_shadows.value]\ncolor = \"#00000080\"\nx = 1\ny = 1\n");
+    CHECK_EQ(shadowTheme.textShadows.at("label").color, std::string("#80112233"));
+    CHECK_EQ(shadowTheme.textShadows.at("label").x, -2);
+    CHECK_EQ(parseThemeText(toTomlText(shadowTheme)), shadowTheme);
 
     Diagnostics wrongType;
     parseThemeText("[metrics]\npanel_padding = \"wide\"\n", &wrongType, true);
@@ -531,6 +540,27 @@ image = "assets/track.png"
 image = "assets/krell.png"
 mode = "stretch"
 frames = 32
+[surfaces.frame_top]
+image = "assets/top.png"
+mode = "tile"
+[surfaces.frame_bottom]
+image = "assets/bottom.png"
+mode = "stretch"
+[surfaces.frame_left]
+image = "assets/left.png"
+[surfaces.frame_right]
+image = "assets/right.png"
+[surfaces.top]
+image = "assets/banner.png"
+mode = "stretch"
+height = 18
+keep_aspect = true
+[surfaces.panel_cpu]
+image = "assets/cpu.png"
+mode = "tile"
+[surfaces.panel_icon_cpu]
+image = "assets/cpu-icon.png"
+mode = "stretch"
 )";
     Diagnostics diagnostics;
     const Theme parsed = parseThemeText(text, &diagnostics, true);
@@ -540,6 +570,17 @@ frames = 32
     CHECK(parsed.surfaces.chart.has_value());
     CHECK(parsed.surfaces.meterTrack.has_value());
     CHECK(parsed.surfaces.meterIndicator.has_value());
+    CHECK(parsed.surfaces.frameTop.has_value());
+    CHECK(parsed.surfaces.frameBottom.has_value());
+    CHECK(parsed.surfaces.frameLeft.has_value());
+    CHECK(parsed.surfaces.frameRight.has_value());
+    CHECK(parsed.surfaces.top.has_value());
+    if (parsed.surfaces.top) {
+        CHECK_EQ(parsed.surfaces.top->height, 18);
+        CHECK(parsed.surfaces.top->keepAspect);
+    }
+    CHECK(parsed.surfaces.panelByKind.contains("cpu"));
+    CHECK(parsed.surfaces.panelIcons.contains("cpu"));
     if (parsed.surfaces.bar) {
         CHECK_EQ(parsed.surfaces.bar->image, std::string("assets/bar.png"));
         CHECK(parsed.surfaces.bar->mode == SurfaceMode::Tile);
@@ -561,6 +602,11 @@ frames = 32
     const std::string serialized = toTomlText(parsed);
     CHECK(serialized.find("[surfaces.bar]") != std::string::npos);
     CHECK(serialized.find("[surfaces.meter_indicator]") != std::string::npos);
+    CHECK(serialized.find("[surfaces.frame_top]") != std::string::npos);
+    CHECK(serialized.find("[surfaces.frame_bottom]") != std::string::npos);
+    CHECK(serialized.find("[surfaces.top]") != std::string::npos);
+    CHECK(serialized.find("[surfaces.panel_cpu]") != std::string::npos);
+    CHECK(serialized.find("[surfaces.panel_icon_cpu]") != std::string::npos);
 
     Diagnostics unsafe;
     const Theme rejected =

@@ -110,7 +110,7 @@ fill_opacity = 0.35
 
 ```toml
 [meter]
-style = "glossy"          # glossy | flat | krell
+style = "glossy"          # glossy | flat | krell | slider
 track = "#ffffff"
 track_opacity = 0.10
 indicator = ""            # empty = use the series/palette colour
@@ -147,6 +147,13 @@ mode = "tile"
 image = "assets/krell.png"
 mode = "stretch"
 frames = 32               # horizontal sprite sheet; frame follows the value
+
+[surfaces.panel_cpu]
+image = "assets/cpu-panel.png"
+
+[surfaces.panel_icon_cpu]
+image = "assets/cpu-icon.png"
+mode = "stretch"
 ```
 
 `mode` defaults to `nine-slice`, `slice` to `4`, `opacity` to `1.0`, `tint` to
@@ -157,11 +164,26 @@ symlinks escaping the pack are rejected. A missing image, or an unsafe path,
 falls back to the palette-painted look instead of failing the whole theme.
 
 `[surfaces.bar]` paints behind the bar (clipped to the configured corner
-radius). `[surfaces.panel]` paints behind panel contents; `panel_border` paints
-a themed border. `[surfaces.chart]` replaces the chart background.
-`[surfaces.meter_track]` and `[surfaces.meter_indicator]` back level meters; a
-multi-frame indicator sheet is sliced horizontally and the frame follows the
-value (`CoresMeter` stays palette-painted).
+radius). `[surfaces.panel]` paints behind panel contents; `[surfaces.panel_<kind>]`
+provides a per-kind override (for example `panel_cpu`) before the generic panel
+surface. `[surfaces.panel_icon_<kind>]` paints the panel's artwork while
+preserving the image aspect ratio. Header/clock, cpu, cores, memory, gpu, disk,
+net, sensors and top show it beside their heading, or with the clock, and hide
+the slot without artwork; `show_icon = false` hides it. The remaining kinds
+(uptime, keyboard, mail, weather, battery, volume, brightness) have no heading
+slot and use the image in place of their inline glyph. A bar too narrow for
+both the net rates and an icon drops the icon. `panel_border` paints a themed
+border.
+`[surfaces.chart]` replaces the chart background. `[surfaces.meter_track]` and
+`[surfaces.meter_indicator]` back level meters; slider indicators move across the
+track and multi-frame sheets select a frame from the value (`CoresMeter` keeps
+its vertical fill behaviour). `[surfaces.frame_top]`, `frame_bottom`, `frame_left`
+and `frame_right` paint image strips around the panel stack and reserve matching
+layout margins. The names describe a vertical bar; a horizontal bar transposes
+them, so `frame_top` leads on the left and `frame_left` runs along the top.
+`[surfaces.top]` is a separate leading banner with optional `height` and
+`keep_aspect`; it collapses when the bar is too short (vertical) or too thin
+(horizontal) to fit it without squeezing panel contents.
 
 Surface, metric, palette and font changes apply with `restyle()`, keeping graph
 history. Artwork files are cached: after editing an image, restart the bar (or
@@ -183,12 +205,22 @@ reference into `~/.config/xerotop-qt/themes/<name>/`, then writes a native
   converted to pixels at `×4/3`, both role weights and the clock weight),
   `metrics` (starting from krellix's defaults, meters slimmed to two thirds of
   `krell_height`), flat `images` (`panel_bg`, `chart_bg`, `krell_track`,
-  `krell` with frames), `surfaces.panel_bg` and `surfaces.chart_bg`. The chart
-  fill opacity follows krellix's `110/255`.
+  `krell` with frames, supported `panel_icon_*` and `frame_top/bottom/left/right`),
+  `surfaces.panel_bg`, `surfaces.panel_bg_<kind>`, `surfaces.panel_bg_top` and
+  `surfaces.chart_bg`. `metrics.top_strip_height` and
+  `top_strip_keep_aspect` size the banner; like krellix, a `panel_bg_top`
+  without a positive height draws nothing.
+  Per-panel surfaces and icons fall back to the generic panel surface and Nerd
+  Font glyph. Imported level meters use the moving-notch `slider` style; packs
+  imported before that change keep their stored style until they are re-imported.
+  The chart fill opacity follows krellix's `110/255`.
 - Gradient colours are approximated by an area-weighted average of their stops.
-- Ignored and reported in the status line: per-panel surfaces and overlays,
-  top banner, frame strips, panel icons, network-only krell colours, text
-  shadows, and `animation.json`.
+- Ignored and reported in the status line as not imported: overlays, unsupported
+  surfaces, images and frame edges, plugin-only panel kinds/icons, network-only
+  krell colours, unsupported accent/chart shadows, approximated gradient colours
+  and `animation.json`.
+- Imported features that may not show are reported as a separate note: the
+  banner collapses when the configured bar is too small for it.
 
 **gkrellm theme directories are not parsed.** There is no gkrellm importer;
 krellix is the only supported source format.
@@ -199,6 +231,32 @@ The Theme tab edits the active theme document live: font family and sizes,
 label/value/clock weight, clock colour, the palette swatches, appearance metrics
 (padding/spacing, meter and chart height, grid lines/width, icon width, panel
 border width, colour and opacity), chart grid colour, opacity, line width and
-fill opacity, and meter style, track colour/opacity and indicator colour.
+fill opacity, and meter style (including slider), track colour/opacity and indicator colour.
 **Save theme** writes the preset; **Save + panel colours** also bundles sensor
 colours and header buttons.
+
+
+### Text shadows
+
+Optional paint-only shadows can be set for label, value, and clock text roles:
+
+```toml
+[text_shadows.label]
+color = "#80000000" # alpha is preserved
+x = 1
+y = 1
+
+[text_shadows.value]
+color = "#80000000"
+x = 1
+y = 1
+```
+
+Offsets are pixels. Omit a role to keep its text unshadowed. The renderer draws
+the shadow directly in the label paint pass rather than allocating a graphics
+effect per label.
+
+Colours are `#AARRGGBB`, so `#80000000` is a half-transparent black. Note that
+krellix writes its shadows as `#000000aa`, which both applications parse as
+alpha 0, so imported shadows from the bundled corpus are intentionally
+transparent; author the alpha first when copying one by hand.

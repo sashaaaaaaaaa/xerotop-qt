@@ -363,6 +363,8 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
 
     Theme theme = defaultTheme();
     theme.surfaces = ThemeSurfaces{};
+    // Krellix level meters are moving-notch sliders rather than filled bars.
+    theme.meter.style = MeterStyle::Slider;
     // A sparse krellix theme still renders with krellix's defaults: start from
     // those instead of letting missing keys inherit xerotop's smaller charts,
     // disabled grid and borderless panels.
@@ -377,6 +379,7 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
     // Krellix fills single-series chart areas with alpha 110/255.
     theme.graph.fillOpacity = 110.0 / 255.0;
     std::set<std::string> ignored;
+    std::set<std::string> caveats;
 
     // ---- colours ---------------------------------------------------------
     // v2 krellix themes carry the text colours in text_styles; colors wins when
@@ -530,6 +533,54 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
         theme.surfaces.chart = surfaceFrom(*ref);
     }
 
+    // krellix keeps the banner opt-in: a `panel_bg_top` surface alone draws
+    // nothing, and both strip metrics live under `metrics`.
+    const int topStrip = std::clamp(jsonInt(metrics, "top_strip_height", 0), 0, 512);
+    if (topStrip > 0 && surfaces.contains(QStringLiteral("panel_bg_top"))) {
+        if (auto surface = objectSurface(
+                surfaces.value(QStringLiteral("panel_bg_top")).toObject(), SurfaceMode::Stretch)) {
+            ThemeTopBanner banner;
+            banner.surface = std::move(*surface);
+            banner.height = topStrip;
+            banner.keepAspect = jsonBool(metrics, "top_strip_keep_aspect", false);
+            theme.surfaces.top = std::move(banner);
+            caveats.insert("the top banner collapses when the bar is too short for it");
+        }
+    }
+
+    // Per-panel backgrounds share the same ThemeSurface representation and
+    // resolve before the generic panel surface at paint time.
+    const auto xerotopPanelKind = [](const QString &source) -> std::string {
+        if (source == QLatin1String("host") || source == QLatin1String("clock"))
+            return "header";
+        if (source == QLatin1String("mem")) return "memory";
+        if (source == QLatin1String("proc")) return "top";
+        if (source == QLatin1String("cpu") || source == QLatin1String("net") ||
+            source == QLatin1String("disk") || source == QLatin1String("uptime") ||
+            source == QLatin1String("battery") || source == QLatin1String("sensors"))
+            return source.toStdString();
+        return {};
+    };
+    // host wins over clock when both are present.
+    for (const QString &key : surfaces.keys()) {
+        if (!key.startsWith(QLatin1String("panel_bg_")))
+            continue;
+        const QString sourceKind = key.mid(9);
+        // `panel_bg_top` is the leading banner, mapped above, not a panel.
+        if (sourceKind == QLatin1String("top"))
+            continue;
+        const std::string kind = xerotopPanelKind(sourceKind);
+        if (kind.empty()) {
+            ignored.insert("plugin-only panel kinds");
+            continue;
+        }
+        if (kind == "header" && sourceKind == QLatin1String("clock") &&
+            surfaces.contains(QStringLiteral("panel_bg_host")))
+            continue;
+        if (auto surface = objectSurface(surfaces.value(key).toObject(), SurfaceMode::Stretch))
+            theme.surfaces.panelByKind.insert_or_assign(kind, std::move(*surface));
+    }
+
     for (const QString &key : surfaces.keys()) {
         const QJsonObject object = surfaces.value(key).toObject();
         if (object.contains(QStringLiteral("overlays")))
@@ -537,41 +588,91 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
         if (key == QLatin1String("panel_bg") || key == QLatin1String("chart_bg"))
             continue;
         if (key == QLatin1String("panel_bg_top"))
-            ignored.insert("top banner");
+            continue;
         else if (key.startsWith(QLatin1String("panel_bg_")))
-            ignored.insert("per-panel surfaces");
+            continue;
         else
             ignored.insert("extra surfaces");
     }
+    const auto xerotopIconKind = [](const QString &source) -> std::string {
+        if (source == QLatin1String("host") || source == QLatin1String("clock"))
+            return "header";
+        if (source == QLatin1String("mem")) return "memory";
+        if (source == QLatin1String("proc")) return "top";
+        if (source == QLatin1String("cpu") || source == QLatin1String("net") ||
+            source == QLatin1String("disk") || source == QLatin1String("uptime") ||
+            source == QLatin1String("battery") || source == QLatin1String("sensors"))
+            return source.toStdString();
+        return {};
+    };
     for (const QString &key : images.keys()) {
         if (key == QLatin1String("panel_bg") || key == QLatin1String("krell_track") ||
             key == QLatin1String("krell") || key == QLatin1String("chart_bg"))
             continue;
-        if (key.startsWith(QLatin1String("frame_")))
-            ignored.insert("frame strips");
-        else if (key.startsWith(QLatin1String("panel_icon_")))
-            ignored.insert("panel icons");
-        else
+        if (key.startsWith(QLatin1String("panel_icon_"))) {
+            const std::string kind = xerotopIconKind(key.mid(11));
+            if (kind.empty()) {
+                ignored.insert("plugin-only panel icons");
+            } else if (!(kind == "header" && key == QLatin1String("panel_icon_clock") &&
+                         images.contains(QStringLiteral("panel_icon_host")))) {
+                if (auto ref = imageRef(images.value(key))) {
+                    ThemeSurface icon = surfaceFrom(*ref);
+                    icon.mode = SurfaceMode::Stretch;
+                    theme.surfaces.panelIcons.insert_or_assign(kind, std::move(icon));
+                }
+            }
+        } else if (key.startsWith(QLatin1String("frame_"))) {
+            const QString edge = key.mid(6);
+            if (auto ref = imageRef(images.value(key))) {
+                ThemeSurface strip = surfaceFrom(*ref);
+                if (edge == QLatin1String("top"))
+                    theme.surfaces.frameTop = std::move(strip);
+                else if (edge == QLatin1String("bottom"))
+                    theme.surfaces.frameBottom = std::move(strip);
+                else if (edge == QLatin1String("left"))
+                    theme.surfaces.frameLeft = std::move(strip);
+                else if (edge == QLatin1String("right"))
+                    theme.surfaces.frameRight = std::move(strip);
+                else
+                    ignored.insert("extra frame strips");
+            }
+        } else {
             ignored.insert("extra images");
+        }
     }
-    bool hasShadow = false;
-    for (const QString &key : textStyles.keys()) {
-        if (textStyles.value(key).toObject().contains(QStringLiteral("shadow")))
-            hasShadow = true;
-    }
-    if (hasShadow)
-        ignored.insert("text shadows");
+    // krellix shadows are role-specific offsets with an RGBA colour. Primary
+    // text maps to xerotop values, secondary to labels, and clock to clock.
+    const auto importShadow = [&textStyles, &theme](const char *source, const char *target) {
+        const QJsonObject style = textStyles.value(QLatin1String(source)).toObject();
+        const QJsonObject shadow = style.value(QStringLiteral("shadow")).toObject();
+        if (shadow.isEmpty())
+            return;
+        const QColor shadowColor = jsonColor(shadow.value(QStringLiteral("color")));
+        if (!shadowColor.isValid())
+            return;
+        ThemeTextShadow result;
+        // Preserve the source alpha: a fully transparent shadow is a valid
+        // explicit setting and must not become opaque during import.
+        result.color = shadowColor.name(QColor::HexArgb).toStdString();
+        result.x = shadow.value(QStringLiteral("x")).toInt(1);
+        result.y = shadow.value(QStringLiteral("y")).toInt(1);
+        theme.textShadows.insert_or_assign(target, std::move(result));
+    };
+    importShadow("text_primary", "value");
+    importShadow("text_secondary", "label");
+    importShadow("text_clock", "clock");
+    if (textStyles.value(QStringLiteral("text_accent")).toObject().contains(QStringLiteral("shadow")) ||
+        textStyles.value(QStringLiteral("chart_overlay")).toObject().contains(QStringLiteral("shadow")))
+        ignored.insert("text_accent/chart_overlay shadows");
     if (fs::is_regular_file(source / "animation.json", ec))
         ignored.insert("animation.json");
 
     // ---- assets ----------------------------------------------------------
     std::set<std::string> assets;
-    for (const std::optional<ThemeSurface> *surface :
-         {&theme.surfaces.bar, &theme.surfaces.panel, &theme.surfaces.chart,
-          &theme.surfaces.meterTrack, &theme.surfaces.meterIndicator}) {
-        if (!*surface)
+    for (const ThemeSurface *surface : theme.surfaces.all()) {
+        if (!surface || surface->image.empty())
             continue;
-        const std::string &image = (*surface)->image;
+        const std::string &image = surface->image;
         if (!isSafeThemeAssetPath(image)) {
             result.error = "theme.json references an unsafe asset path '" + image + "'";
             return result;
@@ -628,6 +729,7 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
 
     result.ok = true;
     result.notes = joinNotes(ignored);
+    result.caveats = joinNotes(caveats);
     return result;
 }
 

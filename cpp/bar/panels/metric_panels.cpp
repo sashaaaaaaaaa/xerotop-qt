@@ -201,12 +201,20 @@ private:
     int m_hintHeight = 20;
 };
 
+/// Put the theme's optional panel artwork in front of a heading row.
+void addHeadingIcon(QWidget *row, const PanelConfig &config, const PanelContext &context) {
+    if (auto *layout = qobject_cast<QHBoxLayout *>(row->layout());
+        layout && config.showIcon.value_or(true))
+        layout->insertWidget(0, headingIcon(context, row));
+}
+
 std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &context) {
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
     const QString name = config.core < 0 ? QStringLiteral("CPU")
                                          : QStringLiteral("CPU%1").arg(config.core);
     auto [row, value] = headerRow(name, config.showLabel, context.theme.metrics.panelSpacing);
+    addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
     Graph *graph = config.graph
@@ -245,6 +253,7 @@ std::optional<Panel> buildMemory(const PanelConfig &config, const PanelContext &
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
     auto [row, value] = headerRow(QStringLiteral("MEM"), config.showLabel, context.theme.metrics.panelSpacing);
+    addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
     Graph *graph = config.graph
@@ -272,6 +281,7 @@ std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &con
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
     auto [row, value] = headerRow(QStringLiteral("GPU"), config.showLabel, context.theme.metrics.panelSpacing);
+    addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
     Graph *graph = config.graph
@@ -308,6 +318,7 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
     auto [row, value] = headerRow(QStringLiteral("DISK"), config.showLabel, context.theme.metrics.panelSpacing);
+    addHeadingIcon(row, config, context);
     layout->addWidget(row);
     if (!config.showCapacity)
         value->setText(QString());
@@ -390,6 +401,7 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
     auto [row, value] = headerRow(QStringLiteral("NET"), config.showLabel, context.theme.metrics.panelSpacing);
+    addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
     const Rgba cyan = context.theme.palette().cyan;
@@ -405,12 +417,26 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     if (up)
         layout->addWidget(up);
 
+    // The two rates can fill a narrow row on their own. Judge the icon against
+    // the widest usual reading so that it does not come and go with traffic.
+    const auto fitIcon = [row = row, value = value] {
+        auto *icon = row->findChild<PanelIconLabel *>();
+        if (!icon)
+            return;
+        value->ensurePolished();
+        const int needed =
+            icon->width() + row->layout()->spacing() +
+            value->fontMetrics().horizontalAdvance(QStringLiteral("\u21939999 \u21919999"));
+        icon->setHidden(!icon->hasArtwork() || needed > row->width());
+    };
+
     auto net = std::make_shared<metrics::Net>();
     const bool human = config.humanReadable.value_or(true);
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
-    panel.update = [value, down, up, net, human] {
+    panel.update = [value, down, up, net, human, fitIcon] {
+        fitIcon();
         const auto [rx, tx] = net->sample();
         value->setText(QStringLiteral("\u2193%1 \u2191%2")
                            .arg(QString::fromStdString(metrics::formatKbps(rx, human)),
@@ -420,6 +446,7 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
         if (up)
             up->push({tx});
     };
+    panel.relayout = fitIcon;
     if (down || up) {
         panel.setSmooth = [down, up](bool on) {
             if (down)
@@ -444,7 +471,7 @@ std::optional<Panel> buildUptime(const PanelConfig &config, const PanelContext &
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(context.theme.metrics.rowSpacing);
 
-    auto *icon = panelLabel(QStringLiteral("\uF250"), "meter-icon");
+    auto *icon = panelIcon(QStringLiteral("\uF250"), "meter-icon", context);
     icon->setFixedWidth(iconWidthFor(context.theme));
     icon->setAlignment(Qt::AlignCenter);
     const bool showIcon = config.showIcon.value_or(true);
@@ -511,7 +538,7 @@ std::optional<Panel> buildKeyboard(const PanelConfig &config, const PanelContext
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(2);
 
-    auto *icon = panelLabel(QStringLiteral("\uF11C"), "meter-icon");
+    auto *icon = panelIcon(QStringLiteral("\uF11C"), "meter-icon", context);
     icon->setFixedWidth(iconWidthFor(context.theme));
     icon->setAlignment(Qt::AlignCenter);
     rowLayout->addWidget(icon);
@@ -587,6 +614,7 @@ std::optional<Panel> buildCores(const PanelConfig &config, const PanelContext &c
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
     auto [row, value] = headerRow(QStringLiteral("CPU"), config.showLabel, context.theme.metrics.panelSpacing);
+    addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
     auto *cores = new CoresMeter(std::max(1, context.theme.metrics.chartHeight),
@@ -628,14 +656,14 @@ std::optional<Panel> buildTop(const PanelConfig &config, const PanelContext &con
         if (config.showLabel) {
             auto *title = panelLabel(QStringLiteral("TOP"), "label");
             title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-            layout->addWidget(title);
+            layout->addWidget(titleRow(title, context, config.showIcon.value_or(true)));
         }
     } else {
         auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
         rootLayout = layout;
         if (config.showLabel) {
             auto *title = panelLabel(QStringLiteral("TOP"), "label");
-            layout->addWidget(title);
+            layout->addWidget(titleRow(title, context, config.showIcon.value_or(true)));
         }
     }
 
@@ -713,7 +741,7 @@ MeterRowParts makeMeterRow(const PanelContext &context, const Rgba &color) {
     parts.row->setProperty("role", "panel");
     parts.row->setProperty("interactive", true);
 
-    parts.icon = panelLabel(QString(), "meter-icon");
+    parts.icon = panelIcon(QString(), "meter-icon", context);
     parts.icon->setAlignment(Qt::AlignCenter);
     parts.icon->setTextFormat(Qt::RichText);
     parts.bar = new BarMeter(meterHeight(context.config, context.theme), 100.0, color);
@@ -1018,9 +1046,10 @@ std::optional<Panel> buildSensors(const PanelConfig &config, const PanelContext 
 
     auto *head = panelLabel(QStringLiteral("SENSORS"), "label");
     head->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    QWidget *headRow = titleRow(head, context, config.showIcon.value_or(true));
     if (!config.showLabel)
-        head->hide();
-    layout->addWidget(head);
+        headRow->hide();
+    layout->addWidget(headRow);
 
     const Palette palette = context.theme.palette();
     const std::vector<TempSensor> &configured = context.config.temp.sensors;
