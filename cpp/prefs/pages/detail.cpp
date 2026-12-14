@@ -595,6 +595,16 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
                          panelPath(index, QStringLiteral("show_disk_total")).toStdString(), on);
                      window->markDirty(QStringLiteral("panel"));
                  });
+    } else if (kind == QLatin1String("gpu")) {
+        const QString path = panelPath(index, QStringLiteral("overlay_text"));
+        auto *check = addCheck(form, QObject::tr("Draw VRAM usage over the graph"),
+                               window->doc().getBool(path.toStdString(), false),
+                               [window, path](bool on) {
+                                   window->doc().setBool(path.toStdString(), on);
+                                   window->markDirty(QStringLiteral("panel"));
+                               });
+        check->setToolTip(QObject::tr(
+            "On: the GPU reading is painted on the chart. Off: it sits below the chart."));
     } else if (kind == QLatin1String("cpu")) {
         const QString path = panelPath(index, QStringLiteral("core"));
         addSpin(form, QObject::tr("Core (-1 = all, 0 = CPU0, 1 = CPU1, …)"),

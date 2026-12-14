@@ -206,6 +206,28 @@ void testUptimeIconOption() {
     CHECK(toTomlText(defaults).find("show_icon") == std::string::npos);
 }
 
+void testPanelTextOverlay() {
+    Diagnostics diagnostics;
+    const Config config =
+        parseConfigText("[[panel]]\ntype = \"gpu\"\noverlay_text = true\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.panel.size(), std::size_t(1));
+    CHECK_EQ(config.panel[0].overlayText, std::optional<bool>(true));
+
+    // Absent keeps the reading below the graph and stays out of the saved file.
+    const std::string text = toTomlText(config);
+    CHECK(text.find("overlay_text = true") != std::string::npos);
+    const Config roundTripped = parseConfigText(text, &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(roundTripped, config);
+
+    const Config defaults =
+        parseConfigText("[[panel]]\ntype = \"gpu\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(defaults.panel[0].overlayText, std::nullopt);
+    CHECK(toTomlText(defaults).find("overlay_text") == std::string::npos);
+}
+
 void testStrictAndLenientFailures() {
     {
         Diagnostics diagnostics;
@@ -825,6 +847,14 @@ void testTierClassification() {
     CHECK_EQ(classify([](Config &c, Theme &) { c.theme = "nyz"; }), Needs{});
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[0].interval += 1.0; }),
              (Needs{.full = true}));
+    // Moving secondary text in or out of the graph is applied in place.
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[0].overlayText = true; }),
+             (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) {
+                 c.panel[0].overlayText = true;
+                 c.panel[0].graph = false;
+             }),
+             (Needs{.full = true}));
     CHECK_EQ(classify([](Config &c, Theme &) {
                  c.temp.sensors.push_back(TempSensor{"k10temp", "temp1", "", "", 0.0});
              }),
@@ -1051,6 +1081,7 @@ int main() {
     testFloatingBarConfig();
     testTolerantParsing();
     testUptimeIconOption();
+    testPanelTextOverlay();
     testStrictAndLenientFailures();
     testEnumAndLengthParsing();
     testThemes();

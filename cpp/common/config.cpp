@@ -100,6 +100,7 @@ PanelConfig parsePanelFields(const toml::table &table, std::string_view prefix,
     panel.hostnameColor = r.enumeration("hostname_color", panel.hostnameColor, textColorFromToml);
     panel.kernelColor = r.enumeration("kernel_color", panel.kernelColor, textColorFromToml);
     panel.showLabel = r.boolean("show_label", panel.showLabel);
+    panel.overlayText = r.optionalBool("overlay_text");
     panel.showIcon = r.optionalBool("show_icon");
     panel.graphHeight = r.optionalInt("graph_height");
     panel.graphWindow = r.optionalNumber("graph_window");
@@ -577,6 +578,8 @@ toml::table toToml(const PanelConfig &panel) {
     table.insert("hostname_color", std::string(tomlName(panel.hostnameColor)));
     table.insert("kernel_color", std::string(tomlName(panel.kernelColor)));
     table.insert("show_label", panel.showLabel);
+    if (panel.overlayText)
+        table.insert("overlay_text", *panel.overlayText);
     if (panel.showIcon)
         table.insert("show_icon", *panel.showIcon);
     if (panel.graphHeight)
@@ -787,6 +790,7 @@ graph = true
 type = "gpu"
 interval = 2
 graph = true
+# overlay_text = true  # draw the VRAM reading over the graph (default: below)
 
 [[panel]]
 type = "disk"

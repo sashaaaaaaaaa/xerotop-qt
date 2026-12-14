@@ -15,6 +15,23 @@ bool headerCommandsOnly(const std::vector<HeaderButton> &a,
     return true;
 }
 
+/// A panel edit that only moves secondary text in or out of the graph can be
+/// applied in place, without rebuilding the panel and dropping graph history.
+bool panelTextOverlayOnly(const std::vector<PanelConfig> &a,
+                          const std::vector<PanelConfig> &b) {
+    if (a.size() != b.size())
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        PanelConfig left = a[i];
+        PanelConfig right = b[i];
+        left.overlayText.reset();
+        right.overlayText.reset();
+        if (!(left == right))
+            return false;
+    }
+    return true;
+}
+
 } // namespace
 
 std::pair<Theme, Needs> selectTheme(Config &cfg, const Theme &current, std::string_view name) {
@@ -92,8 +109,15 @@ Needs needs(const Config &oldConfig, const Theme &oldTheme, const Config &newCon
         oldConfig.bar.meterThickness != newConfig.bar.meterThickness ||
         !(oldConfig.power == newConfig.power) || !(oldConfig.tray == newConfig.tray) ||
         !(oldConfig.temp == newConfig.temp) || !(oldConfig.weather == newConfig.weather) ||
-        !(oldConfig.actions == newConfig.actions) || !(oldConfig.panel == newConfig.panel))
+        !(oldConfig.actions == newConfig.actions))
         result.full = true;
+
+    if (!(oldConfig.panel == newConfig.panel)) {
+        if (panelTextOverlayOnly(oldConfig.panel, newConfig.panel))
+            result.restyle = true;
+        else
+            result.full = true;
+    }
 
     return result;
 }

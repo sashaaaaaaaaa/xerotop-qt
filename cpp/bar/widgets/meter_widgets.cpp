@@ -96,6 +96,28 @@ void Graph::setThemeStyle(const Theme &theme) {
 
 void Graph::setThemeAssets(ThemeAssets *assets) { m_assets = assets; }
 
+void Graph::setOverlayWidget(QWidget *widget) {
+    if (m_overlay == widget) {
+        layoutOverlay();
+        return;
+    }
+    if (m_overlay)
+        m_overlay->hide();
+    m_overlay = widget;
+    if (!m_overlay)
+        return;
+    m_overlay->setParent(this);
+    m_overlay->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_overlay->show();
+    m_overlay->raise();
+    layoutOverlay();
+}
+
+void Graph::layoutOverlay() {
+    if (m_overlay)
+        m_overlay->setGeometry(rect().adjusted(4, 0, -4, 0));
+}
+
 std::size_t Graph::sampleCount() const {
     std::size_t count = 0;
     for (const Series &series : m_series)
@@ -118,6 +140,11 @@ void Graph::push(const std::vector<double> &values) {
             series.values.pop_front();
     }
     update();
+}
+
+void Graph::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    layoutOverlay();
 }
 
 void Graph::paintEvent(QPaintEvent *) {

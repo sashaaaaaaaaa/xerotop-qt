@@ -57,14 +57,22 @@ public:
     /// Image-surface source; may be null (tests, flat themes).
     void setThemeAssets(ThemeAssets *assets);
 
+    /// Draw `widget` over the chart instead of in the panel layout. The caller
+    /// keeps ownership; pass null to detach it again (for example when a
+    /// secondary reading moves back below the graph).
+    void setOverlayWidget(QWidget *widget);
+
     /// Number of samples currently held in the longest series (tests use this
     /// to prove that a layout change preserved graph history).
     std::size_t sampleCount() const;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
+    void layoutOverlay();
+
     struct Series {
         std::deque<double> values;
         Rgba color;
@@ -88,6 +96,7 @@ private:
     bool m_followThemeHeight = false;
     ThemeAssets *m_assets = nullptr;
     std::optional<ThemeSurface> m_chartSurface;
+    QWidget *m_overlay = nullptr;
     QTimer m_timer;
 };
 

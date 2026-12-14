@@ -292,11 +292,36 @@ std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &con
         layout->addWidget(graph);
 
     QLabel *vram = subLabel();
-    layout->addWidget(vram);
+    // Keep the VRAM reading below the graph by default, or draw it over the
+    // chart when the panel asks for it. The live callback moves the same label,
+    // so toggling the option keeps the graph history.
+    auto overlayState = std::make_shared<bool>(config.overlayText.value_or(false));
+    const auto setTextOverlay = [layout, root, graph, vram, overlayState](bool overlay) {
+        *overlayState = overlay;
+        const bool onGraph = graph && vram->parentWidget() == graph;
+        if (graph && overlay) {
+            layout->removeWidget(vram);
+            graph->setOverlayWidget(vram);
+        } else if (onGraph) {
+            graph->setOverlayWidget(nullptr);
+            vram->setParent(root);
+            layout->addWidget(vram);
+            vram->show();
+        } else if (vram->parentWidget() != root) {
+            vram->setParent(root);
+            layout->addWidget(vram);
+            vram->show();
+        }
+        layout->invalidate();
+        root->updateGeometry();
+    };
+    setTextOverlay(*overlayState);
 
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
+    panel.setTextOverlay = setTextOverlay;
+    panel.relayout = [setTextOverlay, overlayState] { setTextOverlay(*overlayState); };
     panel.update = [value, vram, graph] {
         if (const auto status = metrics::gpu()) {
             value->setText(percentText(status->busyPercent));

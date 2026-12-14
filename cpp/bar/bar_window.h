@@ -84,6 +84,9 @@ private:
     /// Re-apply theme metrics and graph/meter painting to existing widgets
     /// without rebuilding the panels (keeps graph history).
     void applyThemeStyles();
+    /// Apply per-panel options that can change in place, such as moving a
+    /// secondary reading over the graph.
+    void applyPanelOptions();
     /// Apply the shell geometry. Returns true when the geometry changed.
     bool configureShell();
     QScreen *targetScreen() const;

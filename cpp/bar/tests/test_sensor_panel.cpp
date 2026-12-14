@@ -47,7 +47,8 @@ struct Built {
 };
 
 std::unique_ptr<Built> buildPanel(const std::string &kind, int thickness,
-                                  std::optional<bool> showIcon = std::nullopt) {
+                                  std::optional<bool> showIcon = std::nullopt,
+                                  std::optional<bool> overlayText = std::nullopt) {
     auto built = std::make_unique<Built>();
     built->config = xerotop::defaultConfig();
     built->config.panel.clear();
@@ -58,6 +59,7 @@ std::unique_ptr<Built> buildPanel(const std::string &kind, int thickness,
     panelConfig.kind = kind;
     panelConfig.graph = true;
     panelConfig.showLabel = true;
+    panelConfig.overlayText = overlayText;
     panelConfig.showIcon = showIcon;
 
     xerotop::PanelContext context{
@@ -344,6 +346,44 @@ void testUptimeIcon() {
     }
 }
 
+void testGpuTextOverlay() {
+    auto built = buildPanel("gpu", 136, std::nullopt, true);
+    QWidget *root = layoutPanel(*built, 136);
+    check(built->panel.has_value() && root != nullptr, "gpu panel builds");
+    if (!built->panel || !root)
+        return;
+
+    const std::vector<xerotop::Graph *> graphs = graphsIn(root);
+    check(graphs.size() == 1, "gpu has one history graph");
+    QLabel *vram = nullptr;
+    for (QLabel *label : root->findChildren<QLabel *>()) {
+        if (label->property("role").toString() == QLatin1String("sub")) {
+            vram = label;
+            break;
+        }
+    }
+    check(graphs.size() == 1 && vram != nullptr, "gpu has a VRAM reading");
+    if (graphs.size() != 1 || !vram)
+        return;
+
+    xerotop::Graph *graph = graphs.front();
+    check(vram->parentWidget() == graph, "the VRAM reading starts over the graph");
+    check(rectIn(vram, graph).left() >= 0 && rectIn(vram, graph).right() <= graph->width(),
+          "the overlay reading stays inside the graph");
+
+    graph->push({42.0});
+    const std::size_t samples = graph->sampleCount();
+    built->panel->setTextOverlay(false);
+    activateLayouts(root);
+    check(vram->parentWidget() == root, "turning the option off moves the reading below the graph");
+    check(graph->sampleCount() == samples, "moving the reading keeps graph history");
+
+    built->panel->setTextOverlay(true);
+    activateLayouts(root);
+    check(vram->parentWidget() == graph, "turning the option on moves the reading back over the graph");
+    check(graph->sampleCount() == samples, "moving the reading back keeps graph history");
+}
+
 void testElidedLabel() {
     xerotop::ElidedLabel label;
     label.setProperty("role", "sub");
@@ -369,6 +409,7 @@ int main(int argc, char **argv) {
     testSensorNameColumn();
     testAllPanelsAt100();
     testUptimeIcon();
+    testGpuTextOverlay();
     testElidedLabel();
 
     if (failures == 0)

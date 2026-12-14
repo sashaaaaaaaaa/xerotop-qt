@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <optional>
 
@@ -20,9 +21,13 @@ class ThemeAssets;
 struct Panel {
     QWidget *widget = nullptr;
     double interval = 1.0;
+    /// Index into Config::panel, so live option edits reach the right panel.
+    std::size_t configIndex = 0;
     std::function<void()> update;
     /// Toggle per-frame graph scrolling in place (AC<->battery transitions).
     std::function<void(bool)> setSmooth;
+    /// Move secondary text in or out of the graph without rebuilding the panel.
+    std::function<void(bool)> setTextOverlay;
     /// Re-measure width-dependent rows after a font/theme or bar-thickness edit.
     /// Called from the light apply tiers so width-aware panels adapt without a
     /// rebuild (which would drop graph history). Must be idempotent.

@@ -205,6 +205,7 @@ show_label = true                   # false = drop the "CPU" header row
 #     battery, volume, brightness, top, tasks, tray
 # uptime: show_icon = true          # false = hide the glyph, centre the reading
 #         show_load = false         # add 1 / 5 / 15 min load averages
+# gpu: overlay_text = true          # draw the VRAM reading over the graph
 ```
 
 ## Architecture

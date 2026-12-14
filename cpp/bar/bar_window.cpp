@@ -295,6 +295,16 @@ void BarWindow::applyThemeStyles() {
     }
 }
 
+void BarWindow::applyPanelOptions() {
+    const Config &config = m_controller->config();
+    for (Panel &panel : m_panels) {
+        if (!panel.setTextOverlay || panel.configIndex >= config.panel.size())
+            continue;
+        panel.setTextOverlay(
+            config.panel[panel.configIndex].overlayText.value_or(false));
+    }
+}
+
 void BarWindow::apply() {
     m_scheduler.stop();
     clearPanels();
@@ -316,6 +326,7 @@ void BarWindow::restyle() {
     // metrics-only edit never rebuilds the panels (and never drops graph
     // history).
     applyThemeStyles();
+    applyPanelOptions();
     // A font-size/theme edit changes both the panel size hints and the row
     // metrics (icons, value widths); let width-aware rows re-measure before
     // the panel spacing is recomputed.
@@ -579,20 +590,21 @@ void BarWindow::rebuildPanels() {
     context.tray = m_trayHost.get();
     context.assets = &m_assets;
 
-    const auto build = [&](const PanelConfig &panelConfig) {
+    const auto build = [&](const PanelConfig &panelConfig, std::size_t index) {
         PanelContext panelContext = context;
         panelContext.panelKind = panelConfig.kind;
         if (auto panel = buildPanel(panelConfig, panelContext)) {
+            panel->configIndex = index;
             m_layout->addWidget(panel->widget);
             m_panels.push_back(std::move(*panel));
         }
     };
     if (config.bar.reverse) {
-        for (auto it = config.panel.rbegin(); it != config.panel.rend(); ++it)
-            build(*it);
+        for (std::size_t i = config.panel.size(); i-- > 0;)
+            build(config.panel[i], i);
     } else {
-        for (const PanelConfig &panelConfig : config.panel)
-            build(panelConfig);
+        for (std::size_t i = 0; i < config.panel.size(); ++i)
+            build(config.panel[i], i);
     }
     applyTextShadows(this, theme);
 
