@@ -7,6 +7,7 @@
 #include <optional>
 
 #include <QFontMetrics>
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
@@ -870,13 +871,13 @@ public:
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     }
 
-    void setParts(QLabel *name, BarMeter *bar, QLabel *value, Graph *graph, int nameWidth,
-                  int valueChars, bool horizontal, int rowSpacing) {
+    void setParts(QLabel *name, BarMeter *bar, QLabel *value, Graph *graph,
+                  const QStringList &columnNames, int valueChars, bool horizontal, int rowSpacing) {
         m_name = name;
         m_bar = bar;
         m_value = value;
         m_graph = graph;
-        m_nameWidth = std::max(0, nameWidth);
+        m_columnNames = columnNames;
         m_valueChars = std::max(1, valueChars);
         m_horizontal = horizontal;
         m_rowSpacing = std::max(0, rowSpacing);
@@ -900,6 +901,13 @@ public:
         const int graphWidth = narrow ? 18 : 30;
         const int barMin = 10;
 
+        // The name column fits the widest name sharing it, measured as text:
+        // glyph widths differ, and rounding one of them cuts the last letter.
+        const QFontMetricsF nameMetrics(m_name->font());
+        qreal widest = nameMetrics.horizontalAdvance(QStringLiteral("xxx"));
+        for (const QString &columnName : m_columnNames)
+            widest = std::max(widest, nameMetrics.horizontalAdvance(columnName));
+        const int measuredName = static_cast<int>(std::ceil(widest));
         const int valueWidth =
             m_value->fontMetrics().horizontalAdvance(QLatin1Char('0')) * m_valueChars + 2;
         if (m_value->minimumWidth() != valueWidth)
@@ -909,7 +917,7 @@ public:
         const int graphHeight = m_graph ? std::max(1, m_graph->minimumHeight()) : 0;
         const int rowHeight = std::max({labelHeight, barHeight, graphHeight, 1});
 
-        const int hintWidth = m_nameWidth + spacing + (m_bar ? 40 + spacing : 0) + valueWidth +
+        const int hintWidth = measuredName + spacing + (m_bar ? 40 + spacing : 0) + valueWidth +
                               (m_graph ? spacing + graphWidth : 0);
         if (hintWidth != m_hintWidth || rowHeight != m_hintHeight) {
             m_hintWidth = hintWidth;
@@ -922,7 +930,7 @@ public:
         int right = contentWidth;
         bool showGraph = m_graph != nullptr;
         if (m_graph) {
-            const int required = m_nameWidth + spacing + (m_bar ? barMin + spacing : 0) +
+            const int required = measuredName + spacing + (m_bar ? barMin + spacing : 0) +
                                  valueWidth + spacing + graphWidth;
             if (required > contentWidth)
                 showGraph = false;
@@ -939,7 +947,7 @@ public:
             // Voltage: there is no level bar, so the reading gets the space
             // between the name and the graph.
             const int nameWidth =
-                std::min(m_nameWidth, std::max(0, right - valueWidth - spacing));
+                std::min(measuredName, std::max(0, right - valueWidth - spacing));
             m_name->setGeometry(0, 0, nameWidth, rowHeight);
             m_name->setVisible(nameWidth > 0);
             const int valueX = nameWidth > 0 ? nameWidth + spacing : 0;
@@ -951,10 +959,10 @@ public:
         m_value->setGeometry(valueX, 0, std::min(valueWidth, right), rowHeight);
 
         const int barEnd = std::max(0, valueX - spacing);
-        int nameWidth = std::min(m_nameWidth, barEnd);
+        int nameWidth = std::min(measuredName, barEnd);
         if (barEnd - nameWidth < barMin) {
             // Keep a usable level bar; take the room from the label column.
-            nameWidth = std::clamp(barEnd - spacing - barMin, 0, m_nameWidth);
+            nameWidth = std::clamp(barEnd - spacing - barMin, 0, measuredName);
         }
         const int barX = nameWidth > 0 ? nameWidth + spacing : 0;
         const int barWidth = std::max(0, barEnd - barX);
@@ -986,7 +994,7 @@ private:
     BarMeter *m_bar = nullptr;
     QLabel *m_value = nullptr;
     Graph *m_graph = nullptr;
-    int m_nameWidth = 0;
+    QStringList m_columnNames;
     int m_valueChars = 3;
     bool m_horizontal = false;
     int m_rowSpacing = 4;
@@ -1073,26 +1081,16 @@ std::optional<Panel> buildSensors(const PanelConfig &config, const PanelContext 
         resolved.emplace_back(std::move(spec.label), spec.kind, spec.color, index, spec.fanMax);
     }
 
-    // Align bars per group by sizing the label column to the longest label.
-    const auto labelChars = [&resolved](bool fans) {
-        std::size_t longest = 3;
-        for (const auto &[label, kind, color, index, fanMax] : resolved) {
-            const bool isFan = kind == SensorRowKind::Fan;
-            if (isFan == fans)
-                longest = std::max(longest, label.size());
-        }
-        return longest;
-    };
-    const std::size_t tempChars = labelChars(false);
-    const std::size_t fanChars = labelChars(true);
-
-    const int charWidth = QFontMetrics(panelLabel(QString(), "sub")->font()).horizontalAdvance('x');
+    // Align bars per group: temperatures and fans each share one name column.
+    QStringList tempNames;
+    QStringList fanNames;
+    for (const auto &[label, kind, color, index, fanMax] : resolved)
+        (kind == SensorRowKind::Fan ? fanNames : tempNames) << QString::fromStdString(label);
 
     for (const auto &[label, kind, color, index, fanMax] : resolved) {
         auto *rowWidget = new SensorRowWidget;
         auto *name = panelLabel(QString::fromStdString(label), "sub");
         name->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        const int chars = static_cast<int>(kind == SensorRowKind::Fan ? fanChars : tempChars);
 
         auto *value = panelLabel(QStringLiteral("--"), "value");
         value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -1137,7 +1135,8 @@ std::optional<Panel> buildSensors(const PanelConfig &config, const PanelContext 
         }
 
         // GTK order: label, bar, reading, trend graph.
-        rowWidget->setParts(name, entry.bar, value, entry.graph, charWidth * chars, valueChars,
+        rowWidget->setParts(name, entry.bar, value, entry.graph,
+                            kind == SensorRowKind::Fan ? fanNames : tempNames, valueChars,
                             context.horizontal, context.theme.metrics.rowSpacing);
         layout->addWidget(rowWidget);
         rows.push_back(entry);

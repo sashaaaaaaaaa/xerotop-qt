@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <QApplication>
+#include <QFontMetricsF>
 #include <QLabel>
 #include <QLayout>
 #include <QPoint>
@@ -247,6 +248,57 @@ void testSensors() {
     }
 }
 
+/// The name column is sized from the theme's small font, also after a restyle,
+/// so it neither follows the desktop font nor stays at its first width.
+void testSensorNameColumn() {
+    const auto firstName = [](QWidget *root) -> QLabel * {
+        for (QLabel *label : root->findChildren<QLabel *>()) {
+            if (label->property("role").toString() == QLatin1String("sub"))
+                return label;
+        }
+        return nullptr;
+    };
+
+    auto built = buildPanel("sensors", 200);
+    QWidget *root = layoutPanel(*built, 200);
+    QLabel *name = root ? firstName(root) : nullptr;
+    check(name != nullptr, "sensor name label exists");
+    if (!name)
+        return;
+    const int before = name->width();
+
+    built->theme.fontSmall *= 2;
+    layoutPanel(*built, 200);
+    check(name->width() > before, "a larger theme font widens the sensor name column");
+    check(name->width() >= name->fontMetrics().horizontalAdvance(name->text()),
+          "the sensor name fits its column after a restyle");
+
+    // Whole-pixel estimates from another glyph would cut "cpu" and "gpu" short.
+    for (int size = 8; size <= 18; ++size) {
+        built->theme.fontSmall = size;
+        layoutPanel(*built, 200);
+        for (QLabel *label : root->findChildren<QLabel *>()) {
+            if (label->property("role").toString() != QLatin1String("sub"))
+                continue;
+            check(label->width() >= QFontMetricsF(label->font()).horizontalAdvance(label->text()),
+                  "sensor name is not cut off: " + label->text().toStdString() + " at " +
+                      std::to_string(size));
+        }
+    }
+    built->theme.fontSmall = xerotop::defaultTheme().fontSmall;
+
+    const QFont desktopFont = QApplication::font();
+    QFont large = desktopFont;
+    large.setPixelSize(40);
+    QApplication::setFont(large);
+    auto other = buildPanel("sensors", 200);
+    QWidget *otherRoot = layoutPanel(*other, 200);
+    QLabel *otherName = otherRoot ? firstName(otherRoot) : nullptr;
+    check(otherName && otherName->width() == before,
+          "the desktop font size does not change the sensor name column");
+    QApplication::setFont(desktopFont);
+}
+
 void testAllPanelsAt100() {
     const char *kinds[] = {"cpu",    "cores",     "memory",  "gpu",   "disk",
                            "net",    "sensors",   "top",     "uptime", "volume",
@@ -314,6 +366,7 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
 
     testSensors();
+    testSensorNameColumn();
     testAllPanelsAt100();
     testUptimeIcon();
     testElidedLabel();
