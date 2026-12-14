@@ -222,7 +222,10 @@ in `CMakeLists.txt` — the configure step generates the embedded table, so it s
 in the prefs picker without a config-dir copy. Embedded presets are flat palettes;
 artwork lives in user/system packs. Saving a pack in prefs writes its
 `theme.toml` in place, and "Save as" copies referenced assets into the new pack
-(or fails with a status message rather than writing missing paths).
+(or fails with a status message rather than writing missing paths). The
+**Delete…** button removes the active theme only when its copy lives in
+`~/.config/xerotop-qt/themes` (preset file or pack directory), after a
+confirmation; embedded presets and system packs stay read-only.
 
 The Theme tab edits the active theme document live: font family/sizes, palette
 swatches, appearance metrics (padding/spacing, meter/chart height, grid
@@ -238,7 +241,8 @@ The Theme tab's **Import krellix theme…** button is a one-way, read-only sourc
 import (`cpp/prefs/theme_import.{h,cpp}`): it reads a krellix directory's
 `theme.json` (≤ 256 KiB) plus the artwork it references, maps the supported
 subset to a native pack under `themes/<name>/`, and copies only referenced
-assets. It is not a krellix runtime and does not promise pixel-identical
+assets. It asks for the destination name, prefilled with the krellix directory
+name. It is not a krellix runtime and does not promise pixel-identical
 results. `colors`, `fonts`, flat `images` (`panel_bg`, `chart_bg`,
 `krell_track`, `krell` with frames, `frame_top/bottom/left/right` and supported
 `panel_icon_<kind>`), `surfaces.panel_bg`, `surfaces.panel_bg_<kind>`

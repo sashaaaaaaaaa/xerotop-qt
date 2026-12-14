@@ -42,8 +42,10 @@ private:
     void chooseFont();
     void saveTheme(bool withPanels);
     void importKrellix();
+    void deleteTheme();
 
     QComboBox *m_selector = nullptr;
+    QPushButton *m_deleteButton = nullptr;
     QLabel *m_font = nullptr;
     QPushButton *m_fontButton = nullptr;
     QSpinBox *m_small = nullptr;

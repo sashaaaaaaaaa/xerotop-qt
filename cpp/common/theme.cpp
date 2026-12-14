@@ -122,6 +122,17 @@ bool isSafeThemeAssetPath(std::string_view image) {
     return true;
 }
 
+/// True when `path` is a strict descendant of `base` (both already absolute).
+bool isInside(const std::filesystem::path &base, const std::filesystem::path &path) {
+    auto baseIt = base.begin();
+    auto pathIt = path.begin();
+    for (; baseIt != base.end(); ++baseIt, ++pathIt) {
+        if (pathIt == path.end() || *pathIt != *baseIt)
+            return false;
+    }
+    return pathIt != path.end();
+}
+
 const std::array<ColorField, 11> COLOR_FIELDS = {{
     {"background", "Background", false},
     {"foreground", "Foreground", false},
@@ -315,6 +326,75 @@ std::vector<std::string> listThemeNames() {
             names.push_back(std::move(name));
     }
     return names;
+}
+
+namespace {
+
+std::vector<std::filesystem::path> userThemePaths(std::string_view name) {
+    std::vector<std::filesystem::path> paths;
+    if (name == "default" || !isValidThemeName(name))
+        return paths;
+    std::error_code error;
+    const std::filesystem::path dir = themesDir();
+    const std::filesystem::path flat = dir / (std::string(name) + ".toml");
+    if (std::filesystem::is_regular_file(flat, error))
+        paths.push_back(flat);
+    const std::filesystem::path pack = dir / std::string(name);
+    if (std::filesystem::is_regular_file(pack / "theme.toml", error))
+        paths.push_back(pack);
+    return paths;
+}
+
+} // namespace
+
+std::filesystem::path userThemePath(std::string_view name) {
+    const std::vector<std::filesystem::path> paths = userThemePaths(name);
+    return paths.empty() ? std::filesystem::path() : paths.front();
+}
+
+bool deleteUserTheme(std::string_view name, std::string *error) {
+    const std::vector<std::filesystem::path> paths = userThemePaths(name);
+    if (paths.empty()) {
+        if (error)
+            *error = "only themes in the user themes directory can be deleted";
+        return false;
+    }
+
+    // Resolve symlinks before removing so a link cannot make the call delete a
+    // directory outside the user's themes directory. The original paths are what
+    // get removed, so a symlink itself is unlinked rather than its target.
+    std::error_code ec;
+    const std::filesystem::path root =
+        std::filesystem::weakly_canonical(themesDir(), ec);
+    if (ec) {
+        if (error)
+            *error = "cannot read the themes directory";
+        return false;
+    }
+    for (const std::filesystem::path &path : paths) {
+        const std::filesystem::path resolved =
+            std::filesystem::weakly_canonical(path, ec);
+        if (ec || !isInside(root, resolved)) {
+            if (error)
+                *error = "the theme resolves outside the themes directory";
+            return false;
+        }
+    }
+
+    // Remove both forms so a shadowed leftover cannot resurface after the
+    // active copy is gone.
+    for (const std::filesystem::path &path : paths) {
+        if (std::filesystem::is_directory(path, ec))
+            std::filesystem::remove_all(path, ec);
+        else
+            std::filesystem::remove(path, ec);
+        if (ec) {
+            if (error)
+                *error = "cannot delete theme: " + ec.message();
+            return false;
+        }
+    }
+    return true;
 }
 
 Theme resolveTheme(std::string_view name) {

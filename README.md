@@ -95,10 +95,12 @@ Working:
   (`themes/<name>/theme.toml` plus `assets/`) with image surfaces for the bar,
   panels, charts and meter track/indicator; packs resolve from the config dir
   and the XDG data dirs, and the Theme tab shows them read-only for artwork.
+  **Delete…** removes a user theme (preset file or pack directory) after a
+  confirmation; the built-in and system themes cannot be deleted.
   **Import krellix theme…** copies a krellix directory (`theme.json` plus
-  referenced artwork) into a native pack; the import is one-way and reports any
-  krellix features it could not map. Full schema and resolution order:
-  [`docs/themes.md`](docs/themes.md).
+  referenced artwork) into a native pack; it asks for a name prefilled with the
+  krellix directory name, and reports any krellix features it could not map.
+  Full schema and resolution order: [`docs/themes.md`](docs/themes.md).
 
 Planned (see `TODO.md`): MPRIS now-playing / network-info panels,
 occlusion-aware pausing, multiple bars, horizontal polish.

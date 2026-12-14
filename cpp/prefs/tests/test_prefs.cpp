@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
 
@@ -218,6 +219,12 @@ int main(int argc, char **argv) {
     auto *themePage = window.findChild<ThemePage *>();
     CHECK(themePage != nullptr);
     if (themePage) {
+        auto *deleteButton =
+            themePage->findChild<QPushButton *>(QStringLiteral("theme.delete"));
+        CHECK(deleteButton != nullptr);
+        // The active theme (testpack) lives in the user's themes directory.
+        if (deleteButton)
+            CHECK(deleteButton->isEnabled());
         auto *padding = themePage->findChild<QSpinBox *>(
             QStringLiteral("theme.metrics.panel_padding"));
         auto *gridOpacity = themePage->findChild<SliderRow *>(
@@ -301,6 +308,80 @@ int main(int argc, char **argv) {
             CHECK(!labelBold->isChecked());
         if (valueBold)
             CHECK(valueBold->isChecked());
+    }
+
+    // ---- deleting user themes ---------------------------------------------
+    // Only a copy in the user's themes directory is removable; the built-in
+    // default, embedded presets and system packs are read-only.
+    CHECK(userThemePath("default").empty());
+    CHECK(userThemePath("nyz").empty());
+
+    const std::filesystem::path flatTheme = themesDir() / "deletable.toml";
+    {
+        std::ofstream out(flatTheme, std::ios::trunc);
+        out << "green = \"#00ff00\"\n";
+    }
+    CHECK_EQ(userThemePath("deletable"), flatTheme);
+    std::string deleteError = "untouched";
+    CHECK(deleteUserTheme("deletable", &deleteError));
+    CHECK(!std::filesystem::exists(flatTheme));
+    CHECK_EQ(deleteError, std::string("untouched"));
+
+    const std::filesystem::path deletePack = themesDir() / "deletepack";
+    std::filesystem::create_directories(deletePack / "assets", error);
+    {
+        std::ofstream out(deletePack / "theme.toml", std::ios::trunc);
+        out << "green = \"#00ff00\"\n";
+    }
+    {
+        std::ofstream out(deletePack / "assets" / "panel.png",
+                          std::ios::binary | std::ios::trunc);
+        out << "asset";
+    }
+    CHECK_EQ(userThemePath("deletepack"), deletePack);
+    CHECK(deleteUserTheme("deletepack"));
+    CHECK(!std::filesystem::exists(deletePack));
+
+    // A flat preset and a pack with the same name are both removed, so the
+    // shadowed form cannot resurface after the active one is deleted.
+    const std::filesystem::path bothFlat = themesDir() / "both.toml";
+    const std::filesystem::path bothPack = themesDir() / "both";
+    {
+        std::ofstream out(bothFlat, std::ios::trunc);
+        out << "green = \"#00ff00\"\n";
+    }
+    std::filesystem::create_directories(bothPack, error);
+    {
+        std::ofstream out(bothPack / "theme.toml", std::ios::trunc);
+        out << "green = \"#00ff00\"\n";
+    }
+    // The flat file resolves first, so it is the reported path.
+    CHECK_EQ(userThemePath("both"), bothFlat);
+    CHECK(deleteUserTheme("both"));
+    CHECK(!std::filesystem::exists(bothFlat));
+    CHECK(!std::filesystem::exists(bothPack));
+
+    CHECK(!deleteUserTheme("default", &deleteError));
+    CHECK(!deleteUserTheme("nyz", &deleteError));
+    // A name that never existed is not silently accepted.
+    CHECK(!deleteUserTheme("no-such-theme", &deleteError));
+    CHECK(deleteError.find("user themes directory") != std::string::npos);
+
+    // A symlink that resolves outside the themes directory is refused and the
+    // target survives.
+    const std::filesystem::path escaped = root / "escaped-theme";
+    std::filesystem::create_directories(escaped, error);
+    {
+        std::ofstream out(escaped / "theme.toml", std::ios::trunc);
+        out << "green = \"#00ff00\"\n";
+    }
+    const std::filesystem::path escapeLink = themesDir() / "escapepack";
+    error.clear();
+    std::filesystem::create_directory_symlink(escaped, escapeLink, error);
+    if (!error) {
+        CHECK(!userThemePath("escapepack").empty());
+        CHECK(!deleteUserTheme("escapepack", &deleteError));
+        CHECK(std::filesystem::exists(escaped / "theme.toml"));
     }
 
     // ---- krellix import ---------------------------------------------------

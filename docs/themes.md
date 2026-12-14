@@ -33,7 +33,11 @@ a dot are rejected).
 Embedded presets are flat palettes: artwork lives in user or system packs.
 Saving a pack in the prefs writes its `theme.toml` in place; **Save as** copies
 referenced assets into the new pack and fails with a status message rather than
-writing a theme that references missing files.
+writing a theme that references missing files. The Theme tab's **Delete…**
+button removes the active theme when its copy lives in
+`~/.config/xerotop-qt/themes` (a preset file or a whole pack directory), after a
+confirmation. The built-in default, embedded presets and system-installed themes
+cannot be deleted.
 
 ## Base schema
 
@@ -194,7 +198,8 @@ reselect the theme).
 The Theme tab has **Import krellix theme…**. It reads a krellix directory's
 `theme.json` (≤ 256 KiB) and copies only the artwork the mapped surfaces
 reference into `~/.config/xerotop-qt/themes/<name>/`, then writes a native
-`theme.toml`.
+`theme.toml`. The import asks for the destination name, prefilled with the
+krellix directory name.
 
 - The import is one-way and read-only on the source. It is not a krellix
   runtime and does not promise pixel-identical results.

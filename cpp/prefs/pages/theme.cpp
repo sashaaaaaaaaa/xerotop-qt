@@ -4,6 +4,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFont>
 #include <QFontDialog>
 #include <QFormLayout>
@@ -13,6 +14,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -53,7 +55,14 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     m_selector->setToolTip(
         tr("Themes are palette + fonts; a theme made with \"Save + panel colours\"\n"
            "also restores sensor colours and header buttons."));
-    form->addRow(tr("Theme"), m_selector);
+    m_deleteButton = new QPushButton(tr("Delete…"));
+    m_deleteButton->setObjectName(QStringLiteral("theme.delete"));
+    auto *selectorRow = new QWidget;
+    auto *selectorLayout = new QHBoxLayout(selectorRow);
+    selectorLayout->setContentsMargins(0, 0, 0, 0);
+    selectorLayout->addWidget(m_selector, 1);
+    selectorLayout->addWidget(m_deleteButton);
+    form->addRow(tr("Theme"), selectorRow);
 
     m_surfaceNote = new QLabel(
         tr("This theme pack includes artwork (backgrounds, meters, frames or icons). "
@@ -388,6 +397,7 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     connect(saveButton, &QPushButton::clicked, this, [this] { saveTheme(false); });
     connect(savePanelsButton, &QPushButton::clicked, this, [this] { saveTheme(true); });
     connect(importButton, &QPushButton::clicked, this, &ThemePage::importKrellix);
+    connect(m_deleteButton, &QPushButton::clicked, this, &ThemePage::deleteTheme);
 
     connect(m_window, &PrefsWindow::reloadRequested, this, [this] { reload(); });
     connect(m_window, &PrefsWindow::barKeysChanged, this, [this] { reload(); });
@@ -424,6 +434,16 @@ void ThemePage::reload() {
 
     const QString activeTheme = doc().getString("theme", QStringLiteral("default"));
     m_surfaceNote->setVisible(themeHasSurfaces(activeTheme.toStdString()));
+
+    // Only a copy in the user's themes directory can be removed; embedded
+    // presets and system packs stay read-only.
+    const std::filesystem::path userTheme =
+        userThemePath(activeTheme.toStdString());
+    m_deleteButton->setEnabled(!userTheme.empty());
+    m_deleteButton->setToolTip(
+        userTheme.empty()
+            ? tr("Built-in and system themes cannot be deleted")
+            : tr("Delete \"%1\" from the user themes directory").arg(activeTheme));
 
     const Document &theme = m_window->themeDoc();
     const Theme defaults;
@@ -542,17 +562,34 @@ void ThemePage::importKrellix() {
     if (source.isEmpty())
         return;
 
-    ThemeImportResult result = importKrellixTheme(source.toStdString());
+    // Suggest the krellix theme's own directory name (sanitized like any other
+    // theme name) rather than silently deriving it.
+    const QString suggested = qs(importedThemeName(source.toStdString()));
+    bool ok = false;
+    QString name = QInputDialog::getText(
+        this, tr("Import krellix theme"),
+        tr("Import \"%1\" as a theme named:").arg(QFileInfo(source).fileName()),
+        QLineEdit::Normal, suggested, &ok);
+    if (!ok)
+        return;
+    QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        m_window->setStatus(tr("Import cancelled: the theme name is empty"));
+        return;
+    }
+
+    ThemeImportResult result =
+        importKrellixTheme(source.toStdString(), trimmed.toStdString());
     if (result.nameTaken) {
-        bool ok = false;
+        ok = false;
         const QString fallback = qs(result.name) + QStringLiteral("-import");
-        const QString name = QInputDialog::getText(
+        name = QInputDialog::getText(
             this, tr("Import krellix theme"),
             tr("A theme named \"%1\" already exists. Choose another name:").arg(qs(result.name)),
             QLineEdit::Normal, fallback, &ok);
         if (!ok)
             return;
-        const QString trimmed = name.trimmed();
+        trimmed = name.trimmed();
         if (trimmed.isEmpty()) {
             m_window->setStatus(tr("Import cancelled: the theme name is empty"));
             return;
@@ -573,6 +610,49 @@ void ThemePage::importKrellix() {
         status += tr(" (note: %1)").arg(qs(result.caveats));
     m_window->setStatus(status);
     reload();
+}
+
+void ThemePage::deleteTheme() {
+    const QString name = doc().getString("theme", QStringLiteral("default"));
+    const std::string themeName = name.toStdString();
+    const std::filesystem::path path = userThemePath(themeName);
+    if (path.empty()) {
+        m_window->setStatus(tr("\"%1\" is built in and cannot be deleted").arg(name));
+        return;
+    }
+
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Warning);
+    box.setWindowTitle(tr("Delete theme"));
+    box.setText(tr("Delete the theme \"%1\"?").arg(name));
+    box.setInformativeText(
+        tr("This permanently removes %1 and cannot be undone.")
+            .arg(qs(path.string())));
+    QPushButton *confirm = box.addButton(tr("Delete"), QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    if (box.clickedButton() != confirm)
+        return;
+
+    std::string error;
+    if (!deleteUserTheme(themeName, &error)) {
+        m_window->setStatus(tr("Delete failed: %1").arg(qs(error)));
+        return;
+    }
+
+    // Re-select: the name may still resolve to a built-in or system copy the
+    // user theme was shadowing; otherwise fall back to the built-in default so
+    // the picker does not keep a missing entry.
+    bool stillAvailable = false;
+    for (const std::string &candidate : themeNamesList())
+        stillAvailable = stillAvailable || candidate == themeName;
+    m_window->selectTheme(stillAvailable ? name : QStringLiteral("default"));
+    reload();
+    m_window->setStatus(
+        stillAvailable
+            ? tr("Removed the user copy of \"%1\"; a built-in or system copy remains").arg(name)
+            : tr("Deleted theme \"%1\"").arg(name));
 }
 
 } // namespace xerotop

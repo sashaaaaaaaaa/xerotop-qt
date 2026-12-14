@@ -228,6 +228,15 @@ Theme resolveTheme(std::string_view name);
 /// "default", then filesystem theme stems sorted, then embedded names.
 std::vector<std::string> listThemeNames();
 
+/// The user-writable copy of `name` in `themesDir()`: a flat
+/// `<name>.toml` or a `<name>/theme.toml` pack. Empty for the built-in
+/// default, embedded presets and system-installed themes.
+std::filesystem::path userThemePath(std::string_view name);
+
+/// Remove the user-writable copy of `name` (flat file or pack directory).
+/// Built-in and system themes are refused. On failure `error` explains why.
+bool deleteUserTheme(std::string_view name, std::string *error = nullptr);
+
 Theme parseTheme(const toml::table &root, Diagnostics *diagnostics = nullptr,
                  bool strict = false);
 Theme parseThemeText(std::string_view text, Diagnostics *diagnostics = nullptr,
