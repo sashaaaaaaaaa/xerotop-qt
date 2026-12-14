@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QImage>
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
@@ -19,6 +20,7 @@
 #include "bar_controller.h"
 #include "bridge.h"
 #include "config.h"
+#include "gkrellm_import.h"
 #include "pages/general.h"
 #include "pages/theme.h"
 #include "prefs_window.h"
@@ -701,6 +703,181 @@ int main(int argc, char **argv) {
     const ThemeImportResult overlayResult = importKrellixTheme(overlayShadow.string());
     CHECK(overlayResult.ok);
     CHECK(overlayResult.notes.find("text_accent/chart_overlay shadows") != std::string::npos);
+
+    // ---- gkrellm import ---------------------------------------------------
+    const std::filesystem::path gkrellmHome = root / "gkrellm-home";
+    std::filesystem::create_directories(gkrellmHome / ".gkrellm2" / "themes", error);
+    const char *homeEnv = std::getenv("HOME");
+    const bool hadHome = homeEnv != nullptr;
+    const std::string savedHome = hadHome ? homeEnv : "";
+    setenv("HOME", gkrellmHome.c_str(), 1);
+    CHECK_EQ(gkrellmThemeRoot(),
+             (gkrellmHome / ".gkrellm2" / "themes").string());
+    if (hadHome)
+        setenv("HOME", savedHome.c_str(), 1);
+    else
+        unsetenv("HOME");
+
+    const std::filesystem::path gkrellmRoot = root / "gkrellm" / "themes";
+    const std::filesystem::path gkrellmSource = gkrellmRoot / "Gkrellm Sample";
+    std::filesystem::create_directories(gkrellmSource, error);
+    {
+        std::ofstream out(gkrellmSource / "gkrellmrc", std::ios::trunc);
+        out << R"rc(
+# a theme with every reportable feature
+author = "Tester <t@example.com>"
+chart_in_color = #123456
+chart_out_color = red
+normal_font = fixed
+theme_alternatives = 2
+bg_grid_mode = 1
+allow_scaling = true
+frame_top_overlap = 1
+button_panel_border = 1,1,1,1
+krell_slider_expand = bar-mode
+
+StylePanel *.textcolor = #aabbcc #000000 shadow
+StylePanel *.alt_textcolor = #112233 #000000 none
+StyleMeter *.textcolor = white #010203 shadow
+StyleMeter *.alt_textcolor = #red #000000 none
+StyleMeter *.font = normal_font
+StyleMeter clock.textcolor = #fedcba #111111 shadow
+StyleChart *.textcolor = #778899 #000000 shadow
+StyleBogus foo.bar = 1
+StylePanel missing-dot
+)rc";
+    }
+    for (const char *art : {"data_in.png", "bg_separator.png", "decal_misc.png",
+                            "button_panel_in.png", "spacer_top.png", "cap_top.png",
+                            "krell_panel.png"}) {
+        std::ofstream out(gkrellmSource / art, std::ios::binary | std::ios::trunc);
+        out << "unused";
+    }
+    std::filesystem::create_directories(gkrellmSource / "swap", error);
+    std::filesystem::create_directories(gkrellmSource / "weather", error);
+    {
+        std::ofstream out(gkrellmSource / "swap" / "bg_meter.png",
+                          std::ios::binary | std::ios::trunc);
+        out << "unused";
+        std::ofstream plugin(gkrellmSource / "weather" / "bg_panel.png",
+                             std::ios::binary | std::ios::trunc);
+        plugin << "unused";
+    }
+    // A JPEG whose name says .png must be probed by content, like the corpus
+    // theme whose bg_meter.png is really a JPEG.
+    {
+        QImage image(1, 1, QImage::Format_RGB32);
+        image.fill(0xff0000);
+        CHECK(image.save(QString::fromStdString((gkrellmSource / "bg_panel.png").string()),
+                         "JPEG"));
+    }
+
+    CHECK_EQ(importedGkrellmThemeName(gkrellmSource.string()), std::string("gkrellm-sample"));
+    CHECK_EQ(importedGkrellmThemeName("/tmp/My Theme"), std::string("my-theme"));
+    CHECK_EQ(importedGkrellmThemeName("/tmp/gtk/My Theme/gkrellm2"), std::string("my-theme"));
+    CHECK_EQ(importedGkrellmThemeName("/tmp/gtk/My Theme/gkrellm2/"), std::string("my-theme"));
+    CHECK_EQ(importedGkrellmThemeName("/tmp/default"), std::string("gkrellm-theme"));
+    CHECK_EQ(importedGkrellmThemeName(std::string()), std::string("gkrellm-theme"));
+
+    const ThemeImportResult gkrellmImported = importGkrellmTheme(gkrellmSource.string());
+    CHECK(gkrellmImported.ok);
+    CHECK_EQ(gkrellmImported.name, std::string("gkrellm-sample"));
+    for (const char *note :
+         {"author dropped", "fonts (obsolete since gkrellm 2.2)", "theme alternatives",
+          "data textures", "bg_separator", "decals", "buttons", "spacers", "cap images",
+          "panel krells", "krell slider settings", "frame overlaps", "button borders",
+          "grid mode", "scaling", "swap/fs/cal/timer art", "plugin monitors",
+          "artwork surfaces", "2 unparsed gkrellmrc lines"}) {
+        CHECK(gkrellmImported.notes.find(note) != std::string::npos);
+    }
+    CHECK(gkrellmImported.caveats.empty());
+
+    const Theme gkrellmTheme = resolveTheme("gkrellm-sample");
+    CHECK_EQ(gkrellmTheme.label, std::string("#aabbcc"));
+    CHECK_EQ(gkrellmTheme.foreground, std::string("#ffffff"));
+    CHECK_EQ(gkrellmTheme.muted, std::string("#ff0000"));
+    CHECK_EQ(gkrellmTheme.clock, std::string("#fedcba"));
+    CHECK_EQ(gkrellmTheme.green, std::string("#123456"));
+    CHECK_EQ(gkrellmTheme.cyan, std::string("#123456"));
+    CHECK_EQ(gkrellmTheme.amber, std::string("#ff0000"));
+    CHECK_EQ(gkrellmTheme.red, std::string("#ff0000"));
+    CHECK_EQ(gkrellmTheme.violet, std::string("#881a2b"));
+    CHECK_EQ(gkrellmTheme.ledOn, std::string("#2a4867"));
+    CHECK_EQ(gkrellmTheme.textShadows.at("label").color, std::string("#000000"));
+    CHECK_EQ(gkrellmTheme.textShadows.at("value").color, std::string("#010203"));
+    CHECK_EQ(gkrellmTheme.textShadows.at("clock").color, std::string("#111111"));
+    CHECK(!gkrellmTheme.surfaces.hasAny());
+    CHECK_EQ(gkrellmTheme.assetDir,
+             (themesDir() / "gkrellm-sample").lexically_normal().string());
+
+    // A collision asks for another name instead of overwriting.
+    const ThemeImportResult gkrellmCollision = importGkrellmTheme(gkrellmSource.string());
+    CHECK(!gkrellmCollision.ok);
+    CHECK(gkrellmCollision.nameTaken);
+    const ThemeImportResult gkrellmRetried =
+        importGkrellmTheme(gkrellmSource.string(), std::string("gkrellm-copy"));
+    CHECK(gkrellmRetried.ok);
+    CHECK(std::filesystem::exists(themesDir() / "gkrellm-copy" / "theme.toml"));
+    CHECK(!importGkrellmTheme(gkrellmSource.string(), std::string("bad/name")).ok);
+
+    // A theme with no gkrellmrc still inherits gkrellm's base-theme text
+    // defaults (not xerotop's palette and not the built-in no-theme look).
+    const std::filesystem::path gkrellmSparse = gkrellmRoot / "Sparse";
+    std::filesystem::create_directories(gkrellmSparse, error);
+    const ThemeImportResult sparseGkrellm = importGkrellmTheme(gkrellmSparse.string());
+    CHECK(sparseGkrellm.ok);
+    const Theme sparseGkrellmTheme = resolveTheme("sparse");
+    CHECK_EQ(sparseGkrellmTheme.label, std::string("#ffffff"));
+    CHECK_EQ(sparseGkrellmTheme.foreground, std::string("#ffeac4"));
+    CHECK_EQ(sparseGkrellmTheme.muted, std::string("#f5deb3"));
+    CHECK_EQ(sparseGkrellmTheme.clock, std::string("#ffeac4"));
+    CHECK(!sparseGkrellmTheme.surfaces.hasAny());
+    CHECK(sparseGkrellm.notes.empty());
+    CHECK(sparseGkrellm.caveats.empty());
+
+    // A textcolour line gkrellm would reject is counted and must not mask the
+    // base-theme value it would otherwise fall through to.
+    const std::filesystem::path gkrellmBroken = gkrellmRoot / "Broken Colour";
+    std::filesystem::create_directories(gkrellmBroken, error);
+    {
+        std::ofstream out(gkrellmBroken / "gkrellmrc", std::ios::trunc);
+        out << "StyleMeter *.textcolor = #123456\n"
+               "StylePanel *.alt_textcolor = #abcdef #000000 shadow\n";
+    }
+    const ThemeImportResult brokenGkrellm = importGkrellmTheme(gkrellmBroken.string());
+    CHECK(brokenGkrellm.ok);
+    CHECK_EQ(brokenGkrellm.notes, std::string("1 unparsed gkrellmrc line"));
+    const Theme brokenGkrellmTheme = resolveTheme("broken-colour");
+    CHECK_EQ(brokenGkrellmTheme.foreground, std::string("#ffeac4"));
+    CHECK_EQ(brokenGkrellmTheme.muted, std::string("#f5deb3"));
+    CHECK_EQ(brokenGkrellmTheme.clock, std::string("#ffeac4"));
+
+    // A theme's `*` line reaches the clock unless the theme also overrides the
+    // clock exactly, just like gkrellm's style propagation.
+    const std::filesystem::path gkrellmGlobal = gkrellmRoot / "Global";
+    std::filesystem::create_directories(gkrellmGlobal, error);
+    {
+        std::ofstream out(gkrellmGlobal / "gkrellmrc", std::ios::trunc);
+        out << "StyleMeter *.textcolor = #010203 #040506 shadow\n";
+    }
+    CHECK(importGkrellmTheme(gkrellmGlobal.string()).ok);
+    const Theme globalGkrellmTheme = resolveTheme("global");
+    CHECK_EQ(globalGkrellmTheme.foreground, std::string("#010203"));
+    CHECK_EQ(globalGkrellmTheme.clock, std::string("#010203"));
+    CHECK_EQ(globalGkrellmTheme.textShadows.at("value").color, std::string("#040506"));
+    CHECK_EQ(globalGkrellmTheme.textShadows.at("clock").color, std::string("#040506"));
+
+    // Oversized rc files fail closed and leave no pack behind.
+    const std::filesystem::path gkrellmLarge = gkrellmRoot / "Too Large";
+    std::filesystem::create_directories(gkrellmLarge, error);
+    {
+        std::ofstream out(gkrellmLarge / "gkrellmrc", std::ios::trunc);
+        out << std::string(65 * 1024, '#');
+    }
+    const ThemeImportResult largeGkrellm = importGkrellmTheme(gkrellmLarge.string());
+    CHECK(!largeGkrellm.ok);
+    CHECK(largeGkrellm.error.find("64 KiB") != std::string::npos);
+    CHECK(!std::filesystem::exists(themesDir() / "too-large"));
 
     // ---- floating placement ----------------------------------------------
     // The bar owns its placement and persists a drag itself. Prefs rebases

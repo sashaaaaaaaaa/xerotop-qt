@@ -16,7 +16,7 @@ struct ThemeImportResult {
     bool nameTaken = false;
     std::string name;
     std::string error;
-    /// Comma-separated krellix features that were not imported.
+    /// Comma-separated source features that were not imported.
     std::string notes;
     /// Comma-separated caveats about features that were imported but may stay
     /// hidden, such as a banner that collapses on a short bar.

@@ -1,0 +1,27 @@
+// One-way importer for GKrellM 2 theme directories. Reads gkrellmrc (when
+// present), resolves its style table against GKrellM's built-in defaults and
+// reports the features that have no xerotop-qt mapping. The source is never
+// modified. Artwork surfaces are mapped by a later pass; this entry point
+// currently imports the palette and reports what it finds.
+
+#pragma once
+
+#include <string>
+
+#include "theme_import.h"
+
+namespace xerotop {
+
+/// The first existing GKrellM theme directory, used as the picker start.
+std::string gkrellmThemeRoot();
+
+/// Derive a valid xerotop-qt theme name from a GKrellM theme directory name.
+/// A directory named `gkrellm2` uses its parent (the GTK meta-theme name).
+std::string importedGkrellmThemeName(const std::string &sourceDirectory);
+
+/// Import `sourceDirectory` as `~/.config/xerotop-qt/themes/<name>/`.
+/// `preferredName` overrides the sanitized source directory name.
+ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
+                                     const std::string &preferredName = {});
+
+} // namespace xerotop
