@@ -114,8 +114,13 @@ void Graph::setOverlayWidget(QWidget *widget) {
 }
 
 void Graph::layoutOverlay() {
-    if (m_overlay)
-        m_overlay->setGeometry(rect().adjusted(4, 0, -4, 0));
+    if (!m_overlay)
+        return;
+    // Bottom-left keeps the reading off the recent trace, which fills the
+    // upper part of an autoscaled graph.
+    const QRect area = rect().adjusted(4, 0, -4, 0);
+    const int height = std::min(area.height(), std::max(1, m_overlay->sizeHint().height()));
+    m_overlay->setGeometry(area.left(), area.bottom() - height + 1, area.width(), height);
 }
 
 std::size_t Graph::sampleCount() const {

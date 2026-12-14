@@ -84,6 +84,46 @@ void meterFill(BarMeter *meter, bool horizontal) {
     }
 }
 
+/// Move a secondary reading in or out of a graph without rebuilding the panel
+/// (and without dropping graph history). `refresh` re-applies the current
+/// state after a theme/geometry change.
+struct TextOverlay {
+    std::function<void(bool)> set;
+    std::function<void()> refresh;
+};
+
+TextOverlay makeTextOverlay(QWidget *root, QVBoxLayout *layout, Graph *graph, QLabel *label,
+                            bool initial) {
+    auto state = std::make_shared<bool>(initial);
+    TextOverlay overlay;
+    overlay.set = [layout, root, graph, label, state](bool on) {
+        const bool onGraph = graph && label && label->parentWidget() == graph;
+        *state = on && graph && label;
+        if (*state) {
+            if (!onGraph) {
+                layout->removeWidget(label);
+                graph->setOverlayWidget(label);
+            } else {
+                graph->setOverlayWidget(label);
+            }
+        } else if (onGraph) {
+            graph->setOverlayWidget(nullptr);
+            label->setParent(root);
+            layout->addWidget(label);
+            label->show();
+        } else if (label && label->parentWidget() != root) {
+            label->setParent(root);
+            layout->addWidget(label);
+            label->show();
+        }
+        layout->invalidate();
+        root->updateGeometry();
+    };
+    overlay.refresh = [set = overlay.set, state] { set(*state); };
+    overlay.set(initial);
+    return overlay;
+}
+
 QString percentText(double value) { return QString::number(std::lround(value)) + QLatin1Char('%'); }
 
 /// A row that reacts to mouse wheel / buttons (volume, brightness, battery).
@@ -295,33 +335,14 @@ std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &con
     // Keep the VRAM reading below the graph by default, or draw it over the
     // chart when the panel asks for it. The live callback moves the same label,
     // so toggling the option keeps the graph history.
-    auto overlayState = std::make_shared<bool>(config.overlayText.value_or(false));
-    const auto setTextOverlay = [layout, root, graph, vram, overlayState](bool overlay) {
-        *overlayState = overlay;
-        const bool onGraph = graph && vram->parentWidget() == graph;
-        if (graph && overlay) {
-            layout->removeWidget(vram);
-            graph->setOverlayWidget(vram);
-        } else if (onGraph) {
-            graph->setOverlayWidget(nullptr);
-            vram->setParent(root);
-            layout->addWidget(vram);
-            vram->show();
-        } else if (vram->parentWidget() != root) {
-            vram->setParent(root);
-            layout->addWidget(vram);
-            vram->show();
-        }
-        layout->invalidate();
-        root->updateGeometry();
-    };
-    setTextOverlay(*overlayState);
+    const TextOverlay overlay =
+        makeTextOverlay(root, layout, graph, vram, config.overlayText.value_or(false));
 
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
-    panel.setTextOverlay = setTextOverlay;
-    panel.relayout = [setTextOverlay, overlayState] { setTextOverlay(*overlayState); };
+    panel.setTextOverlay = overlay.set;
+    panel.relayout = overlay.refresh;
     panel.update = [value, vram, graph] {
         if (const auto status = metrics::gpu()) {
             value->setText(percentText(status->busyPercent));
@@ -385,11 +406,18 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
         totalRow = subLabel();
         layout->addWidget(totalRow);
     }
+    // The R/W row sits below both charts, so overlay it on the lower (write)
+    // graph: its bottom-left is also the bottom-left of the disk charts.
+    Graph *overlayGraph = write ? write : read;
+    const TextOverlay overlay =
+        makeTextOverlay(root, layout, overlayGraph, totalRow, config.overlayText.value_or(false));
 
     auto disk = std::make_shared<metrics::Disk>();
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
+    panel.setTextOverlay = overlay.set;
+    panel.relayout = overlay.refresh;
     panel.update = [value, capacityBar, capacityLabel, totalRow, read, write, disk] {
         if (capacityBar) {
             if (const auto usage = metrics::diskUsage()) {

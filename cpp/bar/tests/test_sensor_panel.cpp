@@ -48,7 +48,8 @@ struct Built {
 
 std::unique_ptr<Built> buildPanel(const std::string &kind, int thickness,
                                   std::optional<bool> showIcon = std::nullopt,
-                                  std::optional<bool> overlayText = std::nullopt) {
+                                  std::optional<bool> overlayText = std::nullopt,
+                                  bool showDiskTotal = false, bool showCapacity = true) {
     auto built = std::make_unique<Built>();
     built->config = xerotop::defaultConfig();
     built->config.panel.clear();
@@ -61,6 +62,8 @@ std::unique_ptr<Built> buildPanel(const std::string &kind, int thickness,
     panelConfig.showLabel = true;
     panelConfig.overlayText = overlayText;
     panelConfig.showIcon = showIcon;
+    panelConfig.showDiskTotal = showDiskTotal;
+    panelConfig.showCapacity = showCapacity;
 
     xerotop::PanelContext context{
         built->config, built->theme, false, true,
@@ -368,8 +371,11 @@ void testGpuTextOverlay() {
 
     xerotop::Graph *graph = graphs.front();
     check(vram->parentWidget() == graph, "the VRAM reading starts over the graph");
-    check(rectIn(vram, graph).left() >= 0 && rectIn(vram, graph).right() <= graph->width(),
+    const QRect vramRect = rectIn(vram, graph);
+    check(vramRect.left() >= 0 && vramRect.right() <= graph->width(),
           "the overlay reading stays inside the graph");
+    check(vramRect.left() <= 4 && vramRect.bottom() == graph->height() - 1,
+          "the overlay reading sits at the bottom left of the graph");
 
     graph->push({42.0});
     const std::size_t samples = graph->sampleCount();
@@ -382,6 +388,50 @@ void testGpuTextOverlay() {
     activateLayouts(root);
     check(vram->parentWidget() == graph, "turning the option on moves the reading back over the graph");
     check(graph->sampleCount() == samples, "moving the reading back keeps graph history");
+}
+
+void testDiskTextOverlay() {
+    auto built = buildPanel("disk", 136, std::nullopt, true, true, false);
+    QWidget *root = layoutPanel(*built, 136);
+    check(built->panel.has_value() && root != nullptr, "disk panel builds");
+    if (!built->panel || !root)
+        return;
+
+    const std::vector<xerotop::Graph *> graphs = graphsIn(root);
+    check(graphs.size() == 2, "disk has read and write history graphs");
+    QLabel *rate = nullptr;
+    for (QLabel *label : root->findChildren<QLabel *>()) {
+        if (label->property("role").toString() == QLatin1String("sub") &&
+            label->text().startsWith(QLatin1String("R:"))) {
+            rate = label;
+            break;
+        }
+    }
+    check(graphs.size() == 2 && rate != nullptr, "disk has an R/W reading");
+    if (graphs.size() != 2 || !rate)
+        return;
+
+    xerotop::Graph *write = graphs.back();
+    check(rate->parentWidget() == write, "the R/W reading starts over the lower graph");
+    const QRect rateRect = rectIn(rate, write);
+    check(rateRect.left() >= 0 && rateRect.right() <= write->width(),
+          "the disk overlay stays inside the graph");
+    check(rateRect.left() <= 4 && rateRect.bottom() == write->height() - 1,
+          "the disk overlay sits at the bottom left of the graph");
+
+    write->push({42.0});
+    const std::size_t samples = write->sampleCount();
+    built->panel->setTextOverlay(false);
+    activateLayouts(root);
+    check(rate->parentWidget() == root,
+          "turning the option off moves the R/W reading below the graph");
+    check(write->sampleCount() == samples, "moving the R/W reading keeps graph history");
+
+    built->panel->setTextOverlay(true);
+    activateLayouts(root);
+    check(rate->parentWidget() == write,
+          "turning the option on moves the R/W reading back over the graph");
+    check(write->sampleCount() == samples, "moving the R/W reading back keeps graph history");
 }
 
 void testElidedLabel() {
@@ -410,6 +460,7 @@ int main(int argc, char **argv) {
     testAllPanelsAt100();
     testUptimeIcon();
     testGpuTextOverlay();
+    testDiskTextOverlay();
     testElidedLabel();
 
     if (failures == 0)

@@ -796,6 +796,7 @@ graph = true
 type = "disk"
 interval = 2
 graph = true
+# overlay_text = true  # draw the R/W reading over the lower graph (default: below)
 
 [[panel]]
 type = "net"

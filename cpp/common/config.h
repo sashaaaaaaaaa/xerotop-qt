@@ -143,8 +143,8 @@ struct PanelConfig {
     TextColor hostnameColor = TextColor::Muted;
     TextColor kernelColor = TextColor::Muted;
     bool showLabel = true;
-    /// GPU only: draw the secondary reading (VRAM usage) over the graph
-    /// instead of below it. Unset keeps it below the graph.
+    /// GPU/disk only: draw the secondary reading (VRAM usage or the R/W rate)
+    /// over the graph instead of below it. Unset keeps it below the graph.
     std::optional<bool> overlayText;
     /// Uptime only: hide the glyph and centre the value. Unset keeps the icon.
     std::optional<bool> showIcon;
