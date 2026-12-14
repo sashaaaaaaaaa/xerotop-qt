@@ -94,11 +94,14 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
     form->addRow(tr("Thickness"), m_thickness);
 
     m_lengthMode = makeCombo({{tr("Full edge"), "full"}, {tr("Fixed"), "fixed"}});
+    m_lengthMode->setObjectName(QStringLiteral("bar.length_mode"));
     form->addRow(tr("Length"), m_lengthMode);
 
     m_lengthPx = new QSpinBox;
     m_lengthPx->setRange(40, 8000);
     m_lengthPx->setSingleStep(10);
+    m_lengthPx->setValue(600); // what "Fixed" starts from until a length is chosen
+    m_lengthPx->setObjectName(QStringLiteral("bar.length"));
     m_lengthPx->setSuffix(tr(" px"));
     form->addRow(tr("Length when fixed"), m_lengthPx);
 
@@ -357,11 +360,12 @@ void GeneralPage::reload() {
     m_reverse->setChecked(document.getBool("bar.reverse", false));
     m_thickness->setValue(static_cast<int>(document.getInt("bar.thickness", 150)));
 
-    const QString length = document.getString("bar.length", QStringLiteral("full"));
-    const bool fixed = length.isEmpty(); // an integer length has no string value
+    // `bar.length` is "full" or a pixel count; only the latter reads as an int.
+    const int length = static_cast<int>(document.getInt("bar.length", 0));
+    const bool fixed = length > 0;
     m_lengthMode->setCurrentIndex(fixed ? 1 : 0);
     if (fixed)
-        m_lengthPx->setValue(static_cast<int>(document.getInt("bar.length", 600)));
+        m_lengthPx->setValue(length);
     selectData(m_align, document.getString("bar.align", QStringLiteral("center")));
 
     selectOrAppend(m_monitor, document.getString("bar.monitor", QStringLiteral("auto")));

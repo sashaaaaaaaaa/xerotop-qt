@@ -586,6 +586,42 @@ int main(int argc, char **argv) {
         CHECK(freeY && !freeY->isEnabled());
     }
 
+    // ---- fixed length ----------------------------------------------------
+    // `bar.length` is either "full" or a pixel count, and the page must read
+    // both: the bar echoes every edit back as a reload.
+    auto *lengthMode =
+        general ? general->findChild<QComboBox *>(QStringLiteral("bar.length_mode")) : nullptr;
+    auto *lengthPx =
+        general ? general->findChild<QSpinBox *>(QStringLiteral("bar.length")) : nullptr;
+    CHECK(lengthMode && lengthPx);
+    if (lengthMode && lengthPx) {
+        CHECK(controller.config().bar.length.full);
+        lengthMode->setCurrentIndex(1);
+        window.applyNow();
+        CHECK(!controller.config().bar.length.full);
+        CHECK_EQ(controller.config().bar.length.px, 600);
+        general->reload();
+        CHECK_EQ(lengthMode->currentIndex(), 1);
+        CHECK(lengthPx->isEnabled());
+
+        lengthPx->setValue(900);
+        window.applyNow();
+        general->reload();
+        CHECK_EQ(controller.config().bar.length.px, 900);
+        CHECK_EQ(lengthPx->value(), 900);
+        CHECK_EQ(lengthMode->currentIndex(), 1);
+
+        // Going to full and back keeps the chosen length.
+        lengthMode->setCurrentIndex(0);
+        window.applyNow();
+        general->reload();
+        CHECK(controller.config().bar.length.full);
+        CHECK_EQ(lengthMode->currentIndex(), 0);
+        lengthMode->setCurrentIndex(1);
+        window.applyNow();
+        CHECK_EQ(controller.config().bar.length.px, 900);
+    }
+
     std::filesystem::remove_all(root, error);
 
     if (g_failures != 0) {
