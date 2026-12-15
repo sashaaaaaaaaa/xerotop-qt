@@ -876,8 +876,10 @@ void testTierClassification() {
              (Needs{.restyle = true}));
     CHECK_EQ(classify([](Config &, Theme &t) { t.fontFamily = "Other"; }),
              (Needs{.restyle = true}));
+    // Graph series colors can be swapped in place, so a theme switch that only
+    // changes the palette keeps graph history.
     CHECK_EQ(classify([](Config &, Theme &t) { t.cyan = "#000000"; }),
-             (Needs{.full = true}));
+             (Needs{.restyle = true}));
     CHECK_EQ(classify([](Config &, Theme &t) { t.header = std::vector<HeaderButton>{}; }),
              (Needs{.full = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.theme = "nyz"; }), Needs{});
@@ -917,7 +919,10 @@ void testTierClassification() {
         const auto [next, classification] = selectTheme(config, theme, "gkrellm");
         CHECK_EQ(config.theme, std::string("gkrellm"));
         CHECK_EQ(next, resolveTheme("gkrellm"));
-        CHECK(classification.full);
+        // A bundled preset changes palette colors but no panel structure, so the
+        // switch restyles in place and keeps graph history.
+        CHECK(classification.restyle);
+        CHECK(!classification.full);
     }
 }
 

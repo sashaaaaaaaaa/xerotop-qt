@@ -50,6 +50,9 @@ public:
     void setSmooth(bool on);
     bool smooth() const { return m_timer.isActive(); }
 
+    /// Update a series colour in place (theme switch) without dropping history.
+    void setSeriesColor(std::size_t index, const Rgba &color);
+
     /// Apply the theme's chart background, grid and line style. When the graph
     /// follows the theme chart height (no per-panel `graph_height`), its fixed
     /// height is updated too. Data is never touched.
@@ -108,6 +111,8 @@ public:
     BarMeter(int height, double max, Rgba color, QWidget *parent = nullptr);
 
     void setValue(double value);
+    /// Update the base series colour in place (theme switch).
+    void setColor(const Rgba &color);
 
     /// Apply the theme meter style, track colour and optional indicator colour.
     void setThemeStyle(const Theme &theme);
@@ -139,6 +144,8 @@ public:
     CoresMeter(int height, Rgba color, QWidget *parent = nullptr);
 
     void setValues(std::vector<double> values);
+    /// Update the base series colour in place (theme switch).
+    void setColor(const Rgba &color);
 
     /// Apply the theme meter style/track and the theme chart height.
     void setThemeStyle(const Theme &theme);

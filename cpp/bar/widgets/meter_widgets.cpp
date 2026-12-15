@@ -78,6 +78,13 @@ void Graph::setSmooth(bool on) {
     }
 }
 
+void Graph::setSeriesColor(std::size_t index, const Rgba &color) {
+    if (index >= m_series.size() || m_series[index].color == color)
+        return;
+    m_series[index].color = color;
+    update();
+}
+
 void Graph::setThemeStyle(const Theme &theme) {
     m_background = toColor(rgbaFromHex(theme.graphBackground, theme.graphBackgroundOpacity));
     m_gridColor = toColor(rgbaFromHex(theme.graph.gridColor, theme.graph.gridOpacity));
@@ -291,6 +298,16 @@ void BarMeter::setValue(double value) {
     update();
 }
 
+void BarMeter::setColor(const Rgba &color) {
+    if (m_color == color)
+        return;
+    m_color = color;
+    // Keep the indicator in sync for the no-theme-indicator case; a following
+    // setThemeStyle() re-resolves it (and will honour an explicit theme color).
+    m_indicator = toColor(color);
+    update();
+}
+
 void BarMeter::setThemeStyle(const Theme &theme) {
     m_style = theme.meter.style;
     m_track = trackColor(theme.meter);
@@ -385,6 +402,12 @@ CoresMeter::CoresMeter(int height, Rgba color, QWidget *parent) : QWidget(parent
 
 void CoresMeter::setValues(std::vector<double> values) {
     m_values = std::move(values);
+    update();
+}
+
+void CoresMeter::setColor(const Rgba &color) {
+    m_color = color;
+    m_indicator = toColor(color);
     update();
 }
 

@@ -60,10 +60,16 @@ Needs needs(const Config &oldConfig, const Theme &oldTheme, const Config &newCon
                               oldTheme.violet != newTheme.violet;
     const bool bundleChanged = oldTheme.sensors != newTheme.sensors ||
                                oldTheme.header != newTheme.header;
-    if (graphChanged || bundleChanged)
+    if (bundleChanged) {
+        // Bundled panel config is merged into the live config; rebuild so the
+        // structural/header/sensor changes take effect.
         result.full = true;
-    else if (!(oldTheme == newTheme))
+    } else if (graphChanged) {
+        // Palette colors are pushed into existing graphs/meters in place.
         result.restyle = true;
+    } else if (!(oldTheme == newTheme)) {
+        result.restyle = true;
+    }
 
     if (!(oldConfig.font == newConfig.font))
         result.restyle = true;

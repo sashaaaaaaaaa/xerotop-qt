@@ -268,6 +268,20 @@ void BarWindow::refreshPanelLayouts() {
 void BarWindow::applyThemeStyles() {
     const Theme &theme = m_controller->theme();
     const Config &config = m_controller->config();
+    const Palette palette = theme.palette();
+    const auto colorForRole = [&palette](const QString &role) -> std::optional<Rgba> {
+        if (role == QLatin1String("green"))
+            return palette.green;
+        if (role == QLatin1String("cyan"))
+            return palette.cyan;
+        if (role == QLatin1String("amber"))
+            return palette.amber;
+        if (role == QLatin1String("red"))
+            return palette.red;
+        if (role == QLatin1String("violet"))
+            return palette.violet;
+        return std::nullopt;
+    };
 
     const int meterHeight = config.bar.meterThickness > 0
                                 ? std::max(2, config.bar.meterThickness)
@@ -275,16 +289,26 @@ void BarWindow::applyThemeStyles() {
                                                    ? theme.metrics.meterHeight
                                                    : 7);
     for (Graph *graph : findChildren<Graph *>()) {
+        const QString role = graph->property("colorRole").toString();
+        if (const auto color = colorForRole(role))
+            graph->setSeriesColor(0, *color);
         graph->setThemeAssets(&m_assets);
         graph->setThemeStyle(theme);
     }
     for (BarMeter *meter : findChildren<BarMeter *>()) {
+        const QString role = meter->property("colorRole").toString();
+        if (const auto color = colorForRole(role))
+            meter->setColor(*color);
         meter->setThemeAssets(&m_assets);
         meter->setThemeStyle(theme);
         meter->setMeterHeight(meterHeight);
     }
-    for (CoresMeter *meter : findChildren<CoresMeter *>())
+    for (CoresMeter *meter : findChildren<CoresMeter *>()) {
+        const QString role = meter->property("colorRole").toString();
+        if (const auto color = colorForRole(role))
+            meter->setColor(*color);
         meter->setThemeStyle(theme);
+    }
     for (PanelFrame *panel : findChildren<PanelFrame *>())
         panel->setTheme(theme, &m_assets);
     for (PanelIconLabel *icon : findChildren<PanelIconLabel *>())

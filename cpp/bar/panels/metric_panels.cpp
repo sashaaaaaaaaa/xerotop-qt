@@ -51,7 +51,8 @@ int meterHeight(const Config &config, const Theme &theme) {
 }
 
 Graph *createGraph(const PanelConfig &config, const PanelContext &context, int height,
-                   GraphScale scale, Rgba color, double minSpan = 0.0) {
+                   GraphScale scale, Rgba color, double minSpan = 0.0,
+                   const QString &colorRole = {}) {
     const bool configHeight = config.graphHeight && *config.graphHeight > 0;
     // Standard charts follow the theme height; compact (mini) charts keep the
     // smaller fallback the panel chose, and an explicit graph_height always
@@ -66,6 +67,8 @@ Graph *createGraph(const PanelConfig &config, const PanelContext &context, int h
     auto *graph = new Graph(resolvedHeight, scale, gamma,
                             {{color, true}}, std::max(0.1, config.interval), context.smooth,
                             minSpan, window, graphBackground(context.theme), themedHeight);
+    if (!colorRole.isEmpty())
+        graph->setProperty("colorRole", colorRole);
     graph->setThemeStyle(context.theme);
     graph->setThemeAssets(context.assets);
     if (context.horizontal) {
@@ -259,7 +262,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
 
     Graph *graph = config.graph
                        ? createGraph(config, context, graphHeight, GraphScale::DynamicRange,
-                                     context.theme.palette().green)
+                                     context.theme.palette().green, 0.0, QStringLiteral("green"))
                        : nullptr;
     if (graph)
         layout->addWidget(graph);
@@ -298,7 +301,7 @@ std::optional<Panel> buildMemory(const PanelConfig &config, const PanelContext &
 
     Graph *graph = config.graph
                        ? createGraph(config, context, graphHeight, GraphScale::DynamicRange,
-                                     context.theme.palette().violet)
+                                     context.theme.palette().violet, 0.0, QStringLiteral("violet"))
                        : nullptr;
     if (graph)
         layout->addWidget(graph);
@@ -326,7 +329,7 @@ std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &con
 
     Graph *graph = config.graph
                        ? createGraph(config, context, graphHeight, GraphScale::DynamicRange,
-                                     context.theme.palette().red)
+                                     context.theme.palette().red, 0.0, QStringLiteral("red"))
                        : nullptr;
     if (graph)
         layout->addWidget(graph);
@@ -378,6 +381,7 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
         usageLayout->setSpacing(6);
         capacityBar = new BarMeter(meterHeight(context.config, context.theme), 100.0,
                                    context.theme.palette().cyan);
+        capacityBar->setProperty("colorRole", QStringLiteral("cyan"));
         capacityBar->setThemeStyle(context.theme);
         capacityBar->setThemeAssets(context.assets);
         meterFill(capacityBar, context.horizontal);
@@ -391,12 +395,12 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
     const Rgba cyan = context.theme.palette().cyan;
     const Rgba amber = context.theme.palette().amber;
     Graph *read = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
-                                             cyan)
+                                             cyan, 0.0, QStringLiteral("cyan"))
                                : nullptr;
     if (read)
         layout->addWidget(read);
     Graph *write = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
-                                              amber)
+                                              amber, 0.0, QStringLiteral("amber"))
                                 : nullptr;
     if (write)
         layout->addWidget(write);
@@ -460,12 +464,12 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     const Rgba cyan = context.theme.palette().cyan;
     const Rgba amber = context.theme.palette().amber;
     Graph *down = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
-                                             cyan)
+                                             cyan, 0.0, QStringLiteral("cyan"))
                                : nullptr;
     if (down)
         layout->addWidget(down);
     Graph *up = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
-                                           amber)
+                                           amber, 0.0, QStringLiteral("amber"))
                              : nullptr;
     if (up)
         layout->addWidget(up);
@@ -672,6 +676,7 @@ std::optional<Panel> buildCores(const PanelConfig &config, const PanelContext &c
 
     auto *cores = new CoresMeter(std::max(1, context.theme.metrics.chartHeight),
                                  context.theme.palette().green);
+    cores->setProperty("colorRole", QStringLiteral("green"));
     cores->setThemeStyle(context.theme);
     cores->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     layout->addWidget(cores);
@@ -788,7 +793,8 @@ struct MeterRowParts {
     QLabel *value = nullptr;
 };
 
-MeterRowParts makeMeterRow(const PanelContext &context, const Rgba &color) {
+MeterRowParts makeMeterRow(const PanelContext &context, const Rgba &color,
+                          const QString &colorRole = {}) {
     MeterRowParts parts;
     parts.row = new MeterRow;
     parts.row->setProperty("role", "panel");
@@ -798,6 +804,8 @@ MeterRowParts makeMeterRow(const PanelContext &context, const Rgba &color) {
     parts.icon->setAlignment(Qt::AlignCenter);
     parts.icon->setTextFormat(Qt::RichText);
     parts.bar = new BarMeter(meterHeight(context.config, context.theme), 100.0, color);
+    if (!colorRole.isEmpty())
+        parts.bar->setProperty("colorRole", colorRole);
     parts.bar->setThemeStyle(context.theme);
     parts.bar->setThemeAssets(context.assets);
     parts.value = panelLabel(QStringLiteral("--"), "value");
@@ -811,7 +819,7 @@ MeterRowParts makeMeterRow(const PanelContext &context, const Rgba &color) {
 }
 
 std::optional<Panel> buildBattery(const PanelConfig &config, const PanelContext &context) {
-    MeterRowParts parts = makeMeterRow(context, context.theme.palette().red);
+    MeterRowParts parts = makeMeterRow(context, context.theme.palette().red, QStringLiteral("red"));
     Panel panel;
     panel.widget = parts.row;
     panel.interval = std::max(0.1, config.interval);
@@ -845,7 +853,7 @@ std::optional<Panel> buildBattery(const PanelConfig &config, const PanelContext 
 }
 
 std::optional<Panel> buildVolume(const PanelConfig &config, const PanelContext &context) {
-    MeterRowParts parts = makeMeterRow(context, context.theme.palette().green);
+    MeterRowParts parts = makeMeterRow(context, context.theme.palette().green, QStringLiteral("green"));
     const double step = std::max(0.5, config.scrollStep.value_or(2.0));
     const QString mixer = QString::fromStdString(context.config.actions.mixer);
 
@@ -893,7 +901,7 @@ std::optional<Panel> buildVolume(const PanelConfig &config, const PanelContext &
 }
 
 std::optional<Panel> buildBrightness(const PanelConfig &config, const PanelContext &context) {
-    MeterRowParts parts = makeMeterRow(context, context.theme.palette().amber);
+    MeterRowParts parts = makeMeterRow(context, context.theme.palette().amber, QStringLiteral("amber"));
     const double step = std::max(0.5, config.scrollStep.value_or(5.0));
 
     const auto refresh = [icon = parts.icon, bar = parts.bar, value = parts.value] {
@@ -1191,11 +1199,13 @@ std::optional<Panel> buildSensors(const PanelConfig &config, const PanelContext 
         if (kind == SensorRowKind::Fan) {
             const double max = fanMax > 0.0 ? fanMax : fanMaxRpm;
             entry.bar = new BarMeter(meterHeight(context.config, context.theme), max, color);
+            // Sensor rows carry explicit colors; do not recolor on theme switch.
             entry.bar->setThemeStyle(context.theme);
             entry.bar->setThemeAssets(context.assets);
             meterFill(entry.bar, context.horizontal);
         } else if (kind != SensorRowKind::Voltage) {
             entry.bar = new BarMeter(meterHeight(context.config, context.theme), 100.0, color);
+            // Sensor rows carry explicit colors; do not recolor on theme switch.
             entry.bar->setThemeStyle(context.theme);
             entry.bar->setThemeAssets(context.assets);
             meterFill(entry.bar, context.horizontal);
