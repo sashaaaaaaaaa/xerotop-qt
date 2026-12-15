@@ -632,19 +632,29 @@ std::optional<ScopedImage> findMonitorChart(const fs::path &source, std::string 
 
 std::optional<ScopedImage> findMonitorKrell(const fs::path &source, std::string *error,
                                             int variant = 0) {
-    for (const MonitorArt &monitor : kMonitorArt) {
-        if (monitor.chart)
-            continue;
-        for (const char *dir : {monitor.dir, monitor.fallback}) {
-            if (!dir)
+    // Prefer the CPU monitor krell for the global indicator (the horizontal CPU
+    // bar uses it); fall back to other meter monitors only if CPU has none.
+    auto scan = [&](bool cpuOnly) -> std::optional<ScopedImage> {
+        for (const MonitorArt &monitor : kMonitorArt) {
+            if (monitor.chart)
                 continue;
-            if (auto found = findArt(source, dir, "krell", error, variant))
-                return ScopedImage{*found, dir, true};
-            if (error && !error->empty())
-                return std::nullopt;
+            const bool isCpu = std::string_view(monitor.dir) == "cpu";
+            if (cpuOnly != isCpu)
+                continue;
+            for (const char *dir : {monitor.dir, monitor.fallback}) {
+                if (!dir)
+                    continue;
+                if (auto found = findArt(source, dir, "krell", error, variant))
+                    return ScopedImage{*found, dir, true};
+                if (error && !error->empty())
+                    return std::nullopt;
+            }
         }
-    }
-    return std::nullopt;
+        return std::nullopt;
+    };
+    if (auto cpu = scan(true))
+        return cpu;
+    return scan(false);
 }
 
 /// True when a theme carries per-kind art that the single global surface
@@ -749,9 +759,15 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
     const auto rootGrid = findArt(source, {}, "bg_grid", error, variant);
     if (failed())
         return;
-    const auto rootKrell = findArt(source, {}, "krell_meter", error, variant);
+    // Prefer a valid root panel krell (used by GKrellM's CPU panel) over the
+    // meter krell (used by mem/swap meters) so the horizontal CPU bar matches
+    // GKrellM. Probe without failing import: some themes carry a non-image file
+    // with this name.
+    const auto rootPanelKrell = findImage(source, {}, "krell_panel", nullptr, variant);
+    const auto rootKrellMeter = findArt(source, {}, "krell_meter", error, variant);
     if (failed())
         return;
+    const auto rootKrell = rootPanelKrell ? rootPanelKrell : rootKrellMeter;
     const auto sliderKrell = findArt(source, {}, "krell_slider", error, variant);
     if (failed())
         return;
