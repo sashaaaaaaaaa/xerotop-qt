@@ -646,19 +646,18 @@ bool hasMonitorKrell(const fs::path &source) {
     return false;
 }
 
-/// 0 = opaque art, 1 = fully transparent (the art is not drawn), 2 = partial.
-int transparencyFor(const GkrellmStyles &styles, std::string_view area, std::string_view scope) {
+/// Whether gkrellm would show the desktop through the whole area instead of its
+/// art. Any non-zero `transparency` clears the area first; only 2 then stamps the
+/// art back through the image's own mask, at full opacity, which painting the
+/// image with its alpha already reproduces (src/winops-x11.c).
+bool hidesArt(const GkrellmStyles &styles, std::string_view area, std::string_view scope) {
     const auto value = styles.value(area, scope, "transparency");
-    if (!value)
-        return 0;
-    const auto parsed = parseInt(*value);
-    if (!parsed)
-        return 0;
-    return std::clamp(*parsed, 0, 2);
+    const int mode = value ? parseInt(*value).value_or(0) : 0;
+    return mode != 0 && mode != 2;
 }
 
 ThemeSurface imageSurface(const FoundImage &image,
-                          const std::optional<std::array<int, 4>> &border, double opacity) {
+                          const std::optional<std::array<int, 4>> &border) {
     ThemeSurface surface;
     surface.image = image.relative;
     // gkrellm stretches art without a border, so a zero slice reproduces it;
@@ -672,13 +671,38 @@ ThemeSurface imageSurface(const FoundImage &image,
         surface.sliceTop = (*border)[2];
         surface.sliceBottom = (*border)[3];
     }
-    surface.opacity = opacity;
     return surface;
+}
+
+/// gkrellm's panel margins are its only equivalent to the panel padding: the
+/// mean of left, right, top and bottom. `margins` sets all four, the old
+/// `margin` sets left and right, and each side can also be set on its own. The
+/// base theme only uses `margins`, so any of the narrower keys is the theme's.
+int panelPaddingFor(const GkrellmStyles &styles) {
+    std::array<int, 4> sides{}; // left, right, top, bottom
+    if (const auto value = styles.value("StylePanel", "*", "margins")) {
+        const std::vector<int> numbers = parseIntList(*value);
+        std::copy_n(numbers.begin(), std::min(numbers.size(), sides.size()), sides.begin());
+    }
+    const auto side = [&styles](const char *option) -> std::optional<int> {
+        const auto value = styles.value("StylePanel", "*", option);
+        return value ? parseInt(*value) : std::nullopt;
+    };
+    if (const auto both = side("margin"))
+        sides[0] = sides[1] = *both;
+    const std::array<const char *, 4> keys = {"left_margin", "right_margin", "top_margin",
+                                              "bottom_margin"};
+    for (std::size_t i = 0; i < sides.size(); ++i) {
+        if (const auto one = side(keys[i]))
+            sides[i] = *one;
+    }
+    const int total = sides[0] + sides[1] + sides[2] + sides[3];
+    return std::clamp(static_cast<int>(std::lround(total / 4.0)), 0, 12);
 }
 
 void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &styles,
                   std::set<std::string> &assets, std::set<std::string> &notes,
-                  std::set<std::string> &caveats, std::string *error) {
+                  std::string *error) {
     const auto keep = [&assets](const FoundImage &image) { assets.insert(image.relative); };
     const auto failed = [error]() { return error && !error->empty(); };
 
@@ -704,7 +728,10 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
     // gkrellm has no window-background key, so the artwork is the only source
     // for the bar, chart and grid backgrounds.
     if (rootPanel) {
-        if (const auto sample = sampleImage(source, rootPanel->relative)) {
+        // Art that is mostly see-through leaves the desktop behind the text in
+        // gkrellm, so its visible pixels say nothing about the background.
+        if (const auto sample = sampleImage(source, rootPanel->relative);
+            sample && sample->alpha >= 0.5) {
             theme.background = sample->color.name(QColor::HexRgb).toStdString();
         }
     }
@@ -733,7 +760,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
         if (!found || failed())
             return;
         ThemeSurface surface =
-            imageSurface(*found, parseBorder(scalarString(styles.themeData(), borderKey)), 1.0);
+            imageSurface(*found, parseBorder(scalarString(styles.themeData(), borderKey)));
         const auto thickness = scalarInt(styles.themeData(), thicknessKey);
         if (thickness && *thickness > 0)
             surface.thickness = *thickness;
@@ -750,17 +777,10 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
 
     // Generic chart-panel art, then per-monitor overrides. Meter monitors use
     // bg_meter for their whole panel; chart monitors use bg_panel.
-    if (rootPanel) {
-        const int transparency = transparencyFor(styles, "StylePanel", "*");
-        if (transparency != 1) {
-            const double opacity = transparency >= 2 ? 0.5 : 1.0;
-            if (transparency >= 2)
-                caveats.insert("panel transparency approximated");
-            theme.surfaces.panel =
-                imageSurface(*rootPanel,
-                             parseBorder(styles.value("StylePanel", "*", "border")), opacity);
-            keep(*rootPanel);
-        }
+    if (rootPanel && !hidesArt(styles, "StylePanel", "*")) {
+        theme.surfaces.panel =
+            imageSurface(*rootPanel, parseBorder(styles.value("StylePanel", "*", "border")));
+        keep(*rootPanel);
     }
 
     for (const MonitorArt &monitor : kMonitorArt) {
@@ -781,16 +801,11 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
             continue;
 
         const std::string_view area = meter ? "StyleMeter" : "StylePanel";
-        const int transparency = transparencyFor(styles, area, scope);
-        if (transparency == 1)
+        if (hidesArt(styles, area, scope))
             continue;
-        const double opacity = transparency >= 2 ? 0.5 : 1.0;
-        if (transparency >= 2)
-            caveats.insert("panel transparency approximated");
         theme.surfaces.panelByKind.insert_or_assign(
             monitor.kind,
-            imageSurface(panel->image, parseBorder(styles.value(area, scope, "border")),
-                         opacity));
+            imageSurface(panel->image, parseBorder(styles.value(area, scope, "border"))));
         keep(panel->image);
     }
 
@@ -801,18 +816,10 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
                   : findMonitorChart(source, error);
     if (failed())
         return;
-    if (chart) {
-        const int transparency = transparencyFor(styles, "StyleChart", chart->scope);
-        if (transparency != 1) {
-            const double opacity = transparency >= 2 ? 0.5 : 1.0;
-            if (transparency >= 2)
-                caveats.insert("chart transparency approximated");
-            theme.surfaces.chart =
-                imageSurface(chart->image,
-                             parseBorder(styles.value("StyleChart", chart->scope, "border")),
-                             opacity);
-            keep(chart->image);
-        }
+    if (chart && !hidesArt(styles, "StyleChart", chart->scope)) {
+        theme.surfaces.chart = imageSurface(
+            chart->image, parseBorder(styles.value("StyleChart", chart->scope, "border")));
+        keep(chart->image);
     }
     if (hasMonitorChart(source))
         notes.insert("per-kind chart art");
@@ -879,21 +886,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
         theme.meter.trackOpacity = 0.0;
     }
 
-    // gkrellm's panel margins are its only equivalent to the panel padding.
-    const auto margins = styles.value("StylePanel", "*", "margins");
-    const auto margin = styles.value("StylePanel", "*", "margin");
-    const std::vector<int> numbers = margins ? parseIntList(*margins)
-                                   : margin ? parseIntList(*margin)
-                                            : std::vector<int>{};
-    if (!numbers.empty()) {
-        long total = 0;
-        for (const int number : numbers)
-            total += number;
-        theme.metrics.panelPadding = std::clamp(
-            static_cast<int>(
-                std::lround(static_cast<double>(total) / static_cast<double>(numbers.size()))),
-            0, 12);
-    }
+    theme.metrics.panelPadding = panelPaddingFor(styles);
 }
 
 bool hasImageFile(const fs::path &directory) {
@@ -1194,10 +1187,9 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
     applyGraphColors(theme, styles.themeData());
 
     std::set<std::string> notes = collectNotes(source, styles.themeData());
-    std::set<std::string> caveats;
     std::set<std::string> assets;
     std::string artworkError;
-    applyArtwork(theme, source, styles, assets, notes, caveats, &artworkError);
+    applyArtwork(theme, source, styles, assets, notes, &artworkError);
     if (!artworkError.empty()) {
         result.error = artworkError;
         return result;
@@ -1251,7 +1243,6 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
 
     result.ok = true;
     result.notes = joinNotes(notes);
-    result.caveats = joinNotes(caveats);
     return result;
 }
 

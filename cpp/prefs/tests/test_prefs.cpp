@@ -854,6 +854,48 @@ StylePanel missing-dot
     CHECK(sparseGkrellm.notes.empty());
     CHECK(sparseGkrellm.caveats.empty());
 
+    // Panel padding follows gkrellm's margin keys over its 1,1,2,2 base:
+    // `margin` is the old left+right form, and each side can be set alone.
+    CHECK_EQ(sparseGkrellmTheme.metrics.panelPadding, 2);
+    const struct {
+        const char *name;
+        const char *rc;
+        int padding;
+    } marginCases[] = {
+        {"margin-both", "StylePanel *.margin = 8\n", 5},
+        {"margin-sides", "StylePanel *.left_margin = 9\nStylePanel *.right_margin = 9\n", 6},
+        {"margin-ends", "StylePanel *.top_margin = 10\nStylePanel *.bottom_margin = 10\n", 6},
+        {"margin-mixed", "StylePanel *.margins = 0,0,4,4\nStylePanel *.margin = 6\n", 5},
+    };
+    for (const auto &marginCase : marginCases) {
+        const std::filesystem::path directory = gkrellmRoot / marginCase.name;
+        std::filesystem::create_directories(directory, error);
+        {
+            std::ofstream out(directory / "gkrellmrc", std::ios::trunc);
+            out << marginCase.rc;
+        }
+        CHECK(importGkrellmTheme(directory.string()).ok);
+        CHECK_EQ(resolveTheme(marginCase.name).metrics.panelPadding, marginCase.padding);
+    }
+
+    // Panel art that is mostly see-through shows the desktop in gkrellm, so its
+    // few visible pixels must not become the background behind the text.
+    const std::filesystem::path glass = gkrellmRoot / "see-through";
+    std::filesystem::create_directories(glass, error);
+    {
+        std::ofstream out(glass / "gkrellmrc", std::ios::trunc);
+        out << "StylePanel *.transparency = 2\n";
+        QImage art(8, 8, QImage::Format_ARGB32);
+        art.fill(Qt::transparent);
+        for (int x = 0; x < art.width(); ++x)
+            art.setPixelColor(x, 0, Qt::white);
+        CHECK(art.save(QString::fromStdString((glass / "bg_panel.png").string()), "PNG"));
+    }
+    CHECK(importGkrellmTheme(glass.string()).ok);
+    const Theme glassTheme = resolveTheme("see-through");
+    CHECK_EQ(glassTheme.background, defaultTheme().background);
+    CHECK(glassTheme.surfaces.panel.has_value());
+
     // A textcolour line gkrellm would reject is counted and must not mask the
     // base-theme value it would otherwise fall through to.
     const std::filesystem::path gkrellmBroken = gkrellmRoot / "Broken Colour";
@@ -920,7 +962,7 @@ frame_left_width = 5
 
 StylePanel *.border = 1,1,1,1
 StylePanel *.margins = 0,2,4,6
-StyleMeter *.krell_depth = 4
+StyleMeter *.krell_depth = 65
 StyleMeter *.krell_expand = bar-mode
 )rc";
     }
@@ -933,8 +975,22 @@ StyleMeter *.krell_expand = bar-mode
     writeArt(gkrellmArt / "frame_top.png", 8, 8, qRgb(0xaa, 0, 0));
     writeArt(gkrellmArt / "frame_bottom.png", 8, 8, qRgb(0, 0xaa, 0));
     writeArt(gkrellmArt / "frame_left.png", 8, 8, qRgb(0, 0, 0xaa));
-    writeArt(gkrellmArt / "frame_right.png", 8, 8, qRgb(0xaa, 0xaa, 0));
-    writeArt(gkrellmArt / "krell_meter.png", 8, 32, qRgb(0xff, 0x88, 0));
+    // gkrellm still ships XPM art; the resolver accepts it alongside PNG.
+    {
+        std::ofstream out(gkrellmArt / "frame_right.xpm", std::ios::trunc);
+        out << "/* XPM */\n"
+               "static char *frame[] = {\n"
+               "\"4 4 2 1\",\n"
+               "\"a c #aa0000\",\n"
+               "\"b c #0000aa\",\n"
+               "\"aabb\",\n"
+               "\"abba\",\n"
+               "\"bbaa\",\n"
+               "\"baab\"};\n";
+    }
+    // A realistic krell sheet is tall (128x260) with a large depth; one frame
+    // row is the meter height.
+    writeArt(gkrellmArt / "krell_meter.png", 128, 260, qRgb(0xff, 0x88, 0));
     // The volume slider art must not displace the root meter krell.
     writeArt(gkrellmArt / "krell_slider.png", 6, 12, qRgb(0x88, 0x00, 0xff));
     // Per-monitor art: a chart panel, a meter panel, competing net/inet art
@@ -1006,6 +1062,8 @@ StyleMeter *.krell_expand = bar-mode
     CHECK(artTheme.surfaces.frameBottom &&
           artTheme.surfaces.frameBottom->thickness == 0);
     CHECK(artTheme.surfaces.frameRight.has_value());
+    if (artTheme.surfaces.frameRight)
+        CHECK_EQ(artTheme.surfaces.frameRight->image, std::string("frame_right.xpm"));
 
     // The vertical krell sheet slices along y; frames follow krell_depth and
     // the bar-mode expand selects the hard-edged meter.
@@ -1015,10 +1073,10 @@ StyleMeter *.krell_expand = bar-mode
         CHECK_EQ(indicator->image, std::string("krell_meter.png"));
         CHECK(indicator->mode == SurfaceMode::Stretch);
         CHECK(indicator->frameAxis == FrameAxis::Vertical);
-        CHECK_EQ(indicator->frames, 4);
+        CHECK_EQ(indicator->frames, 65);
     }
     CHECK(artTheme.meter.style == MeterStyle::Krell);
-    CHECK_EQ(artTheme.metrics.meterHeight, 8);
+    CHECK_EQ(artTheme.metrics.meterHeight, 4);
     CHECK_EQ(artTheme.meter.trackOpacity, 0.0);
 
     // Meter monitors take bg_meter; net art beats inet; chart monitors take
@@ -1047,13 +1105,15 @@ StyleMeter *.krell_expand = bar-mode
     const std::filesystem::path artPack = themesDir() / "painted";
     CHECK(std::filesystem::exists(artPack / "bg_panel.png"));
     CHECK(std::filesystem::exists(artPack / "bg_chart.png"));
+    CHECK(std::filesystem::exists(artPack / "frame_right.xpm"));
     CHECK(std::filesystem::exists(artPack / "krell_meter.png"));
     CHECK(std::filesystem::exists(artPack / "cpu" / "bg_panel.png"));
     CHECK(std::filesystem::exists(artPack / "mem" / "bg_meter.png"));
     CHECK(!std::filesystem::exists(artPack / "unused.png"));
 
-    // Transparency 1 drops the art, 2 approximates it at half opacity and is
-    // called out as a caveat.
+    // As gkrellm draws it: transparency 2 keeps the art wherever its own alpha
+    // is opaque, so it stays at full opacity; any other non-zero value shows the
+    // desktop through the whole area.
     const std::filesystem::path gkrellmFaded = gkrellmRoot / "Faded";
     std::filesystem::create_directories(gkrellmFaded, error);
     {
@@ -1061,18 +1121,22 @@ StyleMeter *.krell_expand = bar-mode
         out << R"rc(StylePanel *.border = 1,1,1,1
 StylePanel *.transparency = 2
 StyleChart *.transparency = 1
+StyleMeter mem.transparency = 3
 )rc";
     }
     writeArt(gkrellmFaded / "bg_panel.png", 8, 8, qRgb(0x33, 0x33, 0x33));
     writeArt(gkrellmFaded / "bg_chart.png", 8, 8, qRgb(0x44, 0x44, 0x44));
+    std::filesystem::create_directories(gkrellmFaded / "mem", error);
+    writeArt(gkrellmFaded / "mem" / "bg_meter.png", 8, 8, qRgb(0x55, 0x55, 0x55));
     const ThemeImportResult fadedImported = importGkrellmTheme(gkrellmFaded.string());
     CHECK(fadedImported.ok);
-    CHECK(fadedImported.caveats.find("panel transparency approximated") != std::string::npos);
+    CHECK(fadedImported.caveats.empty());
     const Theme fadedTheme = resolveTheme("faded");
     CHECK(fadedTheme.surfaces.panel.has_value());
     if (fadedTheme.surfaces.panel)
-        CHECK_EQ(fadedTheme.surfaces.panel->opacity, 0.5);
+        CHECK_EQ(fadedTheme.surfaces.panel->opacity, 1.0);
     CHECK(!fadedTheme.surfaces.chart);
+    CHECK(fadedTheme.surfaces.panelByKind.count("memory") == 0);
 
     // An image that cannot be decoded fails the import and leaves no pack.
     const std::filesystem::path gkrellmBrokenArt = gkrellmRoot / "Broken Art";
