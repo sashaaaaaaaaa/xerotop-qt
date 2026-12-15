@@ -303,9 +303,9 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     panel.setBarVisible = [bar](bool on) { if (bar) bar->setVisible(on); };
     value->setText(percentText(0.0));
 
-    // Optional GKrellM-style split cadence: the bar and its reading sample the
-    // CPU at `bar_interval` with an EMA-smoothed krell, while the chart keeps
-    // the panel's normal `interval`. A separate sampler keeps the two windows
+    // Optional GKrellM-style split cadence: the bar samples the CPU at
+    // `bar_interval` with an EMA-smoothed krell, while the reading and chart
+    // keep the panel's normal `interval`. A separate sampler keeps the windows
     // independent, just as gkrellm reads every tick but stores chart data once
     // a second. Nothing is created (or waking) unless the option is set.
     struct BarCadence {
@@ -335,10 +335,10 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
         if (!*fastCores)
             fastCores->emplace();
         const double busy = busyFor((*fastCores)->sample());
-        const double shown = smoother->update(busy);
-        value->setText(percentText(busy));
+        // gkrellm updates the krell every tick but draws the numeric reading
+        // from stored chart data on the second tick, so leave `value` alone.
         if (bar)
-            bar->setValue(shown);
+            bar->setValue(smoother->update(busy));
     };
     QObject::connect(barTimer, &QTimer::timeout, root, fastTick);
 
@@ -367,13 +367,11 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
 
     panel.update = [cores, value, graph, bar, target, cadence, busyFor] {
         const double busy = busyFor(cores->sample());
-        // In fast mode the bar/readout are owned by the fast timer, so don't
-        // replace them with the coarser chart average here.
-        if (cadence->interval <= 0.0) {
-            value->setText(percentText(busy));
-            if (bar)
-                bar->setValue(busy);
-        }
+        value->setText(percentText(busy));
+        // In fast mode the bar is owned by the fast timer; only the default
+        // shared-cadence path drives it from this sample.
+        if (bar && cadence->interval <= 0.0)
+            bar->setValue(busy);
         if (graph)
             graph->push({busy});
     };

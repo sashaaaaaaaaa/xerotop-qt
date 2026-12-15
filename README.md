@@ -201,7 +201,7 @@ date_format = "%a %d %b"
 [[panel]]
 type = "cpu"
 interval = 2                        # chart seconds; may be fractional (0.5 = 2/sec)
-# bar_interval = 0.1                # optional GKrellM-style fast bar: bar + reading
+# bar_interval = 0.1                # optional GKrellM-style fast bar (reading/chart keep interval)
 # bar_ema_period = 3                # krell EMA weight 2/(period+1); 0/1 = raw
 graph = true
 show_label = true                   # false = drop the "CPU" header row

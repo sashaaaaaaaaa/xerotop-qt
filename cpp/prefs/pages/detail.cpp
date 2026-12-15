@@ -649,8 +649,8 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
                 window->markDirty(QStringLiteral("panel"));
             });
         fastCheck->setToolTip(QObject::tr(
-            "GKrellM behavior: refresh the bar and reading at a fast interval while the chart "
-            "keeps the panel interval. Sample deltas drive an EMA-smoothed krell."));
+            "GKrellM behavior: refresh the bar at a fast interval while the reading and chart "
+            "keep the panel interval. Sample deltas drive an EMA-smoothed krell."));
         auto *intervalSpin = addDoubleSpin(
             form, QObject::tr("Bar update interval"),
             window->doc().getDouble(barIntervalPath.toStdString(), 0.1), 0.05, 10.0, 0.05, 2,
