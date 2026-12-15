@@ -1219,7 +1219,8 @@ StyleMeter mem.transparency = 3
 
     // No chart scalars but textured data images: sample the data textures for
     // graph colours (closer than gkrellm's cyan base default) and keep the base
-    // default for the side that has no texture.
+    // default for the side that has no texture. Import the textures as chart
+    // fill surfaces so the graph can render them.
     const std::filesystem::path gkrellmData = gkrellmRoot / "Data Textured";
     std::filesystem::create_directories(gkrellmData, error);
     writeArt(gkrellmData / "data_in.png", 8, 4, qRgb(0x3d, 0xae, 0xe6));
@@ -1232,6 +1233,13 @@ StyleMeter mem.transparency = 3
     CHECK_EQ(dataTheme.amber, std::string("#f4ac4a"));
     CHECK_EQ(dataTheme.red, std::string("#f4ac4a"));
     CHECK_EQ(dataTheme.graph.fillOpacity, 1.0);
+    CHECK(dataTheme.surfaces.chartIn.has_value());
+    CHECK(!dataTheme.surfaces.chartOut.has_value());
+    if (dataTheme.surfaces.chartIn) {
+        CHECK_EQ(dataTheme.surfaces.chartIn->image, std::string("data_in.png"));
+        CHECK(std::filesystem::exists(
+            std::filesystem::path(dataTheme.assetDir) / "data_in.png"));
+    }
 
     // ---- floating placement ----------------------------------------------
     // The bar owns its placement and persists a drag itself. Prefs rebases

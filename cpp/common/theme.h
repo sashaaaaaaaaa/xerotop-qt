@@ -113,6 +113,8 @@ struct ThemeSurfaces {
     std::optional<ThemeSurface> bar;
     std::optional<ThemeSurface> panel;
     std::optional<ThemeSurface> chart;
+    std::optional<ThemeSurface> chartIn;
+    std::optional<ThemeSurface> chartOut;
     std::optional<ThemeSurface> meterTrack;
     std::optional<ThemeSurface> meterIndicator;
     std::optional<ThemeSurface> frameTop;

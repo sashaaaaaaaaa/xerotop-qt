@@ -147,6 +147,8 @@ const QPixmap *ThemeAssets::raw(const ThemeSurface &surface) const {
     return &*it;
 }
 
+const QPixmap *ThemeAssets::pixmap(const ThemeSurface &surface) const { return composed(surface); }
+
 const QPixmap *ThemeAssets::composed(const ThemeSurface &surface) const {
     const QPixmap *source = raw(surface);
     if (!source)

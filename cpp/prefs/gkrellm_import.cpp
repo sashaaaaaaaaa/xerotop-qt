@@ -840,6 +840,33 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
     if (hasMonitorChart(source))
         notes.insert("per-kind chart art");
 
+    // GKrellM draws traces by texturing the data_in/out images. Import them as
+    // chart fill textures (tiled at native size); the sampled/explicit colours
+    // remain the series colour and fallback when no texture is present.
+    {
+        bool importedData = false;
+        std::string dataError;
+        const auto dataIn = findArt(source, {}, "data_in", &dataError);
+        if (!dataError.empty()) {
+            notes.insert("data textures (not imported)");
+        } else if (dataIn) {
+            theme.surfaces.chartIn = imageSurface(*dataIn, std::nullopt);
+            keep(*dataIn);
+            importedData = true;
+        }
+        std::string dataOutError;
+        const auto dataOut = findArt(source, {}, "data_out", &dataOutError);
+        if (!dataOutError.empty()) {
+            notes.insert("data textures (not imported)");
+        } else if (dataOut) {
+            theme.surfaces.chartOut = imageSurface(*dataOut, std::nullopt);
+            keep(*dataOut);
+            importedData = true;
+        }
+        if (importedData)
+            notes.erase("data textures");
+    }
+
     // One global meter indicator: the root krell wins, a per-kind krell is the
     // fallback, then the volume slider art. The scaled expand variants differ
     // only in source cropping, so they use the same filled meter.

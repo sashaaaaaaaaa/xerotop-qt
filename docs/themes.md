@@ -259,15 +259,18 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   Only the artwork the mapped surfaces reference is copied, with its monitor
   subdirectories intact.
 - Mapped: text colours and shadows; `chart_in_color` / `chart_out_color` into
-  the green/cyan and amber/red series, with violet as their blend; the bar
-  background sampled from `bg_panel` (unless that art is more than half
-  transparent), the graph background from `bg_chart` and
-  the grid colour/opacity from `bg_grid`; the four frame strips with their
-  per-edge borders and thickness; the generic panel and chart art; per-monitor
-  panel art (chart art from `<kind>/bg_panel`, meter art from `<kind>/bg_meter`
-  then `<kind>/bg_panel`); and the meter krell, including its `krell_depth`
-  frames, vertical orientation and bar-mode expand styles. Without a meter
-  krell, `krell_slider` art and its settings become the indicator.
+  the green/cyan and amber/red series, with violet as their blend; when those
+  scalars are missing, the colour is sampled from `data_in` / `data_out`
+  textures (falling back to GKrellM's base defaults) and the textures are
+  imported as tiled chart fills; the bar background sampled from `bg_panel`
+  (unless that art is more than half transparent), the graph background from
+  `bg_chart` and the grid colour/opacity from `bg_grid`; the four frame strips
+  with their per-edge borders and thickness; the generic panel and chart art;
+  per-monitor panel art (chart art from `<kind>/bg_panel`, meter art from
+  `<kind>/bg_meter` then `<kind>/bg_panel`); and the meter krell, including its
+  `krell_depth` frames, vertical orientation and bar-mode expand styles.
+  Without a meter krell, `krell_slider` art and its settings become the
+  indicator.
 - A horizontal bar transposes the frame strips: gkrellm's `frame_left` and
   `frame_right` become the top and bottom rails, and `frame_top` / `frame_bottom`
   become the end caps.

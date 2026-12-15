@@ -52,7 +52,8 @@ int meterHeight(const Config &config, const Theme &theme) {
 
 Graph *createGraph(const PanelConfig &config, const PanelContext &context, int height,
                    GraphScale scale, Rgba color, double minSpan = 0.0,
-                   const QString &colorRole = {}) {
+                   const QString &colorRole = {},
+                   GraphDataRole dataRole = GraphDataRole::None) {
     const bool configHeight = config.graphHeight && *config.graphHeight > 0;
     // Standard charts follow the theme height; compact (mini) charts keep the
     // smaller fallback the panel chose, and an explicit graph_height always
@@ -71,6 +72,8 @@ Graph *createGraph(const PanelConfig &config, const PanelContext &context, int h
         graph->setProperty("colorRole", colorRole);
     graph->setThemeStyle(context.theme);
     graph->setThemeAssets(context.assets);
+    if (dataRole != GraphDataRole::None)
+        graph->setDataRoles({dataRole});
     if (context.horizontal) {
         const int width =
             config.graphWidth && *config.graphWidth > 0 ? *config.graphWidth : graphWidthHorizontal;
@@ -395,12 +398,14 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
     const Rgba cyan = context.theme.palette().cyan;
     const Rgba amber = context.theme.palette().amber;
     Graph *read = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
-                                             cyan, 0.0, QStringLiteral("cyan"))
+                                             cyan, 0.0, QStringLiteral("cyan"),
+                                             GraphDataRole::In)
                                : nullptr;
     if (read)
         layout->addWidget(read);
     Graph *write = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
-                                              amber, 0.0, QStringLiteral("amber"))
+                                              amber, 0.0, QStringLiteral("amber"),
+                                              GraphDataRole::Out)
                                 : nullptr;
     if (write)
         layout->addWidget(write);
@@ -464,12 +469,14 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     const Rgba cyan = context.theme.palette().cyan;
     const Rgba amber = context.theme.palette().amber;
     Graph *down = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
-                                             cyan, 0.0, QStringLiteral("cyan"))
+                                             cyan, 0.0, QStringLiteral("cyan"),
+                                             GraphDataRole::In)
                                : nullptr;
     if (down)
         layout->addWidget(down);
     Graph *up = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
-                                           amber, 0.0, QStringLiteral("amber"))
+                                           amber, 0.0, QStringLiteral("amber"),
+                                           GraphDataRole::Out)
                              : nullptr;
     if (up)
         layout->addWidget(up);

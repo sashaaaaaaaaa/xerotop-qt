@@ -47,8 +47,12 @@ public:
     void setOpacityMultiplier(double opacity);
     double opacityMultiplier() const { return m_opacityMultiplier; }
 
-private:
+    /// Resolved (tinted) pixmap for a surface, or null when unavailable.
+    const QPixmap *pixmap(const ThemeSurface &surface) const;
+
     double effectiveOpacity(const ThemeSurface &surface) const;
+
+private:
     const QPixmap *raw(const ThemeSurface &surface) const;
     const QPixmap *composed(const ThemeSurface &surface) const;
     QString resolve(const std::string &image) const;

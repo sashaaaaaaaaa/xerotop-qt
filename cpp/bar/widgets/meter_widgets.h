@@ -33,6 +33,8 @@ struct GraphSeries {
     bool fill = true;
 };
 
+enum class GraphDataRole { None, In, Out };
+
 /// Multi-series filled history chart with non-linear gamma and optional smooth
 /// horizontal scrolling. The background is painted here (no stylesheet).
 class Graph : public QWidget {
@@ -59,6 +61,10 @@ public:
     void setThemeStyle(const Theme &theme);
     /// Image-surface source; may be null (tests, flat themes).
     void setThemeAssets(ThemeAssets *assets);
+    /// Optional GKrellM-style data textures per series (in/out). When present,
+    /// the series area is filled with the themed texture instead of a solid
+    /// colour. Missing textures fall back to the solid fill.
+    void setDataRoles(std::vector<GraphDataRole> roles);
 
     /// Draw `widget` over the chart instead of in the panel layout. The caller
     /// keeps ownership; pass null to detach it again (for example when a
@@ -99,6 +105,9 @@ private:
     bool m_followThemeHeight = false;
     ThemeAssets *m_assets = nullptr;
     std::optional<ThemeSurface> m_chartSurface;
+    std::optional<ThemeSurface> m_chartInSurface;
+    std::optional<ThemeSurface> m_chartOutSurface;
+    std::vector<GraphDataRole> m_dataRoles;
     QWidget *m_overlay = nullptr;
     QTimer m_timer;
 };
@@ -118,6 +127,10 @@ public:
     void setThemeStyle(const Theme &theme);
     /// Image-surface source; may be null (tests, flat themes).
     void setThemeAssets(ThemeAssets *assets);
+    /// Optional GKrellM-style data textures per series (in/out). When present,
+    /// the series area is filled with the themed texture instead of a solid
+    /// colour. Missing textures fall back to the solid fill.
+    void setDataRoles(std::vector<GraphDataRole> roles);
     /// Update the level-bar height after a theme/config metrics change.
     void setMeterHeight(int height);
 

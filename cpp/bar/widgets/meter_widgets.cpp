@@ -93,11 +93,18 @@ void Graph::setThemeStyle(const Theme &theme) {
     m_lineWidth = std::max(1, theme.graph.lineWidth);
     m_fillOpacity = std::clamp(theme.graph.fillOpacity, 0.0, 1.0);
     m_chartSurface = theme.surfaces.chart;
+    m_chartInSurface = theme.surfaces.chartIn;
+    m_chartOutSurface = theme.surfaces.chartOut;
     if (m_followThemeHeight) {
         const int height = std::max(1, theme.metrics.chartHeight);
         if (minimumHeight() != height)
             setFixedHeight(height);
     }
+    update();
+}
+
+void Graph::setDataRoles(std::vector<GraphDataRole> roles) {
+    m_dataRoles = std::move(roles);
     update();
 }
 
@@ -248,7 +255,8 @@ void Graph::paintEvent(QPaintEvent *) {
     painter.save();
     painter.setClipRect(QRectF(0.0, 0.0, width, height));
 
-    for (const Series &series : m_series) {
+    for (std::size_t s = 0; s < m_series.size(); ++s) {
+        const Series &series = m_series[s];
         const QColor color = toColor(series.color);
         const double firstX = xof(0);
         const double firstY = yof(series.values[0]);
@@ -263,9 +271,32 @@ void Graph::paintEvent(QPaintEvent *) {
             area.lineTo(width, lastY);
             area.lineTo(width, height);
             area.closeSubpath();
-            QColor fill = color;
-            fill.setAlphaF(color.alphaF() * m_fillOpacity);
-            painter.fillPath(area, fill);
+
+            bool textured = false;
+            const GraphDataRole role =
+                s < m_dataRoles.size() ? m_dataRoles[s] : GraphDataRole::None;
+            const ThemeSurface *dataSurface = nullptr;
+            if (role == GraphDataRole::In && m_chartInSurface)
+                dataSurface = &*m_chartInSurface;
+            else if (role == GraphDataRole::Out && m_chartOutSurface)
+                dataSurface = &*m_chartOutSurface;
+            if (m_assets && dataSurface) {
+                if (const QPixmap *pix = m_assets->pixmap(*dataSurface)) {
+                    const double opacity = m_assets->effectiveOpacity(*dataSurface);
+                    if (opacity > 0.0) {
+                        painter.save();
+                        painter.setOpacity(painter.opacity() * opacity);
+                        painter.fillPath(area, QBrush(*pix));
+                        painter.restore();
+                        textured = true;
+                    }
+                }
+            }
+            if (!textured) {
+                QColor fill = color;
+                fill.setAlphaF(color.alphaF() * m_fillOpacity);
+                painter.fillPath(area, fill);
+            }
         }
 
         QPainterPath line;
