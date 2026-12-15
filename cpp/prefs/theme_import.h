@@ -6,6 +6,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace xerotop {
 
@@ -14,7 +15,10 @@ struct ThemeImportResult {
     /// The derived destination name already exists. Ask for another name and
     /// retry with `preferredName`.
     bool nameTaken = false;
+    /// Base theme name (first imported pack).
     std::string name;
+    /// All imported pack names (base plus alternatives), in order.
+    std::vector<std::string> names;
     std::string error;
     /// Comma-separated source features that were not imported.
     std::string notes;

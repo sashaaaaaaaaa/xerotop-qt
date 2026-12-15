@@ -671,7 +671,15 @@ void ThemePage::importGkrellm() {
 
     // Make the imported pack active so the bar shows the result immediately.
     m_window->selectTheme(qs(result.name));
-    QString status = tr("Imported gkrellm theme as \"%1\"").arg(qs(result.name));
+    QString status;
+    if (result.names.size() > 1) {
+        QStringList names;
+        for (const auto &n : result.names)
+            names << qs(n);
+        status = tr("Imported gkrellm theme as %1").arg(names.join(QStringLiteral(", ")));
+    } else {
+        status = tr("Imported gkrellm theme as \"%1\"").arg(qs(result.name));
+    }
     if (!result.notes.empty())
         status += tr(" (not imported: %1)").arg(qs(result.notes));
     if (!result.caveats.empty())

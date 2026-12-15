@@ -430,42 +430,52 @@ struct FoundImage {
 /// theme or does not decode is reported through `error` when the caller imports
 /// it. gkrellm never falls back from `cpu/bg_panel` to the root `bg_panel`, so a
 /// per-monitor lookup stays inside its subdirectory.
+/// For an alternative variant (variant > 0), `name_<variant>` is preferred and
+/// the base name is used as fallback, matching gkrellm's alternative assets.
 std::optional<FoundImage> findImage(const fs::path &source, const std::string &subdir,
-                                    const std::string &name, std::string *error = nullptr) {
+                                    const std::string &name, std::string *error = nullptr,
+                                    int variant = 0) {
     std::string deferredError;
     const fs::path dir(subdir);
-    for (const char *extension : {".png", ".jpg", ".xpm", ".gif"}) {
-        const fs::path relative =
-            dir.empty() ? fs::path(name + extension) : dir / (name + extension);
-        const fs::path candidate = source / relative;
-        std::error_code errorCode;
-        if (!fs::is_regular_file(candidate, errorCode))
-            continue;
-        const fs::path canonical = fs::weakly_canonical(candidate, errorCode);
-        if (errorCode || !isInside(source, canonical)) {
-            if (deferredError.empty())
-                deferredError = "image escapes the theme directory: " +
-                                relative.generic_string();
-            continue;
-        }
-        QImageReader reader(QString::fromStdString(canonical.string()));
-        reader.setDecideFormatFromContent(true);
-        if (!reader.canRead()) {
-            if (deferredError.empty())
-                deferredError = "cannot decode image: " + relative.generic_string();
-            continue;
-        }
-        QSize size = reader.size();
-        if (size.isEmpty()) {
-            const QImage probe = reader.read();
-            if (probe.isNull()) {
+    std::vector<std::string> names;
+    if (variant > 0)
+        names.push_back(name + "_" + std::to_string(variant));
+    names.push_back(name);
+    for (const std::string &candidateName : names) {
+        for (const char *extension : {".png", ".jpg", ".xpm", ".gif"}) {
+            const fs::path relative =
+                dir.empty() ? fs::path(candidateName + extension)
+                            : dir / (candidateName + extension);
+            const fs::path candidate = source / relative;
+            std::error_code errorCode;
+            if (!fs::is_regular_file(candidate, errorCode))
+                continue;
+            const fs::path canonical = fs::weakly_canonical(candidate, errorCode);
+            if (errorCode || !isInside(source, canonical)) {
+                if (deferredError.empty())
+                    deferredError = "image escapes the theme directory: " +
+                                    relative.generic_string();
+                continue;
+            }
+            QImageReader reader(QString::fromStdString(canonical.string()));
+            reader.setDecideFormatFromContent(true);
+            if (!reader.canRead()) {
                 if (deferredError.empty())
                     deferredError = "cannot decode image: " + relative.generic_string();
                 continue;
             }
-            size = probe.size();
+            QSize size = reader.size();
+            if (size.isEmpty()) {
+                const QImage probe = reader.read();
+                if (probe.isNull()) {
+                    if (deferredError.empty())
+                        deferredError = "cannot decode image: " + relative.generic_string();
+                    continue;
+                }
+                size = probe.size();
+            }
+            return FoundImage{relative.generic_string(), size};
         }
-        return FoundImage{relative.generic_string(), size};
     }
     if (error && !deferredError.empty())
         *error = deferredError;
@@ -511,11 +521,12 @@ std::optional<ImageSample> sampleImage(const fs::path &source, const std::string
                        sumAlpha / count};
 }
 
-std::optional<std::string> sampleDataColor(const fs::path &source, const char *name) {
+std::optional<std::string> sampleDataColor(const fs::path &source, const char *name,
+                                           int variant = 0) {
     // gkrellm draws chart traces by sampling these textured data images; there
     // is no single solid colour. A mean sample gives a representative colour
     // for xerotop's solid traces (far better than the cyan base default).
-    const auto found = findImage(source, {}, name);
+    const auto found = findImage(source, {}, name, nullptr, variant);
     if (!found)
         return std::nullopt;
     const auto sample = sampleImage(source, found->relative);
@@ -524,11 +535,12 @@ std::optional<std::string> sampleDataColor(const fs::path &source, const char *n
     return sample->color.name(QColor::HexRgb).toStdString();
 }
 
-void applyGraphColors(Theme &theme, const RcData &data, const fs::path &source) {
+void applyGraphColors(Theme &theme, const RcData &data, const fs::path &source,
+                      int variant = 0) {
     const auto in = scalarColor(data, "chart_in_color");
     const auto out = scalarColor(data, "chart_out_color");
-    const auto inData = in ? std::nullopt : sampleDataColor(source, "data_in");
-    const auto outData = out ? std::nullopt : sampleDataColor(source, "data_out");
+    const auto inData = in ? std::nullopt : sampleDataColor(source, "data_in", variant);
+    const auto outData = out ? std::nullopt : sampleDataColor(source, "data_out", variant);
     // gkrellm resolves missing colours against its base theme (src/config.c);
     // prefer an explicit scalar, then the theme's data texture colour, then the
     // base default (not xerotop's palette).
@@ -564,9 +576,10 @@ constexpr MonitorArt kMonitorArt[] = {
 };
 
 std::optional<FoundImage> findArt(const fs::path &source, const std::string &subdir,
-                                  const std::string &name, std::string *error) {
+                                  const std::string &name, std::string *error,
+                                  int variant = 0) {
     std::string deferred;
-    auto found = findImage(source, subdir, name, &deferred);
+    auto found = findImage(source, subdir, name, &deferred, variant);
     if (!found && !deferred.empty() && error)
         *error = deferred;
     return found;
@@ -581,17 +594,17 @@ struct ScopedImage {
 };
 
 std::optional<ScopedImage> findMonitorPanel(const fs::path &source, const MonitorArt &monitor,
-                                            std::string *error) {
+                                            std::string *error, int variant = 0) {
     for (const char *dir : {monitor.dir, monitor.fallback}) {
         if (!dir)
             continue;
         if (monitor.chart) {
-            if (auto found = findArt(source, dir, "bg_panel", error))
+            if (auto found = findArt(source, dir, "bg_panel", error, variant))
                 return ScopedImage{*found, dir, false};
         } else {
-            if (auto found = findArt(source, dir, "bg_meter", error))
+            if (auto found = findArt(source, dir, "bg_meter", error, variant))
                 return ScopedImage{*found, dir, true};
-            if (auto found = findArt(source, dir, "bg_panel", error))
+            if (auto found = findArt(source, dir, "bg_panel", error, variant))
                 return ScopedImage{*found, dir, true};
         }
         if (error && !error->empty())
@@ -600,14 +613,15 @@ std::optional<ScopedImage> findMonitorPanel(const fs::path &source, const Monito
     return std::nullopt;
 }
 
-std::optional<ScopedImage> findMonitorChart(const fs::path &source, std::string *error) {
+std::optional<ScopedImage> findMonitorChart(const fs::path &source, std::string *error,
+                                            int variant = 0) {
     for (const MonitorArt &monitor : kMonitorArt) {
         if (!monitor.chart)
             continue;
         for (const char *dir : {monitor.dir, monitor.fallback}) {
             if (!dir)
                 continue;
-            if (auto found = findArt(source, dir, "bg_chart", error))
+            if (auto found = findArt(source, dir, "bg_chart", error, variant))
                 return ScopedImage{*found, dir, false};
             if (error && !error->empty())
                 return std::nullopt;
@@ -616,14 +630,15 @@ std::optional<ScopedImage> findMonitorChart(const fs::path &source, std::string 
     return std::nullopt;
 }
 
-std::optional<ScopedImage> findMonitorKrell(const fs::path &source, std::string *error) {
+std::optional<ScopedImage> findMonitorKrell(const fs::path &source, std::string *error,
+                                            int variant = 0) {
     for (const MonitorArt &monitor : kMonitorArt) {
         if (monitor.chart)
             continue;
         for (const char *dir : {monitor.dir, monitor.fallback}) {
             if (!dir)
                 continue;
-            if (auto found = findArt(source, dir, "krell", error))
+            if (auto found = findArt(source, dir, "krell", error, variant))
                 return ScopedImage{*found, dir, true};
             if (error && !error->empty())
                 return std::nullopt;
@@ -718,26 +733,26 @@ int panelPaddingFor(const GkrellmStyles &styles) {
 
 void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &styles,
                   std::set<std::string> &assets, std::set<std::string> &notes,
-                  std::string *error) {
+                  std::string *error, int variant = 0) {
     const auto keep = [&assets](const FoundImage &image) { assets.insert(image.relative); };
     const auto failed = [error]() { return error && !error->empty(); };
 
-    const auto rootPanel = findArt(source, {}, "bg_panel", error);
+    const auto rootPanel = findArt(source, {}, "bg_panel", error, variant);
     if (failed())
         return;
-    const auto rootMeter = findArt(source, {}, "bg_meter", error);
+    const auto rootMeter = findArt(source, {}, "bg_meter", error, variant);
     if (failed())
         return;
-    const auto rootChart = findArt(source, {}, "bg_chart", error);
+    const auto rootChart = findArt(source, {}, "bg_chart", error, variant);
     if (failed())
         return;
-    const auto rootGrid = findArt(source, {}, "bg_grid", error);
+    const auto rootGrid = findArt(source, {}, "bg_grid", error, variant);
     if (failed())
         return;
-    const auto rootKrell = findArt(source, {}, "krell_meter", error);
+    const auto rootKrell = findArt(source, {}, "krell_meter", error, variant);
     if (failed())
         return;
-    const auto sliderKrell = findArt(source, {}, "krell_slider", error);
+    const auto sliderKrell = findArt(source, {}, "krell_slider", error, variant);
     if (failed())
         return;
 
@@ -772,7 +787,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
                            std::optional<ThemeSurface> &target) {
         if (failed())
             return;
-        const auto found = findArt(source, {}, name, error);
+        const auto found = findArt(source, {}, name, error, variant);
         if (!found || failed())
             return;
         ThemeSurface surface =
@@ -802,7 +817,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
     for (const MonitorArt &monitor : kMonitorArt) {
         if (failed())
             return;
-        auto panel = findMonitorPanel(source, monitor, error);
+        auto panel = findMonitorPanel(source, monitor, error, variant);
         if (failed())
             return;
         bool meter = panel ? panel->meter : true;
@@ -829,7 +844,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
     // chart kind with art is used and the collapse is reported.
     const auto chart =
         rootChart ? std::optional<ScopedImage>(ScopedImage{*rootChart, "*", false})
-                  : findMonitorChart(source, error);
+                  : findMonitorChart(source, error, variant);
     if (failed())
         return;
     if (chart && !hidesArt(styles, "StyleChart", chart->scope)) {
@@ -846,7 +861,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
     {
         bool importedData = false;
         std::string dataError;
-        const auto dataIn = findArt(source, {}, "data_in", &dataError);
+        const auto dataIn = findArt(source, {}, "data_in", &dataError, variant);
         if (!dataError.empty()) {
             notes.insert("data textures (not imported)");
         } else if (dataIn) {
@@ -855,7 +870,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
             importedData = true;
         }
         std::string dataOutError;
-        const auto dataOut = findArt(source, {}, "data_out", &dataOutError);
+        const auto dataOut = findArt(source, {}, "data_out", &dataOutError, variant);
         if (!dataOutError.empty()) {
             notes.insert("data textures (not imported)");
         } else if (dataOut) {
@@ -875,7 +890,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
     if (rootKrell)
         indicator = ScopedImage{*rootKrell, "*", true};
     else
-        indicator = findMonitorKrell(source, error);
+        indicator = findMonitorKrell(source, error, variant);
     if (failed())
         return;
     if (!indicator && sliderKrell) {
@@ -986,7 +1001,8 @@ bool hasStyleOption(const RcData &data, std::string_view optionPrefix) {
     });
 }
 
-std::set<std::string> collectNotes(const fs::path &source, const RcData &data) {
+std::set<std::string> collectNotes(const fs::path &source, const RcData &data,
+                                  bool includeAlternativesNote = true) {
     std::set<std::string> notes;
 
     if (data.scalars.contains("author"))
@@ -997,9 +1013,11 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data) {
         hasStyleOption(data, "alt_font") || fs::is_directory(source / "font", fontError)) {
         notes.insert("fonts (obsolete since gkrellm 2.2)");
     }
-    if (const auto alternatives = scalarInt(data, "theme_alternatives");
-        alternatives && *alternatives > 0) {
-        notes.insert("theme alternatives");
+    if (includeAlternativesNote) {
+        if (const auto alternatives = scalarInt(data, "theme_alternatives");
+            alternatives && *alternatives > 0) {
+            notes.insert("theme alternatives");
+        }
     }
     if (anyFilePrefix(source, "data_in") || anyFilePrefix(source, "data_out"))
         notes.insert("data textures");
@@ -1111,36 +1129,42 @@ std::string joinNotes(const std::set<std::string> &notes) {
     return out;
 }
 
-bool readGkrellmrc(const fs::path &source, std::string *text, std::string *error) {
+bool readGkrellmrc(const fs::path &source, std::string *text, std::string *error,
+                   int variant = 0) {
     std::error_code ec;
-    const fs::path path = source / "gkrellmrc";
-    if (!fs::exists(path, ec))
+    const std::string name = variant > 0 ? "gkrellmrc_" + std::to_string(variant)
+                                         : "gkrellmrc";
+    const fs::path path = source / name;
+    if (!fs::exists(path, ec)) {
+        if (variant > 0)
+            return readGkrellmrc(source, text, error, 0);
         return true;
+    }
     if (ec) {
-        *error = "cannot inspect gkrellmrc";
+        *error = "cannot inspect " + name;
         return false;
     }
     if (!fs::is_regular_file(path, ec)) {
-        *error = "gkrellmrc is not a regular file";
+        *error = name + " is not a regular file";
         return false;
     }
     const fs::path canonical = fs::weakly_canonical(path, ec);
     if (ec || !isInside(source, canonical)) {
-        *error = "gkrellmrc escapes the theme directory";
+        *error = name + " escapes the theme directory";
         return false;
     }
     const std::uintmax_t size = fs::file_size(canonical, ec);
     if (ec) {
-        *error = "cannot read gkrellmrc";
+        *error = "cannot read " + name;
         return false;
     }
     if (size > maxGkrellmrcBytes) {
-        *error = "gkrellmrc is larger than 64 KiB";
+        *error = name + " is larger than 64 KiB";
         return false;
     }
     std::ifstream input(canonical, std::ios::binary);
     if (!input) {
-        *error = "cannot read gkrellmrc";
+        *error = "cannot read " + name;
         return false;
     }
     std::ostringstream buffer;
@@ -1185,8 +1209,9 @@ std::string importedGkrellmThemeName(const std::string &sourceDirectory) {
 ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
                                      const std::string &preferredName) {
     ThemeImportResult result;
-    result.name = preferredName.empty() ? importedGkrellmThemeName(sourceDirectory)
-                                        : preferredName;
+    const std::string baseName = preferredName.empty()
+                                     ? importedGkrellmThemeName(sourceDirectory)
+                                     : preferredName;
 
     std::error_code ec;
     const fs::path source = fs::weakly_canonical(fs::path(sourceDirectory), ec);
@@ -1195,96 +1220,147 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
         return result;
     }
 
-    if (result.name == "default" || result.name.size() > 64 ||
-        !isValidThemeName(result.name)) {
-        result.error = "invalid theme name '" + result.name + "'";
-        return result;
-    }
-    const fs::path pack = themesDir() / result.name;
-    const fs::path flat = themesDir() / (result.name + ".toml");
-    if (fs::exists(pack, ec) || fs::exists(flat, ec)) {
-        result.nameTaken = true;
-        result.error = "a theme named '" + result.name + "' already exists";
+    if (baseName == "default" || baseName.size() > 64 || !isValidThemeName(baseName)) {
+        result.error = "invalid theme name '" + baseName + "'";
         return result;
     }
 
-    std::string text;
+    // Determine alternatives from the base gkrellmrc (gkrellm reads this there).
+    std::string baseText;
     std::string readError;
-    if (!readGkrellmrc(source, &text, &readError)) {
+    if (!readGkrellmrc(source, &baseText, &readError, 0)) {
         result.error = readError;
         return result;
     }
-
-    RcData themeData;
-    std::istringstream lines(text);
-    std::string line;
-    while (std::getline(lines, line))
-        parseRcLine(line, themeData);
-
-    GkrellmStyles styles;
-    styles.applyTheme(std::move(themeData));
-
-    Theme theme = defaultTheme();
-    theme.surfaces = ThemeSurfaces{};
-    applyPalette(theme, styles);
-    applyGraphColors(theme, styles.themeData(), source);
-
-    std::set<std::string> notes = collectNotes(source, styles.themeData());
-    std::set<std::string> assets;
-    std::string artworkError;
-    applyArtwork(theme, source, styles, assets, notes, &artworkError);
-    if (!artworkError.empty()) {
-        result.error = artworkError;
-        return result;
-    }
-
-    fs::create_directories(pack, ec);
-    if (ec) {
-        result.error = "cannot create theme pack directory";
-        return result;
-    }
-    const auto discard = [&pack]() {
-        std::error_code cleanup;
-        fs::remove_all(pack, cleanup);
-    };
-    for (const std::string &relative : assets) {
-        const fs::path from = fs::weakly_canonical(source / relative, ec);
-        const fs::path to = pack / relative;
-        if (ec || !fs::is_regular_file(from, ec) || !isInside(source, from)) {
-            discard();
-            result.error = "cannot copy asset '" + relative + "'";
-            return result;
-        }
-        fs::create_directories(to.parent_path(), ec);
-        if (ec) {
-            discard();
-            result.error = "cannot create theme asset directory";
-            return result;
-        }
-        fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
-            discard();
-            result.error = "cannot copy asset '" + relative + "'";
-            return result;
-        }
-    }
-    theme.assetDir = pack.string();
+    RcData baseData;
     {
-        std::ofstream file(pack / "theme.toml", std::ios::binary | std::ios::trunc);
-        if (!file) {
-            discard();
-            result.error = "cannot write theme.toml";
+        std::istringstream lines(baseText);
+        std::string line;
+        while (std::getline(lines, line))
+            parseRcLine(line, baseData);
+    }
+    int alternatives = 0;
+    if (const auto value = scalarInt(baseData, "theme_alternatives"); value && *value > 0)
+        alternatives = std::min(*value, 20); // cap to avoid runaway
+
+    // Build variant list: 0 = base, 1..N = alternatives.
+    struct Variant { int index; std::string name; };
+    std::vector<Variant> variants;
+    variants.push_back({0, baseName});
+    for (int i = 1; i <= alternatives; ++i)
+        variants.push_back({i, baseName + "-" + std::to_string(i)});
+
+    // Collision check up front (no partial writes).
+    for (const auto &v : variants) {
+        if (v.name == "default" || v.name.size() > 64 || !isValidThemeName(v.name)) {
+            result.error = "invalid theme name '" + v.name + "'";
             return result;
         }
-        file << toTomlText(theme);
-        if (!file) {
-            discard();
-            result.error = "cannot write theme.toml";
+        const fs::path pack = themesDir() / v.name;
+        const fs::path flat = themesDir() / (v.name + ".toml");
+        if (fs::exists(pack, ec) || fs::exists(flat, ec)) {
+            result.nameTaken = true;
+            result.name = baseName;
+            result.error = "a theme named '" + v.name + "' already exists";
             return result;
+        }
+    }
+
+    std::vector<fs::path> created;
+    const auto discardAll = [&created]() {
+        std::error_code cleanup;
+        for (auto it = created.rbegin(); it != created.rend(); ++it)
+            fs::remove_all(*it, cleanup);
+    };
+
+    std::set<std::string> notes;
+    for (const auto &v : variants) {
+        std::string text;
+        if (!readGkrellmrc(source, &text, &readError, v.index)) {
+            discardAll();
+            result.error = readError;
+            return result;
+        }
+
+        RcData themeData;
+        {
+            std::istringstream lines(text);
+            std::string line;
+            while (std::getline(lines, line))
+                parseRcLine(line, themeData);
+        }
+
+        GkrellmStyles styles;
+        styles.applyTheme(std::move(themeData));
+
+        Theme theme = defaultTheme();
+        theme.surfaces = ThemeSurfaces{};
+        applyPalette(theme, styles);
+        applyGraphColors(theme, styles.themeData(), source, v.index);
+
+        std::set<std::string> vnotes = collectNotes(source, styles.themeData(), false);
+        notes.insert(vnotes.begin(), vnotes.end());
+        std::set<std::string> assets;
+        std::string artworkError;
+        applyArtwork(theme, source, styles, assets, notes, &artworkError, v.index);
+        if (!artworkError.empty()) {
+            discardAll();
+            result.error = artworkError;
+            return result;
+        }
+
+        const fs::path pack = themesDir() / v.name;
+        fs::create_directories(pack, ec);
+        if (ec) {
+            discardAll();
+            result.error = "cannot create theme pack directory";
+            return result;
+        }
+        created.push_back(pack);
+
+        for (const std::string &relative : assets) {
+            const fs::path from = fs::weakly_canonical(source / relative, ec);
+            const fs::path to = pack / relative;
+            if (ec || !fs::is_regular_file(from, ec) || !isInside(source, from)) {
+                discardAll();
+                result.error = "cannot copy asset '" + relative + "'";
+                return result;
+            }
+            fs::create_directories(to.parent_path(), ec);
+            if (ec) {
+                discardAll();
+                result.error = "cannot create theme asset directory";
+                return result;
+            }
+            fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+            if (ec) {
+                discardAll();
+                result.error = "cannot copy asset '" + relative + "'";
+                return result;
+            }
+        }
+        theme.assetDir = pack.string();
+        {
+            std::ofstream file(pack / "theme.toml", std::ios::binary | std::ios::trunc);
+            if (!file) {
+                discardAll();
+                result.error = "cannot write theme.toml";
+                return result;
+            }
+            file << toTomlText(theme);
+            if (!file) {
+                discardAll();
+                result.error = "cannot write theme.toml";
+                return result;
+            }
         }
     }
 
     result.ok = true;
+    result.name = baseName;
+    for (const auto &v : variants)
+        result.names.push_back(v.name);
+    // Don't report "theme alternatives" as unsupported when we imported them.
     result.notes = joinNotes(notes);
     return result;
 }

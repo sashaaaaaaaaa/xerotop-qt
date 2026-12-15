@@ -753,6 +753,20 @@ StylePanel missing-dot
         std::ofstream out(gkrellmSource / art, std::ios::binary | std::ios::trunc);
         out << "unused";
     }
+    // Alternative 1 provides its own data_in texture and rc; missing assets/rc fall back.
+    {
+        std::ofstream rc(gkrellmSource / "gkrellmrc_1");
+        rc << R"rc(chart_in_color = #00ff00
+chart_out_color = #0000ff
+StylePanel *.textcolor = #aabbcc #000000 shadow
+StyleMeter *.textcolor = white #010203 shadow
+)rc";
+    }
+    {
+        QImage image(2, 1, QImage::Format_ARGB32);
+        image.fill(QColor(0, 255, 0));
+        CHECK(image.save(QString::fromStdString((gkrellmSource / "data_in_1.png").string()), "PNG"));
+    }
     std::filesystem::create_directories(gkrellmSource / "swap", error);
     std::filesystem::create_directories(gkrellmSource / "weather", error);
     {
@@ -782,14 +796,19 @@ StylePanel missing-dot
     const ThemeImportResult gkrellmImported = importGkrellmTheme(gkrellmSource.string());
     CHECK(gkrellmImported.ok);
     CHECK_EQ(gkrellmImported.name, std::string("gkrellm-sample"));
+    CHECK_EQ(gkrellmImported.names.size(), static_cast<std::size_t>(3));
+    CHECK_EQ(gkrellmImported.names[0], std::string("gkrellm-sample"));
+    CHECK_EQ(gkrellmImported.names[1], std::string("gkrellm-sample-1"));
+    CHECK_EQ(gkrellmImported.names[2], std::string("gkrellm-sample-2"));
     for (const char *note :
-         {"author dropped", "fonts (obsolete since gkrellm 2.2)", "theme alternatives",
+         {"author dropped", "fonts (obsolete since gkrellm 2.2)",
           "data textures", "bg_separator", "decals", "buttons", "spacers", "cap images",
           "panel krells", "krell slider settings", "frame overlaps", "button borders",
           "grid mode", "scaling", "swap/fs/cal/timer art", "plugin monitors",
           "2 unparsed gkrellmrc lines"}) {
         CHECK(gkrellmImported.notes.find(note) != std::string::npos);
     }
+    CHECK(gkrellmImported.notes.find("theme alternatives") == std::string::npos);
     CHECK(gkrellmImported.caveats.empty());
 
     const Theme gkrellmTheme = resolveTheme("gkrellm-sample");
@@ -828,6 +847,20 @@ StylePanel missing-dot
     CHECK_EQ(gkrellmTheme.assetDir,
              (themesDir() / "gkrellm-sample").lexically_normal().string());
     CHECK(std::filesystem::exists(themesDir() / "gkrellm-sample" / "bg_panel.png"));
+    // Alternatives are imported as separate selectable packs.
+    CHECK(std::filesystem::exists(themesDir() / "gkrellm-sample-1" / "theme.toml"));
+    CHECK(std::filesystem::exists(themesDir() / "gkrellm-sample-2" / "theme.toml"));
+    const Theme gkrellmAlt1 = resolveTheme("gkrellm-sample-1");
+    CHECK_EQ(gkrellmAlt1.green, std::string("#00ff00"));
+    CHECK_EQ(gkrellmAlt1.amber, std::string("#0000ff"));
+    CHECK(gkrellmAlt1.surfaces.chartIn.has_value());
+    if (gkrellmAlt1.surfaces.chartIn)
+        CHECK_EQ(gkrellmAlt1.surfaces.chartIn->image, std::string("data_in_1.png"));
+    CHECK_EQ(gkrellmAlt1.assetDir,
+             (themesDir() / "gkrellm-sample-1").lexically_normal().string());
+    // Missing alternative rc falls back to base.
+    const Theme gkrellmAlt2 = resolveTheme("gkrellm-sample-2");
+    CHECK_EQ(gkrellmAlt2.green, std::string("#123456"));
 
     // A collision asks for another name instead of overwriting.
     const ThemeImportResult gkrellmCollision = importGkrellmTheme(gkrellmSource.string());

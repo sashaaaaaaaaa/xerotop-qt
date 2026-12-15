@@ -270,14 +270,18 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   `<kind>/bg_meter` then `<kind>/bg_panel`); and the meter krell, including its
   `krell_depth` frames, vertical orientation and bar-mode expand styles.
   Without a meter krell, `krell_slider` art and its settings become the
-  indicator.
+  indicator. `theme_alternatives` are imported as separate selectable packs
+  (`<name>`, `<name>-1..N`) with per-variant `gkrellmrc_<N>` / `*_<N>` asset
+  fallback to the base files.
 - A horizontal bar transposes the frame strips: gkrellm's `frame_left` and
   `frame_right` become the top and bottom rails, and `frame_top` / `frame_bottom`
   become the end caps.
 - Not mapped and reported in the status line: fonts and `font/` directories,
-  theme alternatives, `data_*` textures, separators, decals, buttons, spacers,
-  cap images, panel krells, krell positioning, per-area frame borders and
-  overlaps, plugin monitors, and scaling/layout policy.
+  separators, decals, buttons, spacers, cap images, panel krells, krell
+  positioning, per-area frame borders and overlaps, plugin monitors, and
+  scaling/layout policy. `data_in_grid` / `data_out_grid` and `bg_grid_mode`
+  crossing behaviour are not reproduced (data textures are imported as tiled
+  fills).
 - `transparency = 2` keeps the art at full opacity, its own alpha showing
   through, as gkrellm draws it. `1` (or any other non-zero value) drops that
   area's art.
