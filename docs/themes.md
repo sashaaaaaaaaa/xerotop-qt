@@ -150,7 +150,18 @@ mode = "tile"
 [surfaces.meter_indicator]
 image = "assets/krell.png"
 mode = "stretch"
-frames = 32               # horizontal sprite sheet; frame follows the value
+frames = 32               # sprite sheet; frame follows the value
+frame_axis = "horizontal" # horizontal (default) | vertical
+
+[surfaces.frame_top]
+image = "assets/frame-top.png"
+mode = "nine-slice"
+slice = 4                 # uniform corner/edge size in image pixels
+# slice_left = 6          # per-edge overrides; an omitted edge uses `slice`
+# slice_right = 2
+# slice_top = 3
+# slice_bottom = 1
+thickness = 4             # painted strip extent; 0 = image extent
 
 [surfaces.panel_cpu]
 image = "assets/cpu-panel.png"
@@ -161,7 +172,12 @@ mode = "stretch"
 ```
 
 `mode` defaults to `nine-slice`, `slice` to `4`, `opacity` to `1.0`, `tint` to
-`#000000`, `tint_opacity` to `0.0`, and `frames` to `1`.
+`#000000`, `tint_opacity` to `0.0`, `frames` to `1`, `thickness` to `0` and
+`frame_axis` to `horizontal`. `slice_left/right/top/bottom` override the uniform
+`slice` per edge, so an asymmetric border keeps its corners unsmeared. A frame
+strip reserves `thickness` pixels when non-zero and its image extent otherwise.
+`frame_axis = "vertical"` slices frames top-to-bottom, as gkrellm krell sheets
+do; horizontal sheets advance left-to-right.
 
 Paths are relative to the pack and confined to it: absolute paths, `..` and
 symlinks escaping the pack are rejected. A missing image, or an unsafe path,
@@ -227,8 +243,41 @@ krellix directory name.
 - Imported features that may not show are reported as a separate note: the
   banner collapses when the configured bar is too small for it.
 
-**gkrellm theme directories are not parsed.** There is no gkrellm importer;
-krellix is the only supported source format.
+## Importing gkrellm themes
+
+The Theme tab also has **Import gkrellm theme…**. It reads a gkrellm theme
+directory (its `gkrellmrc` plus the images it references), resolves the
+`StyleChart` / `StylePanel` / `StyleMeter` table against gkrellm's built-in base
+theme, and writes a native pack under `~/.config/xerotop-qt/themes/<name>/`.
+The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
+`/usr/local/share/gkrellm2/themes`, `/usr/share/gkrellm2/themes` or
+`/usr/share/themes` that exists.
+
+- The import is one-way and read-only on the source. It is not a gkrellm runtime
+  and does not promise pixel-identical results.
+- An existing name asks for another; a failed import removes the partial pack.
+  Only the artwork the mapped surfaces reference is copied, with its monitor
+  subdirectories intact.
+- Mapped: text colours and shadows; `chart_in_color` / `chart_out_color` into
+  the green/cyan and amber/red series, with violet as their blend; the bar
+  background sampled from `bg_panel` (unless that art is more than half
+  transparent), the graph background from `bg_chart` and
+  the grid colour/opacity from `bg_grid`; the four frame strips with their
+  per-edge borders and thickness; the generic panel and chart art; per-monitor
+  panel art (chart art from `<kind>/bg_panel`, meter art from `<kind>/bg_meter`
+  then `<kind>/bg_panel`); and the meter krell, including its `krell_depth`
+  frames, vertical orientation and bar-mode expand styles. Without a meter
+  krell, `krell_slider` art and its settings become the indicator.
+- A horizontal bar transposes the frame strips: gkrellm's `frame_left` and
+  `frame_right` become the top and bottom rails, and `frame_top` / `frame_bottom`
+  become the end caps.
+- Not mapped and reported in the status line: fonts and `font/` directories,
+  theme alternatives, `data_*` textures, separators, decals, buttons, spacers,
+  cap images, panel krells, krell positioning, per-area frame borders and
+  overlaps, plugin monitors, and scaling/layout policy.
+- `transparency = 2` keeps the art at full opacity, its own alpha showing
+  through, as gkrellm draws it. `1` (or any other non-zero value) drops that
+  area's art.
 
 ## Prefs controls
 

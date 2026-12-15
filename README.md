@@ -100,6 +100,8 @@ Working:
   **Import krellix theme…** copies a krellix directory (`theme.json` plus
   referenced artwork) into a native pack; it asks for a name prefilled with the
   krellix directory name, and reports any krellix features it could not map.
+  **Import gkrellm theme…** does the same for a gkrellm theme directory
+  (`gkrellmrc` plus referenced artwork).
   Full schema and resolution order: [`docs/themes.md`](docs/themes.md).
 
 Planned (see `TODO.md`): MPRIS now-playing / network-info panels,

@@ -28,6 +28,7 @@
 
 #include "slider_row.h"
 #include "bridge.h"
+#include "gkrellm_import.h"
 #include "prefs_window.h"
 #include "theme_import.h"
 #include "widgets.h"
@@ -289,7 +290,16 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     importButton->setToolTip(
         tr("Copy a krellix theme directory (theme.json plus its artwork) into\n"
            "~/.config/xerotop-qt/themes as a native pack"));
-    form->addRow(tr("Import"), importButton);
+    auto *importGkrellmButton = new QPushButton(tr("Import gkrellm theme…"));
+    importGkrellmButton->setToolTip(
+        tr("Copy a gkrellm theme directory (gkrellmrc plus its artwork) into\n"
+           "~/.config/xerotop-qt/themes as a native pack"));
+    auto *importRow = new QWidget;
+    auto *importLayout = new QHBoxLayout(importRow);
+    importLayout->setContentsMargins(0, 0, 0, 0);
+    importLayout->addWidget(importButton);
+    importLayout->addWidget(importGkrellmButton);
+    form->addRow(tr("Import"), importRow);
 
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
@@ -397,6 +407,7 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     connect(saveButton, &QPushButton::clicked, this, [this] { saveTheme(false); });
     connect(savePanelsButton, &QPushButton::clicked, this, [this] { saveTheme(true); });
     connect(importButton, &QPushButton::clicked, this, &ThemePage::importKrellix);
+    connect(importGkrellmButton, &QPushButton::clicked, this, &ThemePage::importGkrellm);
     connect(m_deleteButton, &QPushButton::clicked, this, &ThemePage::deleteTheme);
 
     connect(m_window, &PrefsWindow::reloadRequested, this, [this] { reload(); });
@@ -604,6 +615,63 @@ void ThemePage::importKrellix() {
     // Make the imported pack active so the bar shows the result immediately.
     m_window->selectTheme(qs(result.name));
     QString status = tr("Imported krellix theme as \"%1\"").arg(qs(result.name));
+    if (!result.notes.empty())
+        status += tr(" (not imported: %1)").arg(qs(result.notes));
+    if (!result.caveats.empty())
+        status += tr(" (note: %1)").arg(qs(result.caveats));
+    m_window->setStatus(status);
+    reload();
+}
+
+void ThemePage::importGkrellm() {
+    const QString source = QFileDialog::getExistingDirectory(
+        this, tr("Import gkrellm theme"), qs(gkrellmThemeRoot()),
+        QFileDialog::ShowDirsOnly);
+    if (source.isEmpty())
+        return;
+
+    // gkrellm theme directories are often named after the meta-theme, so the
+    // sanitized source name is only a suggestion.
+    const QString suggested = qs(importedGkrellmThemeName(source.toStdString()));
+    bool ok = false;
+    QString name = QInputDialog::getText(
+        this, tr("Import gkrellm theme"),
+        tr("Import \"%1\" as a theme named:").arg(QFileInfo(source).fileName()),
+        QLineEdit::Normal, suggested, &ok);
+    if (!ok)
+        return;
+    QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        m_window->setStatus(tr("Import cancelled: the theme name is empty"));
+        return;
+    }
+
+    ThemeImportResult result =
+        importGkrellmTheme(source.toStdString(), trimmed.toStdString());
+    if (result.nameTaken) {
+        ok = false;
+        const QString fallback = qs(result.name) + QStringLiteral("-import");
+        name = QInputDialog::getText(
+            this, tr("Import gkrellm theme"),
+            tr("A theme named \"%1\" already exists. Choose another name:").arg(qs(result.name)),
+            QLineEdit::Normal, fallback, &ok);
+        if (!ok)
+            return;
+        trimmed = name.trimmed();
+        if (trimmed.isEmpty()) {
+            m_window->setStatus(tr("Import cancelled: the theme name is empty"));
+            return;
+        }
+        result = importGkrellmTheme(source.toStdString(), trimmed.toStdString());
+    }
+    if (!result.ok) {
+        m_window->setStatus(tr("Import failed: %1").arg(qs(result.error)));
+        return;
+    }
+
+    // Make the imported pack active so the bar shows the result immediately.
+    m_window->selectTheme(qs(result.name));
+    QString status = tr("Imported gkrellm theme as \"%1\"").arg(qs(result.name));
     if (!result.notes.empty())
         status += tr(" (not imported: %1)").arg(qs(result.notes));
     if (!result.caveats.empty())

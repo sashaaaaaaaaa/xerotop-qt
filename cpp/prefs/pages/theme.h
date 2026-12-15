@@ -42,6 +42,7 @@ private:
     void chooseFont();
     void saveTheme(bool withPanels);
     void importKrellix();
+    void importGkrellm();
     void deleteTheme();
 
     QComboBox *m_selector = nullptr;
