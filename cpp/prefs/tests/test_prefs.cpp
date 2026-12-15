@@ -993,13 +993,15 @@ StyleMeter *.krell_expand = bar-mode
     writeArt(gkrellmArt / "krell_meter.png", 128, 260, qRgb(0xff, 0x88, 0));
     // The volume slider art must not displace the root meter krell.
     writeArt(gkrellmArt / "krell_slider.png", 6, 12, qRgb(0x88, 0x00, 0xff));
-    // Per-monitor art: a chart panel, a meter panel, competing net/inet art
-    // and a per-kind krell the single global surface has to collapse.
+    // Per-monitor art: a chart panel, a meter panel, competing net/inet and
+    // clock/host art, and a per-kind krell the single global surface collapses.
     writeArt(gkrellmArt / "cpu" / "bg_chart.png", 4, 4, qRgb(0x12, 0x34, 0x56));
     writeArt(gkrellmArt / "cpu" / "bg_panel.png", 8, 8, qRgb(0x65, 0x43, 0x21));
     writeArt(gkrellmArt / "mem" / "bg_meter.png", 8, 8, qRgb(0xab, 0xcd, 0xef));
     writeArt(gkrellmArt / "net" / "bg_panel.png", 8, 8, qRgb(0x11, 0x11, 0x11));
     writeArt(gkrellmArt / "inet" / "bg_panel.png", 8, 8, qRgb(0x22, 0x22, 0x22));
+    writeArt(gkrellmArt / "host" / "bg_panel.png", 8, 8, qRgb(0x77, 0x77, 0x77));
+    writeArt(gkrellmArt / "clock" / "bg_panel.png", 8, 8, qRgb(0x88, 0x88, 0x88));
     writeArt(gkrellmArt / "mail" / "krell.png", 4, 4, qRgb(0xfe, 0xdc, 0xba));
     // Unreferenced art must not be copied into the pack.
     writeArt(gkrellmArt / "unused.png", 2, 2, qRgb(1, 2, 3));
@@ -1079,8 +1081,9 @@ StyleMeter *.krell_expand = bar-mode
     CHECK_EQ(artTheme.metrics.meterHeight, 4);
     CHECK_EQ(artTheme.meter.trackOpacity, 0.0);
 
-    // Meter monitors take bg_meter; net art beats inet; chart monitors take
-    // their own bg_panel. Only monitor art with a panel is overridden.
+    // Meter monitors take bg_meter; net art beats inet, clock art beats host;
+    // chart monitors take their own bg_panel. Only monitor art with a panel is
+    // overridden.
     const auto meterPanel = artTheme.surfaces.panelByKind.find("memory");
     CHECK(meterPanel != artTheme.surfaces.panelByKind.end());
     if (meterPanel != artTheme.surfaces.panelByKind.end())
@@ -1094,6 +1097,10 @@ StyleMeter *.krell_expand = bar-mode
     if (netPanel != artTheme.surfaces.panelByKind.end())
         CHECK_EQ(netPanel->second.image, std::string("net/bg_panel.png"));
     CHECK(artTheme.surfaces.panelByKind.find("inet") == artTheme.surfaces.panelByKind.end());
+    const auto headerPanel = artTheme.surfaces.panelByKind.find("header");
+    CHECK(headerPanel != artTheme.surfaces.panelByKind.end());
+    if (headerPanel != artTheme.surfaces.panelByKind.end())
+        CHECK_EQ(headerPanel->second.image, std::string("clock/bg_panel.png"));
     const auto sensorsPanel = artTheme.surfaces.panelByKind.find("sensors");
     CHECK(sensorsPanel != artTheme.surfaces.panelByKind.end());
     if (sensorsPanel != artTheme.surfaces.panelByKind.end())
@@ -1185,6 +1192,23 @@ StyleMeter mem.transparency = 3
     }
     CHECK(sliderTheme.meter.style == MeterStyle::Krell);
     CHECK_EQ(sliderTheme.metrics.meterHeight, 4);
+
+    // A meter krell with no expand setting defaults to the slider/notch style.
+    const std::filesystem::path gkrellmDefaultExpand = gkrellmRoot / "Default Expand";
+    std::filesystem::create_directories(gkrellmDefaultExpand, error);
+    {
+        std::ofstream out(gkrellmDefaultExpand / "gkrellmrc", std::ios::trunc);
+        out << "StyleMeter *.krell_depth = 2\n";
+    }
+    writeArt(gkrellmDefaultExpand / "krell_meter.png", 6, 8, qRgb(0x00, 0x88, 0xff));
+    const ThemeImportResult defaultExpandImported =
+        importGkrellmTheme(gkrellmDefaultExpand.string());
+    CHECK(defaultExpandImported.ok);
+    const Theme defaultExpandTheme = resolveTheme("default-expand");
+    CHECK(defaultExpandTheme.meter.style == MeterStyle::Slider);
+    CHECK(defaultExpandTheme.surfaces.meterIndicator.has_value());
+    if (defaultExpandTheme.surfaces.meterIndicator)
+        CHECK_EQ(defaultExpandTheme.surfaces.meterIndicator->frames, 2);
 
     // ---- floating placement ----------------------------------------------
     // The bar owns its placement and persists a drag itself. Prefs rebases
