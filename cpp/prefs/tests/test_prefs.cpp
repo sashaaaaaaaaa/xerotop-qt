@@ -711,8 +711,14 @@ int main(int argc, char **argv) {
     const bool hadHome = homeEnv != nullptr;
     const std::string savedHome = hadHome ? homeEnv : "";
     setenv("HOME", gkrellmHome.c_str(), 1);
-    CHECK_EQ(gkrellmThemeRoot(),
-             (gkrellmHome / ".gkrellm2" / "themes").string());
+    const std::string rootPath = gkrellmThemeRoot();
+    // Default is the system gkrellm themes dir when present; otherwise fall back
+    // to the user's ~/.gkrellm2/themes.
+    std::error_code systemEc;
+    if (std::filesystem::is_directory("/usr/share/gkrellm2/themes", systemEc))
+        CHECK_EQ(rootPath, std::string("/usr/share/gkrellm2/themes"));
+    else
+        CHECK_EQ(rootPath, (gkrellmHome / ".gkrellm2" / "themes").string());
     if (hadHome)
         setenv("HOME", savedHome.c_str(), 1);
     else

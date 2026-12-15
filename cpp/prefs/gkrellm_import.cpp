@@ -1193,12 +1193,12 @@ bool readGkrellmrc(const fs::path &source, std::string *text, std::string *error
 
 std::string gkrellmThemeRoot() {
     std::vector<fs::path> roots;
+    roots.emplace_back("/usr/share/gkrellm2/themes");
     if (const char *home = std::getenv("HOME"); home && *home) {
         roots.emplace_back(fs::path(home) / ".gkrellm2" / "themes");
         roots.emplace_back(fs::path(home) / ".themes");
     }
     roots.emplace_back("/usr/local/share/gkrellm2/themes");
-    roots.emplace_back("/usr/share/gkrellm2/themes");
     roots.emplace_back("/usr/share/themes");
 
     for (const fs::path &root : roots) {
@@ -1206,7 +1206,7 @@ std::string gkrellmThemeRoot() {
         if (fs::is_directory(root, ec))
             return root.string();
     }
-    return roots.empty() ? std::string() : roots.front().string();
+    return "/usr/share/gkrellm2/themes";
 }
 
 std::string importedGkrellmThemeName(const std::string &sourceDirectory) {
