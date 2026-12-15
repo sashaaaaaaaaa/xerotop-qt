@@ -845,7 +845,10 @@ StyleMeter *.textcolor = white #010203 shadow
     }
     CHECK(!gkrellmTheme.surfaces.frameTop);
     CHECK(!gkrellmTheme.surfaces.chart);
-    CHECK(!gkrellmTheme.surfaces.meterIndicator);
+    CHECK(gkrellmTheme.surfaces.meterIndicator);
+    if (gkrellmTheme.surfaces.meterIndicator)
+        CHECK_EQ(gkrellmTheme.surfaces.meterIndicator->image,
+                 std::string("assets/gkrellm-krell-panel.png"));
     CHECK(gkrellmTheme.surfaces.panelByKind.empty());
     CHECK_EQ(gkrellmTheme.metrics.panelPadding, 2);
     CHECK_EQ(gkrellmTheme.graph.fillOpacity, 1.0);
@@ -896,8 +899,9 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK_EQ(sparseGkrellmTheme.violet, std::string("#82bf8e"));
     CHECK_EQ(sparseGkrellmTheme.ledOn, std::string("#28d7d7"));
     CHECK_EQ(sparseGkrellmTheme.graph.fillOpacity, 1.0);
-    CHECK(!sparseGkrellmTheme.surfaces.hasAny());
-    CHECK(sparseGkrellm.notes.empty());
+    CHECK(sparseGkrellmTheme.surfaces.hasAny());
+    CHECK(sparseGkrellmTheme.surfaces.meterIndicator.has_value());
+    CHECK(sparseGkrellm.notes.find("default gkrellm cpu krell") != std::string::npos);
     CHECK(sparseGkrellm.caveats.empty());
 
     // Panel padding follows gkrellm's margin keys over its 1,1,2,2 base:
@@ -953,7 +957,8 @@ StyleMeter *.textcolor = white #010203 shadow
     }
     const ThemeImportResult brokenGkrellm = importGkrellmTheme(gkrellmBroken.string());
     CHECK(brokenGkrellm.ok);
-    CHECK_EQ(brokenGkrellm.notes, std::string("1 unparsed gkrellmrc line"));
+    CHECK(brokenGkrellm.notes.find("1 unparsed gkrellmrc line") != std::string::npos);
+    CHECK(brokenGkrellm.notes.find("default gkrellm cpu krell") != std::string::npos);
     const Theme brokenGkrellmTheme = resolveTheme("broken-colour");
     CHECK_EQ(brokenGkrellmTheme.foreground, std::string("#ffeac4"));
     CHECK_EQ(brokenGkrellmTheme.muted, std::string("#f5deb3"));
@@ -1246,8 +1251,8 @@ StyleMeter mem.transparency = 3
     CHECK_EQ(sliderTheme.metrics.meterHeight, 4);
 
     // A meter krell with no expand setting defaults to the slider/notch style.
-    // With only krell_meter art present it is imported as per-kind meter art, not
-    // as the global chart-panel indicator.
+    // With only krell_meter art present it is imported as per-kind meter art, and
+    // the global chart-panel indicator falls back to gkrellm's default panel krell.
     const std::filesystem::path gkrellmDefaultExpand = gkrellmRoot / "Default Expand";
     std::filesystem::create_directories(gkrellmDefaultExpand, error);
     {
@@ -1260,7 +1265,14 @@ StyleMeter mem.transparency = 3
     CHECK(defaultExpandImported.ok);
     const Theme defaultExpandTheme = resolveTheme("default-expand");
     CHECK(defaultExpandTheme.meter.style == MeterStyle::Slider);
-    CHECK(!defaultExpandTheme.surfaces.meterIndicator.has_value());
+    CHECK(defaultExpandTheme.surfaces.meterIndicator.has_value());
+    if (defaultExpandTheme.surfaces.meterIndicator) {
+        CHECK_EQ(defaultExpandTheme.surfaces.meterIndicator->image,
+                 std::string("assets/gkrellm-krell-panel.png"));
+        CHECK_EQ(defaultExpandTheme.surfaces.meterIndicator->frames, 4);
+        CHECK(defaultExpandTheme.surfaces.meterIndicator->frameAxis == FrameAxis::Vertical);
+        CHECK_EQ(defaultExpandTheme.metrics.meterHeight, 6);
+    }
     const auto defaultMem = defaultExpandTheme.surfaces.meterIndicatorByKind.find("memory");
     CHECK(defaultMem != defaultExpandTheme.surfaces.meterIndicatorByKind.end());
     if (defaultMem != defaultExpandTheme.surfaces.meterIndicatorByKind.end())
@@ -1268,14 +1280,23 @@ StyleMeter mem.transparency = 3
 
     // A GTKStep-like theme: only krell_meter.png exists (no krell_panel, no
     // cpu/krell). Meter panels get the per-kind meter indicator; the global
-    // chart-panel indicator stays unset so CPU bars use palette colors.
+    // chart-panel indicator falls back to gkrellm's built-in default panel krell.
     const std::filesystem::path gkrellmMeterOnly = gkrellmRoot / "Meter Only";
     std::filesystem::create_directories(gkrellmMeterOnly, error);
     writeArt(gkrellmMeterOnly / "krell_meter.png", 15, 12, qRgb(0xaa, 0xaa, 0xaa));
     const ThemeImportResult meterOnlyImported = importGkrellmTheme(gkrellmMeterOnly.string());
     CHECK(meterOnlyImported.ok);
+    CHECK(std::filesystem::exists(themesDir() / "meter-only" / "assets" /
+                                  "gkrellm-krell-panel.png"));
     const Theme meterOnly = resolveTheme("meter-only");
-    CHECK(!meterOnly.surfaces.meterIndicator.has_value());
+    CHECK(meterOnly.surfaces.meterIndicator.has_value());
+    if (meterOnly.surfaces.meterIndicator) {
+        CHECK_EQ(meterOnly.surfaces.meterIndicator->image,
+                 std::string("assets/gkrellm-krell-panel.png"));
+        CHECK_EQ(meterOnly.surfaces.meterIndicator->frames, 4);
+        CHECK(meterOnly.surfaces.meterIndicator->frameAxis == FrameAxis::Vertical);
+        CHECK_EQ(meterOnly.metrics.meterHeight, 6);
+    }
     const auto meterOnlyMem = meterOnly.surfaces.meterIndicatorByKind.find("memory");
     CHECK(meterOnlyMem != meterOnly.surfaces.meterIndicatorByKind.end());
     if (meterOnlyMem != meterOnly.surfaces.meterIndicatorByKind.end())

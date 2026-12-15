@@ -28,7 +28,9 @@ add_library(xerotop_prefs STATIC
     theme_import.cpp
     theme_import.h
     gkrellm_import.cpp
-    gkrellm_import.h)
+    gkrellm_import.h
+    gkrellm_default_art.cpp
+    gkrellm_default_art.h)
 
 set_target_properties(xerotop_prefs PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
 

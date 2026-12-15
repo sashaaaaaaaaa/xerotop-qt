@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <deque>
 #include <optional>
 #include <map>
@@ -35,6 +37,24 @@ struct GraphSeries {
 };
 
 enum class GraphDataRole { None, In, Out };
+
+/// gkrellm's krell frame mapping (src/krell.c): frame 0 only at value 0,
+/// last frame only at full scale, and frames in between proportional to the
+/// value. This keeps the default 4-frame panel krell pink at 0%, blue for
+/// 1-99%, and red at 100%.
+inline int krellFrameIndex(int frames, double fraction) {
+    const int depth = std::max(1, frames);
+    if (depth <= 1)
+        return 0;
+    const double value = std::clamp(fraction, 0.0, 1.0);
+    if (value <= 0.0)
+        return 0;
+    if (value >= 1.0)
+        return depth - 1;
+    if (depth == 2)
+        return 1;
+    return 1 + static_cast<int>((depth - 2) * value);
+}
 
 /// Multi-series filled history chart with non-linear gamma and optional smooth
 /// horizontal scrolling. The background is painted here (no stylesheet).

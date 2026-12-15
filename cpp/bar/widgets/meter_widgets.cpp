@@ -399,7 +399,7 @@ void BarMeter::paintEvent(QPaintEvent *) {
     if (m_style == MeterStyle::Slider) {
         if (m_indicatorSurface && m_assets) {
             const int frames = std::max(1, m_indicatorSurface->frames);
-            const int frame = std::min(frames - 1, static_cast<int>(fraction * frames));
+            const int frame = krellFrameIndex(frames, fraction);
             if (m_assets->paintFrameAtFraction(painter, fraction, width(), height(),
                                                *m_indicatorSurface, frame))
                 return;
@@ -417,7 +417,7 @@ void BarMeter::paintEvent(QPaintEvent *) {
 
     if (m_assets && m_indicatorSurface) {
         const int frames = std::max(1, m_indicatorSurface->frames);
-        const int frame = std::min(frames - 1, static_cast<int>(fraction * frames));
+        const int frame = krellFrameIndex(frames, fraction);
         if (m_assets->paintFrame(painter, fillRect, *m_indicatorSurface, frame))
             return;
     }
