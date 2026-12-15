@@ -200,7 +200,9 @@ time_format = "%I:%M %p"            # 12-hour; "%H:%M" for 24-hour
 date_format = "%a %d %b"
 [[panel]]
 type = "cpu"
-interval = 2                        # seconds; may be fractional (0.5 = 2/sec)
+interval = 2                        # chart seconds; may be fractional (0.5 = 2/sec)
+# bar_interval = 0.1                # optional GKrellM-style fast bar: bar + reading
+# bar_ema_period = 3                # krell EMA weight 2/(period+1); 0/1 = raw
 graph = true
 show_label = true                   # false = drop the "CPU" header row
 # graph_height = 24                 # optional per-panel graph height (px)

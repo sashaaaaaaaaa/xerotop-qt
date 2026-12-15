@@ -816,6 +816,30 @@ void testSensors() {
     CHECK_EQ(AVG_CHIP, std::string_view("@avg"));
 }
 
+void testFastBarConfig() {
+    Diagnostics diagnostics;
+    const Config config = parseConfigText(
+        "[[panel]]\ntype = \"cpu\"\ninterval = 2\nbar_interval = 0.1\nbar_ema_period = 5\n",
+        &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.panel.size(), std::size_t(1));
+    CHECK(config.panel[0].barInterval.has_value());
+    CHECK(std::abs(config.panel[0].barInterval.value_or(0.0) - 0.1) < 1e-9);
+    CHECK_EQ(config.panel[0].barEmaPeriod, 5);
+
+    Diagnostics roundTripDiagnostics;
+    const Config roundTripped = parseConfigText(toTomlText(config), &roundTripDiagnostics, true);
+    CHECK(roundTripDiagnostics.ok());
+    CHECK(std::abs(roundTripped.panel[0].barInterval.value_or(0.0) - 0.1) < 1e-9);
+    CHECK_EQ(roundTripped.panel[0].barEmaPeriod, 5);
+
+    Diagnostics defaultsDiagnostics;
+    const Config defaults = parseConfigText("[[panel]]\ntype = \"cpu\"\n", &defaultsDiagnostics, true);
+    CHECK(defaultsDiagnostics.ok());
+    CHECK(!defaults.panel[0].barInterval.has_value());
+    CHECK(!defaults.panel[0].barEmaPeriod.has_value());
+}
+
 void testTierClassification() {
     const Config base = defaultConfig();
     const Theme baseTheme = defaultTheme();
@@ -885,6 +909,16 @@ void testTierClassification() {
     CHECK_EQ(classify([](Config &c, Theme &) { c.theme = "nyz"; }), Needs{});
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[0].interval += 1.0; }),
              (Needs{.full = true}));
+    // Optional CPU bar cadence/EMA retune in place, preserving graph history.
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].barInterval = 0.1; }),
+             (Needs{.barCadence = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].barEmaPeriod = 5; }),
+             (Needs{.barCadence = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) {
+                 c.panel[1].barInterval = 0.1;
+                 c.panel[0].overlayText = true;
+             }),
+             (Needs{.restyle = true, .barCadence = true}));
     // Moving secondary text in or out of the graph is applied in place.
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[0].overlayText = true; }),
              (Needs{.restyle = true}));
@@ -1123,6 +1157,7 @@ int main() {
     testTolerantParsing();
     testUptimeIconOption();
     testPanelTextOverlay();
+    testFastBarConfig();
     testStrictAndLenientFailures();
     testEnumAndLengthParsing();
     testThemes();

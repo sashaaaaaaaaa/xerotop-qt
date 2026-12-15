@@ -470,9 +470,15 @@ void testSurfaceWiring() {
     check(middleFrame.blue() > 200 && middleFrame.red() < 40,
           "slider selects the sprite frame for the current fraction");
     meter.setValue(75.0);
-    const QColor lastFrame = pixel(render(meter), 60, 4);
-    check(lastFrame.red() > 200 && lastFrame.green() > 200,
+    // gkrellm frame mapping: frame 0 only at zero, the last frame only at full
+    // scale, proportional frames in between (4 frames -> red at 75%).
+    const QColor advanced = pixel(render(meter), 59, 4);
+    check(advanced.blue() > 200 && advanced.red() < 40,
           "slider sprite frame and position advance with the value");
+    meter.setValue(100.0);
+    const QColor lastFrame = pixel(render(meter), 76, 4);
+    check(lastFrame.red() > 200 && lastFrame.green() > 200,
+          "slider uses the last sprite frame at full scale");
 
     // Panel surface sits behind the panel contents.
     auto *panel = xerotop::panelBox();

@@ -129,6 +129,15 @@ struct PanelConfig {
     std::string kind; // TOML key is `type`
 
     double interval = 1.0;
+    /// Optional GKrellM-style fast CPU bar: bar and reading refresh at this
+    /// interval (seconds, may be fractional) while the chart still uses
+    /// `interval`; the bar krell is EMA-smoothed, the reading is the raw sample.
+    /// Unset keeps the current shared-cadence behavior.
+    /// Currently only the `cpu` panel kind uses it.
+    std::optional<double> barInterval;
+    /// EMA period for the optional fast bar (weight = 2 / (period + 1)).
+    /// Unset or <= 1 means no smoothing.
+    std::optional<int> barEmaPeriod;
     bool graph = true;
     bool showCapacity = true;
     bool showDiskTotal = false;

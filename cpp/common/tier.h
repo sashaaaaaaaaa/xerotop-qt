@@ -18,6 +18,9 @@ struct Needs {
     bool mail = false;
     bool header = false;
     bool smooth = false;
+    /// CPU bar cadence/EMA settings changed; retune the panel's fast bar timer
+    /// without rebuilding panels or dropping graph history.
+    bool barCadence = false;
     bool themeSync = false;
     bool full = false;
 

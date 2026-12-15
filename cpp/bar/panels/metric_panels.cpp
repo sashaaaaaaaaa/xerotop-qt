@@ -14,12 +14,14 @@
 #include <QProcess>
 #include <QResizeEvent>
 #include <QString>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
 #include "metrics/metrics.h"
 #include "metrics/temp_sampler.h"
 #include "panel_util.h"
+#include "platform/power.h"
 #include "sensors.h"
 #include "widgets/meter_widgets.h"
 
@@ -282,24 +284,96 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
 
     auto cores = std::make_shared<metrics::CpuCores>();
     const int target = config.core;
+    const auto busyFor = [target](const std::vector<double> &samples) {
+        if (target < 0) {
+            const double count = static_cast<double>(std::max<std::size_t>(1, samples.size()));
+            double busy = 0.0;
+            for (double sample : samples)
+                busy += sample;
+            return busy / count;
+        }
+        return static_cast<std::size_t>(target) < samples.size()
+                   ? samples[static_cast<std::size_t>(target)]
+                   : 0.0;
+    };
+
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
     panel.setBarVisible = [bar](bool on) { if (bar) bar->setVisible(on); };
-    panel.update = [cores, value, graph, bar, target] {
-        const std::vector<double> samples = cores->sample();
-        double busy = 0.0;
-        if (target < 0) {
-            const double count = static_cast<double>(std::max<std::size_t>(1, samples.size()));
-            for (double sample : samples)
-                busy += sample;
-            busy /= count;
-        } else if (static_cast<std::size_t>(target) < samples.size()) {
-            busy = samples[static_cast<std::size_t>(target)];
+    value->setText(percentText(0.0));
+
+    // Optional GKrellM-style split cadence: the bar and its reading sample the
+    // CPU at `bar_interval` with an EMA-smoothed krell, while the chart keeps
+    // the panel's normal `interval`. A separate sampler keeps the two windows
+    // independent, just as gkrellm reads every tick but stores chart data once
+    // a second. Nothing is created (or waking) unless the option is set.
+    struct BarCadence {
+        double interval = 0.0;
+        int emaPeriod = 3;
+    };
+    auto cadence = std::make_shared<BarCadence>();
+    auto fastCores = std::make_shared<std::optional<metrics::CpuCores>>();
+    auto smoother = std::make_shared<metrics::KrellSmoother>(3);
+    auto *barTimer = new QTimer(root);
+    barTimer->setTimerType(Qt::CoarseTimer);
+    const double powerMultiplier =
+        std::max(1.0, context.config.power.batteryIntervalMultiplier);
+
+    int ticksToPowerCheck = 0;
+    const auto fastTick = [=]() mutable {
+        // Slow the fast bar on battery just like every other panel interval.
+        // Checking power state once a second keeps the 10 Hz path out of /sys.
+        if (--ticksToPowerCheck <= 0) {
+            ticksToPowerCheck = std::max(1, static_cast<int>(std::ceil(1.0 / cadence->interval)));
+            const double seconds = cadence->interval * (onBattery() ? powerMultiplier : 1.0);
+            const int ms = std::max(50, static_cast<int>(std::ceil(seconds * 1000.0)));
+            if (barTimer->interval() != ms)
+                barTimer->setInterval(ms);
         }
+
+        if (!*fastCores)
+            fastCores->emplace();
+        const double busy = busyFor((*fastCores)->sample());
+        const double shown = smoother->update(busy);
         value->setText(percentText(busy));
         if (bar)
-            bar->setValue(busy);
+            bar->setValue(shown);
+    };
+    QObject::connect(barTimer, &QTimer::timeout, root, fastTick);
+
+    const auto refreshCadence = [=](const PanelConfig &pc) {
+        const double requested = pc.barInterval.value_or(0.0);
+        cadence->interval = requested > 0.0 ? std::max(0.05, requested) : 0.0;
+        cadence->emaPeriod = pc.barEmaPeriod.value_or(3);
+        smoother->setPeriod(cadence->emaPeriod);
+        if (cadence->interval <= 0.0) {
+            barTimer->stop();
+            fastCores->reset(); // don't carry a stale delta across a long pause
+            smoother->reset();
+            return;
+        }
+        if (!barTimer->isActive()) {
+            fastCores->reset();
+            smoother->reset();
+        }
+        const double seconds = cadence->interval * (onBattery() ? powerMultiplier : 1.0);
+        barTimer->setInterval(std::max(50, static_cast<int>(std::ceil(seconds * 1000.0))));
+        if (!barTimer->isActive())
+            barTimer->start();
+    };
+    panel.refreshBarCadence = refreshCadence;
+    refreshCadence(config);
+
+    panel.update = [cores, value, graph, bar, target, cadence, busyFor] {
+        const double busy = busyFor(cores->sample());
+        // In fast mode the bar/readout are owned by the fast timer, so don't
+        // replace them with the coarser chart average here.
+        if (cadence->interval <= 0.0) {
+            value->setText(percentText(busy));
+            if (bar)
+                bar->setValue(busy);
+        }
         if (graph)
             graph->push({busy});
     };

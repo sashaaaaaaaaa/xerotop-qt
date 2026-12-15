@@ -85,6 +85,8 @@ PanelConfig parsePanelFields(const toml::table &table, std::string_view prefix,
     Reader r(table, diagnostics, std::string(prefix), strict);
     panel.kind = r.string("type", panel.kind);
     panel.interval = r.number("interval", panel.interval);
+    panel.barInterval = r.optionalNumber("bar_interval");
+    panel.barEmaPeriod = r.optionalInt("bar_ema_period");
     panel.graph = r.boolean("graph", panel.graph);
     panel.showCapacity = r.boolean("show_capacity", panel.showCapacity);
     panel.showDiskTotal = r.boolean("show_disk_total", panel.showDiskTotal);
@@ -565,6 +567,10 @@ toml::table toToml(const PanelConfig &panel) {
     toml::table table;
     table.insert("type", panel.kind);
     table.insert("interval", panel.interval);
+    if (panel.barInterval)
+        table.insert("bar_interval", *panel.barInterval);
+    if (panel.barEmaPeriod)
+        table.insert("bar_ema_period", static_cast<std::int64_t>(*panel.barEmaPeriod));
     table.insert("graph", panel.graph);
     table.insert("show_capacity", panel.showCapacity);
     table.insert("show_disk_total", panel.showDiskTotal);

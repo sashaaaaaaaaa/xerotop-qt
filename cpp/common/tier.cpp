@@ -15,9 +15,9 @@ bool headerCommandsOnly(const std::vector<HeaderButton> &a,
     return true;
 }
 
-/// A panel edit that only moves secondary text in or out of the graph, or
-/// toggles the CPU usage bar, can be applied in place without rebuilding the
-/// panel and dropping graph history.
+/// A panel edit that only moves secondary text in or out of the graph, toggles
+/// the CPU usage bar, or retunes the optional fast bar can be applied in place
+/// without rebuilding the panel and dropping graph history.
 bool panelInPlaceOnly(const std::vector<PanelConfig> &a,
                       const std::vector<PanelConfig> &b) {
     if (a.size() != b.size())
@@ -29,10 +29,33 @@ bool panelInPlaceOnly(const std::vector<PanelConfig> &a,
         right.overlayText.reset();
         left.showBar.reset();
         right.showBar.reset();
+        left.barInterval.reset();
+        right.barInterval.reset();
+        left.barEmaPeriod.reset();
+        right.barEmaPeriod.reset();
         if (!(left == right))
             return false;
     }
     return true;
+}
+
+bool barCadenceChanged(const std::vector<PanelConfig> &a,
+                       const std::vector<PanelConfig> &b) {
+    if (a.size() != b.size())
+        return false; // a structural change already forces a full rebuild
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].barInterval != b[i].barInterval || a[i].barEmaPeriod != b[i].barEmaPeriod)
+            return true;
+    }
+    return false;
+}
+
+std::vector<PanelConfig> withoutCadence(std::vector<PanelConfig> panels) {
+    for (PanelConfig &panel : panels) {
+        panel.barInterval.reset();
+        panel.barEmaPeriod.reset();
+    }
+    return panels;
 }
 
 } // namespace
@@ -121,10 +144,16 @@ Needs needs(const Config &oldConfig, const Theme &oldTheme, const Config &newCon
         !(oldConfig.actions == newConfig.actions))
         result.full = true;
 
+    if (barCadenceChanged(oldConfig.panel, newConfig.panel))
+        result.barCadence = true;
+
     if (!(oldConfig.panel == newConfig.panel)) {
-        if (panelInPlaceOnly(oldConfig.panel, newConfig.panel))
-            result.restyle = true;
-        else
+        if (panelInPlaceOnly(oldConfig.panel, newConfig.panel)) {
+            // Only cadence changed? It has its own light-apply tier; otherwise
+            // the in-place overlay/bar-visibility edit still needs a restyle.
+            if (withoutCadence(oldConfig.panel) != withoutCadence(newConfig.panel))
+                result.restyle = true;
+        } else
             result.full = true;
     }
 

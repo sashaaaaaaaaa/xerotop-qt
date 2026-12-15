@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -634,6 +635,49 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
                                   });
         barCheck->setToolTip(QObject::tr(
             "Draw a horizontal CPU usage bar below the graph (GKrellM-style level meter)."));
+
+        addSection(form, QObject::tr("GKrellM-style fast bar (optional)"));
+        const QString barIntervalPath = panelPath(index, QStringLiteral("bar_interval"));
+        const bool fastBarOn = window->doc().getDouble(barIntervalPath.toStdString(), 0.0) > 0.0;
+        auto *fastCheck = addCheck(
+            form, QObject::tr("Update bar independently of the chart"), fastBarOn,
+            [window, barIntervalPath](bool on) {
+                if (on)
+                    window->doc().setDouble(barIntervalPath.toStdString(), 0.1);
+                else
+                    window->doc().erase(barIntervalPath.toStdString());
+                window->markDirty(QStringLiteral("panel"));
+            });
+        fastCheck->setToolTip(QObject::tr(
+            "GKrellM behavior: refresh the bar and reading at a fast interval while the chart "
+            "keeps the panel interval. Sample deltas drive an EMA-smoothed krell."));
+        auto *intervalSpin = addDoubleSpin(
+            form, QObject::tr("Bar update interval"),
+            window->doc().getDouble(barIntervalPath.toStdString(), 0.1), 0.05, 10.0, 0.05, 2,
+            QObject::tr(" s"), [window, barIntervalPath](double value) {
+                window->doc().setDouble(barIntervalPath.toStdString(), value);
+                window->markDirty(QStringLiteral("panel"));
+            });
+        intervalSpin->setEnabled(fastBarOn);
+        QObject::connect(fastCheck, &QCheckBox::toggled, intervalSpin,
+                         [intervalSpin](bool on) { intervalSpin->setEnabled(on); });
+
+        const QString emaPath = panelPath(index, QStringLiteral("bar_ema_period"));
+        auto *emaSpin = addSpin(
+            form, QObject::tr("Krell EMA period (0/1 = raw)"),
+            static_cast<int>(window->doc().getInt(emaPath.toStdString(), 3)), 0, 20, {},
+            [window, emaPath](int value) {
+                if (value == 3)
+                    window->doc().erase(emaPath.toStdString());
+                else
+                    window->doc().setInt(emaPath.toStdString(), value);
+                window->markDirty(QStringLiteral("panel"));
+            });
+        emaSpin->setToolTip(QObject::tr(
+            "Weight 2/(period+1). GKrellM's panel default is 3; 0 or 1 disables smoothing."));
+        emaSpin->setEnabled(fastBarOn);
+        QObject::connect(fastCheck, &QCheckBox::toggled, emaSpin,
+                         [emaSpin](bool on) { emaSpin->setEnabled(on); });
     } else if (kind == QLatin1String("uptime")) {
         addCheck(form, QObject::tr("Show icon"),
                  window->doc().getBool(

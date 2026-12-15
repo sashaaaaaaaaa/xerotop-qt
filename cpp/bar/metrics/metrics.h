@@ -14,6 +14,27 @@
 
 namespace xerotop::metrics {
 
+/// GKrellM-compatible exponential moving average for krell positions.
+/// Mirrors `exp_MA()` in gkrellm's src/krell.c: weight = 2/(period+1), with
+/// instant settle at zero/full scale and a fast liftoff from zero.
+class KrellSmoother {
+public:
+    explicit KrellSmoother(int period = 3);
+
+    /// Feed a reading (clamped to [0, fullScale]) and return the smoothed value.
+    double update(double reading, double fullScale = 100.0);
+    void setPeriod(int period);
+    void reset();
+
+    int period() const { return m_period; }
+    double value() const { return m_ema; }
+
+private:
+    int m_period;
+    double m_ema = 0.0;
+    double m_lastReading = 0.0;
+};
+
 /// Per-core CPU busy %, from the `cpuN` lines of /proc/stat.
 class CpuCores {
 public:

@@ -150,6 +150,41 @@ void setSwitchAll(snd_mixer_elem_t *elem, int on) {
 
 // ---- cpu ------------------------------------------------------------------
 
+KrellSmoother::KrellSmoother(int period) : m_period(period) {}
+
+void KrellSmoother::setPeriod(int period) {
+    if (period == m_period)
+        return;
+    m_period = period;
+    reset();
+}
+
+void KrellSmoother::reset() {
+    m_ema = 0.0;
+    m_lastReading = 0.0;
+}
+
+double KrellSmoother::update(double reading, double fullScale) {
+    reading = std::clamp(reading, 0.0, fullScale);
+
+    // Settle instantly at the extremes, and lift off without lag from zero —
+    // exactly the special cases gkrellm applies before its EMA math.
+    if ((reading == 0.0 && m_lastReading == 0.0) ||
+        (reading >= fullScale && m_lastReading >= fullScale)) {
+        m_ema = reading;
+    } else if (m_lastReading == 0.0) {
+        m_ema = reading;
+    } else if (m_period <= 1) {
+        m_ema = reading;
+    } else {
+        const double weight = 2.0 / (m_period + 1.0);
+        m_ema += weight * (reading - m_ema);
+        m_ema = std::clamp(m_ema, 0.0, fullScale);
+    }
+    m_lastReading = reading;
+    return m_ema;
+}
+
 CpuCores::CpuCores() : m_prev(raw()) {}
 
 std::vector<std::pair<std::uint64_t, std::uint64_t>> CpuCores::raw() {

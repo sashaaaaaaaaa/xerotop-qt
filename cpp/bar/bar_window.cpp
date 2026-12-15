@@ -704,6 +704,13 @@ void BarWindow::onControllerChanged() {
                 panel.setSmooth(smooth);
         }
     }
+    if (needs.barCadence) {
+        const Config &config = m_controller->config();
+        for (Panel &panel : m_panels) {
+            if (panel.refreshBarCadence && panel.configIndex < config.panel.size())
+                panel.refreshBarCadence(config.panel[panel.configIndex]);
+        }
+    }
     // themeSync is driven by the app-level theme switcher (Phase 5).
 }
 

@@ -29,6 +29,28 @@ bool near(const std::string &actual, const char *expected) {
 int main() {
     using namespace xerotop::metrics;
 
+    // GKrellM-style krell smoothing: raw at period <= 1, instant at the
+    // extremes, and a proportional step toward a changed reading otherwise.
+    {
+        KrellSmoother raw(1);
+        check(raw.update(25.0) == 25.0, "ema period 1 is raw");
+        check(raw.update(75.0) == 75.0, "ema period 1 tracks each reading");
+    }
+    {
+        KrellSmoother ema(3);
+        check(ema.update(0.0) == 0.0, "ema settles at zero");
+        check(ema.update(100.0) == 100.0, "ema lifts off instantly from zero");
+        check(ema.update(100.0) == 100.0, "ema settles at full scale");
+        ema.reset();
+        check(ema.update(50.0) == 50.0, "ema reset lifts off at the reading");
+        check(std::abs(ema.update(50.0) - 50.0) < 1e-9, "ema holds a steady reading");
+        const double moved = ema.update(100.0);
+        check(moved > 50.0 && moved < 100.0, "ema moves gradually toward a change");
+        check(ema.update(200.0) <= 100.0, "ema clamps readings to full scale");
+        ema.setPeriod(1);
+        check(ema.update(10.0) == 10.0, "ema period change resets to raw mode");
+    }
+
     // Rate formatting boundaries.
     check(near(formatKbps(0.0, false), "0"), "fmt_kbps raw zero");
     check(near(formatKbps(9999.4, false), "9999"), "fmt_kbps raw integer");
