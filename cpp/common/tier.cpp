@@ -15,10 +15,11 @@ bool headerCommandsOnly(const std::vector<HeaderButton> &a,
     return true;
 }
 
-/// A panel edit that only moves secondary text in or out of the graph can be
-/// applied in place, without rebuilding the panel and dropping graph history.
-bool panelTextOverlayOnly(const std::vector<PanelConfig> &a,
-                          const std::vector<PanelConfig> &b) {
+/// A panel edit that only moves secondary text in or out of the graph, or
+/// toggles the CPU usage bar, can be applied in place without rebuilding the
+/// panel and dropping graph history.
+bool panelInPlaceOnly(const std::vector<PanelConfig> &a,
+                      const std::vector<PanelConfig> &b) {
     if (a.size() != b.size())
         return false;
     for (std::size_t i = 0; i < a.size(); ++i) {
@@ -26,6 +27,8 @@ bool panelTextOverlayOnly(const std::vector<PanelConfig> &a,
         PanelConfig right = b[i];
         left.overlayText.reset();
         right.overlayText.reset();
+        left.showBar.reset();
+        right.showBar.reset();
         if (!(left == right))
             return false;
     }
@@ -119,7 +122,7 @@ Needs needs(const Config &oldConfig, const Theme &oldTheme, const Config &newCon
         result.full = true;
 
     if (!(oldConfig.panel == newConfig.panel)) {
-        if (panelTextOverlayOnly(oldConfig.panel, newConfig.panel))
+        if (panelInPlaceOnly(oldConfig.panel, newConfig.panel))
             result.restyle = true;
         else
             result.full = true;

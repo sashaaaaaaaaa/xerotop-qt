@@ -270,12 +270,22 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     if (graph)
         layout->addWidget(graph);
 
+    auto *bar = new BarMeter(meterHeight(context.config, context.theme), 100.0,
+                             context.theme.palette().green);
+    bar->setProperty("colorRole", QStringLiteral("green"));
+    bar->setThemeStyle(context.theme);
+    bar->setThemeAssets(context.assets);
+    meterFill(bar, context.horizontal);
+    layout->addWidget(bar);
+    bar->setVisible(config.showBar.value_or(false));
+
     auto cores = std::make_shared<metrics::CpuCores>();
     const int target = config.core;
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
-    panel.update = [cores, value, graph, target] {
+    panel.setBarVisible = [bar](bool on) { if (bar) bar->setVisible(on); };
+    panel.update = [cores, value, graph, bar, target] {
         const std::vector<double> samples = cores->sample();
         double busy = 0.0;
         if (target < 0) {
@@ -287,6 +297,8 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
             busy = samples[static_cast<std::size_t>(target)];
         }
         value->setText(percentText(busy));
+        if (bar)
+            bar->setValue(busy);
         if (graph)
             graph->push({busy});
     };

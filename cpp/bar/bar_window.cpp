@@ -330,10 +330,13 @@ void BarWindow::applyThemeStyles() {
 void BarWindow::applyPanelOptions() {
     const Config &config = m_controller->config();
     for (Panel &panel : m_panels) {
-        if (!panel.setTextOverlay || panel.configIndex >= config.panel.size())
+        if (panel.configIndex >= config.panel.size())
             continue;
-        panel.setTextOverlay(
-            config.panel[panel.configIndex].overlayText.value_or(false));
+        const PanelConfig &pc = config.panel[panel.configIndex];
+        if (panel.setTextOverlay)
+            panel.setTextOverlay(pc.overlayText.value_or(false));
+        if (panel.setBarVisible)
+            panel.setBarVisible(pc.showBar.value_or(false));
     }
 }
 

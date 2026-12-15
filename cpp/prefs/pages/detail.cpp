@@ -618,13 +618,22 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
             "On: the GPU reading is painted at the bottom left of the chart. Off: it sits "
             "below the chart."));
     } else if (kind == QLatin1String("cpu")) {
-        const QString path = panelPath(index, QStringLiteral("core"));
+        const QString corePath = panelPath(index, QStringLiteral("core"));
         addSpin(form, QObject::tr("Core (-1 = all, 0 = CPU0, 1 = CPU1, …)"),
-                static_cast<int>(window->doc().getInt(path.toStdString(), -1)), -1, 255, {},
-                [window, path](int value) {
-                    window->doc().setInt(path.toStdString(), value);
+                static_cast<int>(window->doc().getInt(corePath.toStdString(), -1)), -1, 255, {},
+                [window, corePath](int value) {
+                    window->doc().setInt(corePath.toStdString(), value);
                     window->markDirty(QStringLiteral("panel"));
                 });
+        const QString barPath = panelPath(index, QStringLiteral("show_bar"));
+        auto *barCheck = addCheck(form, QObject::tr("Show usage bar below graph"),
+                                  window->doc().getBool(barPath.toStdString(), false),
+                                  [window, barPath](bool on) {
+                                      window->doc().setBool(barPath.toStdString(), on);
+                                      window->markDirty(QStringLiteral("panel"));
+                                  });
+        barCheck->setToolTip(QObject::tr(
+            "Draw a horizontal CPU usage bar below the graph (GKrellM-style level meter)."));
     } else if (kind == QLatin1String("uptime")) {
         addCheck(form, QObject::tr("Show icon"),
                  window->doc().getBool(

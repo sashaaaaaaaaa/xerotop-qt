@@ -102,6 +102,7 @@ PanelConfig parsePanelFields(const toml::table &table, std::string_view prefix,
     panel.showLabel = r.boolean("show_label", panel.showLabel);
     panel.overlayText = r.optionalBool("overlay_text");
     panel.showIcon = r.optionalBool("show_icon");
+    panel.showBar = r.optionalBool("show_bar");
     panel.graphHeight = r.optionalInt("graph_height");
     panel.graphWindow = r.optionalNumber("graph_window");
     panel.graphWidth = r.optionalInt("graph_width");
@@ -582,6 +583,8 @@ toml::table toToml(const PanelConfig &panel) {
         table.insert("overlay_text", *panel.overlayText);
     if (panel.showIcon)
         table.insert("show_icon", *panel.showIcon);
+    if (panel.showBar)
+        table.insert("show_bar", *panel.showBar);
     if (panel.graphHeight)
         table.insert("graph_height", *panel.graphHeight);
     if (panel.graphWindow)
@@ -777,6 +780,7 @@ date_format = "%a %d %b"
 type = "cpu"
 interval = 2
 graph = true
+# show_bar = true     # horizontal usage bar below the graph (optional)
 # graph_height = 24  # px (optional)
 # graph_window = 60  # seconds of history shown (optional)
 # graph_width  = 80  # px, horizontal bars only (fixed so values can't resize it)

@@ -148,6 +148,8 @@ struct PanelConfig {
     std::optional<bool> overlayText;
     /// Uptime only: hide the glyph and centre the value. Unset keeps the icon.
     std::optional<bool> showIcon;
+    /// CPU only: show a horizontal usage bar below the graph. Unset keeps it off.
+    std::optional<bool> showBar;
     std::optional<int> graphHeight;
     std::optional<double> graphWindow;
     std::optional<int> graphWidth;

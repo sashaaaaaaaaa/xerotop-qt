@@ -28,6 +28,8 @@ struct Panel {
     std::function<void(bool)> setSmooth;
     /// Move secondary text in or out of the graph without rebuilding the panel.
     std::function<void(bool)> setTextOverlay;
+    /// Show or hide the CPU usage bar without rebuilding the panel.
+    std::function<void(bool)> setBarVisible;
     /// Re-measure width-dependent rows after a font/theme or bar-thickness edit.
     /// Called from the light apply tiers so width-aware panels adapt without a
     /// rebuild (which would drop graph history). Must be idempotent.
