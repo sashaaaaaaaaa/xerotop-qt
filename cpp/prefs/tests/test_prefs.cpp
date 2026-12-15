@@ -839,8 +839,8 @@ StylePanel missing-dot
     CHECK(std::filesystem::exists(themesDir() / "gkrellm-copy" / "theme.toml"));
     CHECK(!importGkrellmTheme(gkrellmSource.string(), std::string("bad/name")).ok);
 
-    // A theme with no gkrellmrc still inherits gkrellm's base-theme text
-    // defaults (not xerotop's palette and not the built-in no-theme look).
+    // A theme with no gkrellmrc still inherits gkrellm's base-theme text and
+    // chart defaults (not xerotop's palette and not the built-in no-theme look).
     const std::filesystem::path gkrellmSparse = gkrellmRoot / "Sparse";
     std::filesystem::create_directories(gkrellmSparse, error);
     const ThemeImportResult sparseGkrellm = importGkrellmTheme(gkrellmSparse.string());
@@ -850,6 +850,13 @@ StylePanel missing-dot
     CHECK_EQ(sparseGkrellmTheme.foreground, std::string("#ffeac4"));
     CHECK_EQ(sparseGkrellmTheme.muted, std::string("#f5deb3"));
     CHECK_EQ(sparseGkrellmTheme.clock, std::string("#ffeac4"));
+    CHECK_EQ(sparseGkrellmTheme.green, std::string("#10d3d3"));
+    CHECK_EQ(sparseGkrellmTheme.cyan, std::string("#10d3d3"));
+    CHECK_EQ(sparseGkrellmTheme.amber, std::string("#f4ac4a"));
+    CHECK_EQ(sparseGkrellmTheme.red, std::string("#f4ac4a"));
+    CHECK_EQ(sparseGkrellmTheme.violet, std::string("#82bf8e"));
+    CHECK_EQ(sparseGkrellmTheme.ledOn, std::string("#28d7d7"));
+    CHECK_EQ(sparseGkrellmTheme.graph.fillOpacity, 1.0);
     CHECK(!sparseGkrellmTheme.surfaces.hasAny());
     CHECK(sparseGkrellm.notes.empty());
     CHECK(sparseGkrellm.caveats.empty());
@@ -1209,6 +1216,22 @@ StyleMeter mem.transparency = 3
     CHECK(defaultExpandTheme.surfaces.meterIndicator.has_value());
     if (defaultExpandTheme.surfaces.meterIndicator)
         CHECK_EQ(defaultExpandTheme.surfaces.meterIndicator->frames, 2);
+
+    // No chart scalars but textured data images: sample the data textures for
+    // graph colours (closer than gkrellm's cyan base default) and keep the base
+    // default for the side that has no texture.
+    const std::filesystem::path gkrellmData = gkrellmRoot / "Data Textured";
+    std::filesystem::create_directories(gkrellmData, error);
+    writeArt(gkrellmData / "data_in.png", 8, 4, qRgb(0x3d, 0xae, 0xe6));
+    const ThemeImportResult dataImported = importGkrellmTheme(gkrellmData.string());
+    CHECK(dataImported.ok);
+    const Theme dataTheme = resolveTheme("data-textured");
+    CHECK_EQ(dataTheme.green, std::string("#3daee6"));
+    CHECK_EQ(dataTheme.cyan, std::string("#3daee6"));
+    // No data_out texture and no scalar -> gkrellm base out colour.
+    CHECK_EQ(dataTheme.amber, std::string("#f4ac4a"));
+    CHECK_EQ(dataTheme.red, std::string("#f4ac4a"));
+    CHECK_EQ(dataTheme.graph.fillOpacity, 1.0);
 
     // ---- floating placement ----------------------------------------------
     // The bar owns its placement and persists a drag itself. Prefs rebases

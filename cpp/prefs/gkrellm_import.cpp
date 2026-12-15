@@ -418,23 +418,6 @@ void applyPalette(Theme &theme, const GkrellmStyles &styles) {
     addShadow("clock", clockText ? &*clockText : (meterText ? &*meterText : nullptr));
 }
 
-void applyGraphColors(Theme &theme, const RcData &data) {
-    const auto in = scalarColor(data, "chart_in_color");
-    const auto out = scalarColor(data, "chart_out_color");
-    if (!in && !out)
-        return;
-    const std::string inColor = in ? *in : *out;
-    const std::string outColor = out ? *out : *in;
-    theme.green = inColor;
-    theme.cyan = inColor;
-    theme.amber = outColor;
-    theme.red = outColor;
-    theme.violet = blendColors(inColor, outColor);
-    theme.ledOn = lightenHex(inColor, 0.10);
-    // gkrellm fills the area under the plot solid; xerotop's default 0.35 is a
-    // lighter look that would wash out the imported chart colours.
-    theme.graph.fillOpacity = 1.0;
-}
 
 struct FoundImage {
     std::string relative;
@@ -528,6 +511,39 @@ std::optional<ImageSample> sampleImage(const fs::path &source, const std::string
                        sumAlpha / count};
 }
 
+std::optional<std::string> sampleDataColor(const fs::path &source, const char *name) {
+    // gkrellm draws chart traces by sampling these textured data images; there
+    // is no single solid colour. A mean sample gives a representative colour
+    // for xerotop's solid traces (far better than the cyan base default).
+    const auto found = findImage(source, {}, name);
+    if (!found)
+        return std::nullopt;
+    const auto sample = sampleImage(source, found->relative);
+    if (!sample || sample->alpha <= 0.0)
+        return std::nullopt;
+    return sample->color.name(QColor::HexRgb).toStdString();
+}
+
+void applyGraphColors(Theme &theme, const RcData &data, const fs::path &source) {
+    const auto in = scalarColor(data, "chart_in_color");
+    const auto out = scalarColor(data, "chart_out_color");
+    const auto inData = in ? std::nullopt : sampleDataColor(source, "data_in");
+    const auto outData = out ? std::nullopt : sampleDataColor(source, "data_out");
+    // gkrellm resolves missing colours against its base theme (src/config.c);
+    // prefer an explicit scalar, then the theme's data texture colour, then the
+    // base default (not xerotop's palette).
+    const std::string inColor = in ? *in : inData.value_or("#10d3d3");
+    const std::string outColor = out ? *out : outData.value_or("#f4ac4a");
+    theme.green = inColor;
+    theme.cyan = inColor;
+    theme.amber = outColor;
+    theme.red = outColor;
+    theme.violet = blendColors(inColor, outColor);
+    theme.ledOn = lightenHex(inColor, 0.10);
+    // gkrellm fills the area under the plot solid; xerotop's default 0.35 is a
+    // lighter look that would wash out the imported chart colours.
+    theme.graph.fillOpacity = 1.0;
+}
 /// gkrellm monitor directories in mapping order and the xerotop panel kind each
 /// one feeds. `net`/`inet` and `clock`/`host` share a kind; the earlier entry
 /// wins, so net art beats inet art and clock art beats host art.
@@ -1184,7 +1200,7 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
     Theme theme = defaultTheme();
     theme.surfaces = ThemeSurfaces{};
     applyPalette(theme, styles);
-    applyGraphColors(theme, styles.themeData());
+    applyGraphColors(theme, styles.themeData(), source);
 
     std::set<std::string> notes = collectNotes(source, styles.themeData());
     std::set<std::string> assets;
