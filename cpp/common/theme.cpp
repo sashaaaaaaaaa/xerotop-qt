@@ -598,6 +598,14 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
                 const std::string kind = name.substr(11);
                 if (auto surface = parseSurface(name))
                     theme.surfaces.panelIcons.insert_or_assign(kind, std::move(*surface));
+            } else if (name.rfind("meter_track_", 0) == 0) {
+                const std::string kind = name.substr(12);
+                if (auto surface = parseSurface(name))
+                    theme.surfaces.meterTrackByKind.insert_or_assign(kind, std::move(*surface));
+            } else if (name.rfind("meter_indicator_", 0) == 0) {
+                const std::string kind = name.substr(16);
+                if (auto surface = parseSurface(name))
+                    theme.surfaces.meterIndicatorByKind.insert_or_assign(kind, std::move(*surface));
             } else if (name.rfind("panel_", 0) == 0 && name != "panel_bg") {
                 const std::string kind = name.substr(6);
                 if (auto surface = parseSurface(name))
@@ -659,6 +667,14 @@ std::vector<const ThemeSurface *> ThemeSurfaces::all() const {
     if (top)
         out.push_back(&top->surface);
     for (const auto &[kind, surface] : panelByKind) {
+        (void)kind;
+        out.push_back(&surface);
+    }
+    for (const auto &[kind, surface] : meterTrackByKind) {
+        (void)kind;
+        out.push_back(&surface);
+    }
+    for (const auto &[kind, surface] : meterIndicatorByKind) {
         (void)kind;
         out.push_back(&surface);
     }
@@ -825,6 +841,10 @@ toml::table toToml(const Theme &theme) {
         }
         for (const auto &[kind, surface] : theme.surfaces.panelByKind)
             surfaces.insert("panel_" + kind, surfaceTable(surface));
+        for (const auto &[kind, surface] : theme.surfaces.meterTrackByKind)
+            surfaces.insert("meter_track_" + kind, surfaceTable(surface));
+        for (const auto &[kind, surface] : theme.surfaces.meterIndicatorByKind)
+            surfaces.insert("meter_indicator_" + kind, surfaceTable(surface));
         for (const auto &[kind, surface] : theme.surfaces.panelIcons)
             surfaces.insert("panel_icon_" + kind, surfaceTable(surface));
         table.insert("surfaces", std::move(surfaces));

@@ -6,6 +6,7 @@
 #include <chrono>
 #include <deque>
 #include <optional>
+#include <map>
 #include <vector>
 
 #include <QColor>
@@ -125,6 +126,8 @@ public:
 
     /// Apply the theme meter style, track colour and optional indicator colour.
     void setThemeStyle(const Theme &theme);
+    /// Resolve per-kind meter surfaces for this panel kind (e.g. "cpu", "memory").
+    void setPanelKind(const std::string &kind);
     /// Image-surface source; may be null (tests, flat themes).
     void setThemeAssets(ThemeAssets *assets);
     /// Optional GKrellM-style data textures per series (in/out). When present,
@@ -147,6 +150,11 @@ private:
     ThemeAssets *m_assets = nullptr;
     std::optional<ThemeSurface> m_trackSurface;
     std::optional<ThemeSurface> m_indicatorSurface;
+    std::string m_panelKind;
+    std::optional<ThemeSurface> m_globalTrackSurface;
+    std::optional<ThemeSurface> m_globalIndicatorSurface;
+    std::map<std::string, ThemeSurface> m_trackByKind;
+    std::map<std::string, ThemeSurface> m_indicatorByKind;
 };
 
 /// A row of small vertical bars — one per CPU core (conky-style), 0..100 each.

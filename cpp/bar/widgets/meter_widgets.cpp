@@ -339,12 +339,38 @@ void BarMeter::setColor(const Rgba &color) {
     update();
 }
 
+static std::optional<ThemeSurface> resolveMeterSurface(
+    const std::string &kind,
+    const std::map<std::string, ThemeSurface> &byKind,
+    const std::optional<ThemeSurface> &global) {
+    if (!kind.empty()) {
+        if (auto it = byKind.find(kind); it != byKind.end())
+            return it->second;
+    }
+    return global;
+}
+
 void BarMeter::setThemeStyle(const Theme &theme) {
     m_style = theme.meter.style;
     m_track = trackColor(theme.meter);
     m_indicator = indicatorColor(theme.meter, m_color);
-    m_trackSurface = theme.surfaces.meterTrack;
-    m_indicatorSurface = theme.surfaces.meterIndicator;
+    m_globalTrackSurface = theme.surfaces.meterTrack;
+    m_globalIndicatorSurface = theme.surfaces.meterIndicator;
+    m_trackByKind = theme.surfaces.meterTrackByKind;
+    m_indicatorByKind = theme.surfaces.meterIndicatorByKind;
+    m_trackSurface = resolveMeterSurface(m_panelKind, m_trackByKind, m_globalTrackSurface);
+    m_indicatorSurface =
+        resolveMeterSurface(m_panelKind, m_indicatorByKind, m_globalIndicatorSurface);
+    update();
+}
+
+void BarMeter::setPanelKind(const std::string &kind) {
+    if (m_panelKind == kind)
+        return;
+    m_panelKind = kind;
+    m_trackSurface = resolveMeterSurface(m_panelKind, m_trackByKind, m_globalTrackSurface);
+    m_indicatorSurface =
+        resolveMeterSurface(m_panelKind, m_indicatorByKind, m_globalIndicatorSurface);
     update();
 }
 

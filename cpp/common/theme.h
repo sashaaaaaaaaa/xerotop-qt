@@ -124,6 +124,9 @@ struct ThemeSurfaces {
     std::optional<ThemeTopBanner> top;
     /// Per-panel overrides; keys are xerotop panel kinds.
     std::map<std::string, ThemeSurface> panelByKind;
+    /// Per-kind meter surfaces; keys are xerotop panel kinds.
+    std::map<std::string, ThemeSurface> meterTrackByKind;
+    std::map<std::string, ThemeSurface> meterIndicatorByKind;
     /// Per-kind icon artwork, keyed by xerotop panel kind.
     std::map<std::string, ThemeSurface> panelIcons;
 

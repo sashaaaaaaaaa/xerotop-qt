@@ -275,6 +275,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     bar->setProperty("colorRole", QStringLiteral("green"));
     bar->setThemeStyle(context.theme);
     bar->setThemeAssets(context.assets);
+    bar->setPanelKind(context.panelKind);
     meterFill(bar, context.horizontal);
     layout->addWidget(bar);
     bar->setVisible(config.showBar.value_or(false));
@@ -399,6 +400,7 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
         capacityBar->setProperty("colorRole", QStringLiteral("cyan"));
         capacityBar->setThemeStyle(context.theme);
         capacityBar->setThemeAssets(context.assets);
+        capacityBar->setPanelKind(context.panelKind);
         meterFill(capacityBar, context.horizontal);
         capacityLabel = subLabel();
         capacityLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -827,6 +829,7 @@ MeterRowParts makeMeterRow(const PanelContext &context, const Rgba &color,
         parts.bar->setProperty("colorRole", colorRole);
     parts.bar->setThemeStyle(context.theme);
     parts.bar->setThemeAssets(context.assets);
+    parts.bar->setPanelKind(context.panelKind);
     parts.value = panelLabel(QStringLiteral("--"), "value");
     parts.value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     parts.value->setMinimumWidth(
@@ -1221,12 +1224,14 @@ std::optional<Panel> buildSensors(const PanelConfig &config, const PanelContext 
             // Sensor rows carry explicit colors; do not recolor on theme switch.
             entry.bar->setThemeStyle(context.theme);
             entry.bar->setThemeAssets(context.assets);
+            entry.bar->setPanelKind(context.panelKind);
             meterFill(entry.bar, context.horizontal);
         } else if (kind != SensorRowKind::Voltage) {
             entry.bar = new BarMeter(meterHeight(context.config, context.theme), 100.0, color);
             // Sensor rows carry explicit colors; do not recolor on theme switch.
             entry.bar->setThemeStyle(context.theme);
             entry.bar->setThemeAssets(context.assets);
+            entry.bar->setPanelKind(context.panelKind);
             meterFill(entry.bar, context.horizontal);
         }
 

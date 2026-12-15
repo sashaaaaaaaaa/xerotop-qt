@@ -1113,18 +1113,24 @@ StyleMeter *.krell_expand = bar-mode
     if (artTheme.surfaces.frameRight)
         CHECK_EQ(artTheme.surfaces.frameRight->image, std::string("frame_right.xpm"));
 
-    // The vertical krell sheet slices along y; frames follow krell_depth and
-    // the bar-mode expand selects the hard-edged meter.
-    const auto indicator = artTheme.surfaces.meterIndicator;
-    CHECK(indicator.has_value());
-    if (indicator) {
-        CHECK_EQ(indicator->image, std::string("krell_meter.png"));
-        CHECK(indicator->mode == SurfaceMode::Stretch);
-        CHECK(indicator->frameAxis == FrameAxis::Vertical);
-        CHECK_EQ(indicator->frames, 65);
+    // Root krell_meter is meter-panel art, so it becomes per-kind meter
+    // indicators. No chart-panel krell exists, but this fixture includes
+    // krell_slider.png, which is used as the last-resort global indicator.
+    CHECK(artTheme.surfaces.meterIndicator.has_value());
+    if (artTheme.surfaces.meterIndicator)
+        CHECK_EQ(artTheme.surfaces.meterIndicator->image, std::string("krell_slider.png"));
+    const auto memIndicator = artTheme.surfaces.meterIndicatorByKind.find("memory");
+    CHECK(memIndicator != artTheme.surfaces.meterIndicatorByKind.end());
+    if (memIndicator != artTheme.surfaces.meterIndicatorByKind.end()) {
+        CHECK_EQ(memIndicator->second.image, std::string("krell_meter.png"));
+        CHECK(memIndicator->second.mode == SurfaceMode::Stretch);
+        CHECK(memIndicator->second.frameAxis == FrameAxis::Vertical);
+        CHECK_EQ(memIndicator->second.frames, 65);
     }
-    CHECK(artTheme.meter.style == MeterStyle::Krell);
-    CHECK_EQ(artTheme.metrics.meterHeight, 4);
+    // Disk is a chart monitor; it uses the global chart-panel indicator, not a
+    // meter-panel krell.
+    CHECK(artTheme.surfaces.meterIndicatorByKind.find("disk")
+          == artTheme.surfaces.meterIndicatorByKind.end());
     CHECK_EQ(artTheme.meter.trackOpacity, 0.0);
 
     // Meter monitors take bg_meter; net art beats inet, clock art beats host;
@@ -1240,6 +1246,8 @@ StyleMeter mem.transparency = 3
     CHECK_EQ(sliderTheme.metrics.meterHeight, 4);
 
     // A meter krell with no expand setting defaults to the slider/notch style.
+    // With only krell_meter art present it is imported as per-kind meter art, not
+    // as the global chart-panel indicator.
     const std::filesystem::path gkrellmDefaultExpand = gkrellmRoot / "Default Expand";
     std::filesystem::create_directories(gkrellmDefaultExpand, error);
     {
@@ -1252,9 +1260,43 @@ StyleMeter mem.transparency = 3
     CHECK(defaultExpandImported.ok);
     const Theme defaultExpandTheme = resolveTheme("default-expand");
     CHECK(defaultExpandTheme.meter.style == MeterStyle::Slider);
-    CHECK(defaultExpandTheme.surfaces.meterIndicator.has_value());
-    if (defaultExpandTheme.surfaces.meterIndicator)
-        CHECK_EQ(defaultExpandTheme.surfaces.meterIndicator->frames, 2);
+    CHECK(!defaultExpandTheme.surfaces.meterIndicator.has_value());
+    const auto defaultMem = defaultExpandTheme.surfaces.meterIndicatorByKind.find("memory");
+    CHECK(defaultMem != defaultExpandTheme.surfaces.meterIndicatorByKind.end());
+    if (defaultMem != defaultExpandTheme.surfaces.meterIndicatorByKind.end())
+        CHECK_EQ(defaultMem->second.frames, 2);
+
+    // A GTKStep-like theme: only krell_meter.png exists (no krell_panel, no
+    // cpu/krell). Meter panels get the per-kind meter indicator; the global
+    // chart-panel indicator stays unset so CPU bars use palette colors.
+    const std::filesystem::path gkrellmMeterOnly = gkrellmRoot / "Meter Only";
+    std::filesystem::create_directories(gkrellmMeterOnly, error);
+    writeArt(gkrellmMeterOnly / "krell_meter.png", 15, 12, qRgb(0xaa, 0xaa, 0xaa));
+    const ThemeImportResult meterOnlyImported = importGkrellmTheme(gkrellmMeterOnly.string());
+    CHECK(meterOnlyImported.ok);
+    const Theme meterOnly = resolveTheme("meter-only");
+    CHECK(!meterOnly.surfaces.meterIndicator.has_value());
+    const auto meterOnlyMem = meterOnly.surfaces.meterIndicatorByKind.find("memory");
+    CHECK(meterOnlyMem != meterOnly.surfaces.meterIndicatorByKind.end());
+    if (meterOnlyMem != meterOnly.surfaces.meterIndicatorByKind.end())
+        CHECK_EQ(meterOnlyMem->second.image, std::string("krell_meter.png"));
+
+    // A root krell_panel wins for the global chart-panel indicator (and does not
+    // become the meter-panel default).
+    const std::filesystem::path gkrellmPanelKrell = gkrellmRoot / "Panel Krell";
+    std::filesystem::create_directories(gkrellmPanelKrell, error);
+    writeArt(gkrellmPanelKrell / "krell_meter.png", 15, 12, qRgb(0xaa, 0xaa, 0xaa));
+    writeArt(gkrellmPanelKrell / "krell_panel.png", 5, 20, qRgb(0x00, 0xff, 0x00));
+    const ThemeImportResult panelKrellImported = importGkrellmTheme(gkrellmPanelKrell.string());
+    CHECK(panelKrellImported.ok);
+    const Theme panelKrell = resolveTheme("panel-krell");
+    CHECK(panelKrell.surfaces.meterIndicator.has_value());
+    if (panelKrell.surfaces.meterIndicator)
+        CHECK_EQ(panelKrell.surfaces.meterIndicator->image, std::string("krell_panel.png"));
+    const auto panelKrellMem = panelKrell.surfaces.meterIndicatorByKind.find("memory");
+    CHECK(panelKrellMem != panelKrell.surfaces.meterIndicatorByKind.end());
+    if (panelKrellMem != panelKrell.surfaces.meterIndicatorByKind.end())
+        CHECK_EQ(panelKrellMem->second.image, std::string("krell_meter.png"));
 
     // No chart scalars but textured data images: sample the data textures for
     // graph colours (closer than gkrellm's cyan base default) and keep the base

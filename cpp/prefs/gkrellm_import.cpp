@@ -631,12 +631,12 @@ std::optional<ScopedImage> findMonitorChart(const fs::path &source, std::string 
 }
 
 std::optional<ScopedImage> findMonitorKrell(const fs::path &source, std::string *error,
-                                            int variant = 0) {
+                                            int variant = 0, bool chartMonitors = false) {
     // Prefer the CPU monitor krell for the global indicator (the horizontal CPU
-    // bar uses it); fall back to other meter monitors only if CPU has none.
+    // bar uses it); fall back to other monitors of the requested class.
     auto scan = [&](bool cpuOnly) -> std::optional<ScopedImage> {
         for (const MonitorArt &monitor : kMonitorArt) {
-            if (monitor.chart)
+            if (monitor.chart != chartMonitors)
                 continue;
             const bool isCpu = std::string_view(monitor.dir) == "cpu";
             if (cpuOnly != isCpu)
@@ -677,8 +677,6 @@ bool hasMonitorKrell(const fs::path &source) {
     if (findImage(source, {}, "krell_mail"))
         return true;
     for (const MonitorArt &monitor : kMonitorArt) {
-        if (monitor.chart)
-            continue;
         for (const char *dir : {monitor.dir, monitor.fallback}) {
             if (dir && findImage(source, dir, "krell"))
                 return true;
@@ -898,15 +896,21 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
             notes.erase("data textures");
     }
 
-    // One global meter indicator: the root krell wins, a per-kind krell is the
-    // fallback, then the volume slider art. The scaled expand variants differ
-    // only in source cropping, so they use the same filled meter.
+    // Meter indicator mapping:
+    // - Global indicator is chart-panel krell art (root krell_panel, then a
+    //   chart monitor krell such as cpu/krell). This drives chart-panel bars
+    //   like the CPU usage bar. Root krell_meter is a meter-panel krell and must
+    //   NOT be used globally (GTKStep ships only krell_meter.png).
+    // - Per-kind meter indicators come from meter monitors (mem/swap/...) and
+    //   from root krell_meter as their default.
+    // - krell_slider is volume-slider art; use it only as a last-resort global
+    //   indicator when no chart-panel krell exists.
     std::optional<ScopedImage> indicator;
     bool sliderArt = false;
-    if (rootKrell)
-        indicator = ScopedImage{*rootKrell, "*", true};
+    if (rootPanelKrell)
+        indicator = ScopedImage{*rootPanelKrell, "*", true};
     else
-        indicator = findMonitorKrell(source, error, variant);
+        indicator = findMonitorKrell(source, error, variant, true /*chartMonitors*/);
     if (failed())
         return;
     if (!indicator && sliderKrell) {
@@ -915,7 +919,74 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
         indicator = ScopedImage{*sliderKrell, "*", true};
         sliderArt = true;
     }
-    if (hasMonitorKrell(source))
+
+    bool hasPerKindKrellArt = false;
+    // Import meter-monitor krells as per-kind meter indicators.
+    for (const MonitorArt &monitor : kMonitorArt) {
+        if (monitor.chart)
+            continue;
+        if (failed())
+            return;
+        std::optional<FoundImage> found;
+        std::string scope = monitor.dir;
+        for (const char *dir : {monitor.dir, monitor.fallback}) {
+            if (!dir)
+                continue;
+            found = findArt(source, dir, "krell", error, variant);
+            if (failed())
+                return;
+            if (found) {
+                scope = dir;
+                break;
+            }
+        }
+        if (!found)
+            continue;
+        hasPerKindKrellArt = true;
+        int depth = 1;
+        if (const auto value = styles.value("StyleMeter", scope, "krell_depth")) {
+            if (const auto parsed = parseInt(*value))
+                depth = std::clamp(*parsed, 1, 1000);
+        }
+        const auto expandValue = styles.value("StyleMeter", scope, "krell_expand");
+        const std::string expand = expandValue ? lower(trim(*expandValue)) : std::string();
+        if (expand.ends_with("-scaled"))
+            notes.insert("scaled krell");
+        ThemeSurface krell;
+        krell.image = found->relative;
+        krell.mode = SurfaceMode::Stretch;
+        krell.frames = depth;
+        krell.frameAxis = FrameAxis::Vertical;
+        theme.surfaces.meterIndicatorByKind.insert_or_assign(monitor.kind, std::move(krell));
+        keep(*found);
+    }
+    // Root krell_meter is the default for meter panels that have no per-monitor
+    // krell (e.g. GTKStep). Do not assign it globally.
+    if (rootKrellMeter) {
+        int depth = 1;
+        if (const auto value = styles.value("StyleMeter", "*", "krell_depth")) {
+            if (const auto parsed = parseInt(*value))
+                depth = std::clamp(*parsed, 1, 1000);
+        }
+        const auto expandValue = styles.value("StyleMeter", "*", "krell_expand");
+        const std::string expand = expandValue ? lower(trim(*expandValue)) : std::string();
+        if (expand.ends_with("-scaled"))
+            notes.insert("scaled krell");
+        for (const MonitorArt &monitor : kMonitorArt) {
+            if (monitor.chart)
+                continue;
+            if (theme.surfaces.meterIndicatorByKind.contains(monitor.kind))
+                continue;
+            ThemeSurface krell;
+            krell.image = rootKrellMeter->relative;
+            krell.mode = SurfaceMode::Stretch;
+            krell.frames = depth;
+            krell.frameAxis = FrameAxis::Vertical;
+            theme.surfaces.meterIndicatorByKind.insert_or_assign(monitor.kind, std::move(krell));
+        }
+        keep(*rootKrellMeter);
+    }
+    if (hasPerKindKrellArt || rootKrellMeter)
         notes.insert("per-kind krell art");
 
     if (indicator) {
@@ -952,10 +1023,29 @@ void applyArtwork(Theme &theme, const fs::path &source, const GkrellmStyles &sty
 
         const int frameHeight = std::max(1, indicator->image.size.height() / depth);
         theme.metrics.meterHeight = std::clamp(frameHeight, 2, 48);
+    } else if (rootKrellMeter) {
+        // No chart-panel krell: keep meter height sensible for imported meter
+        // krells, but leave global indicator unset so chart bars use colors.
+        int depth = 1;
+        if (const auto value = styles.value("StyleMeter", "*", "krell_depth")) {
+            if (const auto parsed = parseInt(*value))
+                depth = std::clamp(*parsed, 1, 1000);
+        }
+        const auto expandValue = styles.value("StyleMeter", "*", "krell_expand");
+        const std::string expand = expandValue ? lower(trim(*expandValue)) : std::string();
+        const bool barMode = expand == "left" || expand == "left-scaled" ||
+                             expand == "right" || expand == "right-scaled" ||
+                             expand == "bar-mode" || expand == "bar-mode-scaled";
+        theme.meter.style = barMode ? MeterStyle::Krell : MeterStyle::Slider;
+        if (expand.ends_with("-scaled"))
+            notes.insert("scaled krell");
+        const int frameHeight = std::max(1, rootKrellMeter->size.height() / depth);
+        theme.metrics.meterHeight = std::clamp(frameHeight, 2, 48);
     }
 
     if (theme.surfaces.panel || theme.surfaces.meterIndicator ||
-        !theme.surfaces.panelByKind.empty()) {
+        !theme.surfaces.panelByKind.empty() ||
+        !theme.surfaces.meterIndicatorByKind.empty()) {
         // The krell floats on the imported art instead of a painted track.
         theme.meter.trackOpacity = 0.0;
     }
