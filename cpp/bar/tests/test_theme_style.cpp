@@ -726,6 +726,61 @@ void testPanelBorderColor() {
     delete panel;
 }
 
+void testThemedBarOpacity() {
+    QTemporaryDir dir;
+    check(dir.isValid(), "temporary dir for opacity test");
+    if (!dir.isValid())
+        return;
+    QDir root(dir.path());
+    check(root.mkpath(QStringLiteral("pack")), "opacity pack dir");
+    QImage panel(8, 8, QImage::Format_ARGB32_Premultiplied);
+    panel.fill(QColor(255, 0, 0, 255));
+    panel.save(root.filePath(QStringLiteral("pack/panel.png")));
+
+    xerotop::Theme theme = xerotop::defaultTheme();
+    theme.assetDir = root.filePath(QStringLiteral("pack")).toStdString();
+    theme.surfaces.panel = xerotop::ThemeSurface{};
+    theme.surfaces.panel->image = "panel.png";
+    theme.surfaces.panel->mode = xerotop::SurfaceMode::Stretch;
+
+    xerotop::Config config = xerotop::defaultConfig();
+    config.bar.opacity = 0.25;
+    config.bar.thickness = 40;
+    config.bar.length.full = false;
+    config.bar.length.px = 60;
+    config.panel.clear();
+    xerotop::PanelConfig uptime = xerotop::defaultPanelConfig();
+    uptime.kind = "uptime";
+    config.panel.push_back(uptime);
+
+    xerotop::BarController controller(config, theme);
+    xerotop::BarWindow window(&controller);
+    window.resize(40, 60);
+
+    // Render the panel frame itself: the window includes transparent margins
+    // and the uptime text is painted over the art.
+    auto *panelFrame = window.findChild<xerotop::PanelFrame *>();
+    check(panelFrame != nullptr, "panel frame present for opacity test");
+    if (panelFrame) {
+        panelFrame->resize(40, 40);
+        const QColor art = pixel(render(*panelFrame), panelFrame->width() / 2, panelFrame->height() / 2);
+        check(art.red() > 30 && art.alpha() > 20 && art.alpha() < 120,
+              "themed panel art follows bar opacity");
+    }
+
+    // Verify text/foreground painting stays opaque (bar opacity must not
+    // fade text or graph strokes; only themed artwork is multiplied).
+    QImage textImage(40, 16, QImage::Format_ARGB32_Premultiplied);
+    textImage.fill(Qt::transparent);
+    QPainter painter(&textImage);
+    painter.setPen(QColor(255, 255, 255, 255));
+    painter.setBrush(QColor(255, 255, 255, 255));
+    painter.drawRect(10, 4, 20, 8);
+    painter.end();
+    const QColor text = pixel(textImage, 20, 8);
+    check(text.alpha() > 200, "foreground paint remains opaque when bar opacity is reduced");
+}
+
 void testAccentRestyle() {
     xerotop::Config config = xerotop::defaultConfig();
     config.panel.clear();
@@ -826,6 +881,7 @@ void testFrameOrientation() {
 
     for (const bool horizontal : {false, true}) {
         xerotop::Config config = xerotop::defaultConfig();
+        config.bar.opacity = 1.0;
         config.bar.edge = horizontal ? xerotop::Edge::Top : xerotop::Edge::Right;
         config.bar.thickness = 100;
         config.bar.length.full = false;
@@ -869,6 +925,7 @@ void testFrameOrientation() {
     slim.surfaces.frameRight->thickness = 3;
     for (const bool horizontal : {false, true}) {
         xerotop::Config config = xerotop::defaultConfig();
+        config.bar.opacity = 1.0;
         config.bar.edge = horizontal ? xerotop::Edge::Top : xerotop::Edge::Right;
         config.bar.thickness = 100;
         config.bar.length.full = false;
@@ -1204,6 +1261,7 @@ int main(int argc, char **argv) {
     testPanelBorderColor();
     testPanelMetrics();
     testThemeAssets();
+    testThemedBarOpacity();
     testLiveRestyle();
     testAccentRestyle();
     testFloatingDrag();

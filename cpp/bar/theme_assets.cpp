@@ -96,6 +96,14 @@ void ThemeAssets::clear() {
     m_paths.clear();
 }
 
+void ThemeAssets::setOpacityMultiplier(double opacity) {
+    m_opacityMultiplier = std::clamp(opacity, 0.0, 1.0);
+}
+
+double ThemeAssets::effectiveOpacity(const ThemeSurface &surface) const {
+    return std::clamp(surface.opacity, 0.0, 1.0) * m_opacityMultiplier;
+}
+
 QString ThemeAssets::resolve(const std::string &image) const {
     if (m_assetDir.empty() || image.empty())
         return {};
@@ -178,7 +186,7 @@ bool ThemeAssets::paint(QPainter &painter, const QRectF &rect,
     const QPixmap *source = composed(surface);
     if (!source)
         return false;
-    const double opacity = std::clamp(surface.opacity, 0.0, 1.0);
+    const double opacity = effectiveOpacity(surface);
     if (opacity <= 0.0 || rect.isEmpty())
         return false;
 
@@ -216,8 +224,12 @@ bool ThemeAssets::paintFrame(QPainter &painter, const QRectF &rect, const ThemeS
     if (sourceRect.width() <= 0 || sourceRect.height() <= 0)
         return false;
 
+    const double opacity = effectiveOpacity(surface);
+    if (opacity <= 0.0)
+        return true;
+
     painter.save();
-    painter.setOpacity(painter.opacity() * std::clamp(surface.opacity, 0.0, 1.0));
+    painter.setOpacity(painter.opacity() * opacity);
     painter.drawPixmap(rect, *source, QRectF(sourceRect));
     painter.restore();
     return true;
@@ -232,8 +244,12 @@ bool ThemeAssets::paintFrameAtFraction(QPainter &painter, double fraction, int t
     const QRect sourceRect = spriteFrame(*source, surface, frame);
     if (sourceRect.width() <= 0 || sourceRect.height() <= 0)
         return false;
+    const double opacity = effectiveOpacity(surface);
+    if (opacity <= 0.0)
+        return true;
+
     painter.save();
-    painter.setOpacity(painter.opacity() * std::clamp(surface.opacity, 0.0, 1.0));
+    painter.setOpacity(painter.opacity() * opacity);
     // Historical xerotop packs shrink the notch to two thirds; GKrellM krells
     // are already slim, so their vertical frames keep their natural height.
     const int height =

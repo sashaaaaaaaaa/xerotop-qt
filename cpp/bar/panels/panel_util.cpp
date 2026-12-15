@@ -152,9 +152,12 @@ void PanelFrame::paintEvent(QPaintEvent *) {
     if (m_assets && m_surface)
         m_assets->paint(painter, QRectF(rect()), *m_surface);
     if (m_border > 0) {
+        const double alpha = m_assets ? m_assets->opacityMultiplier() : 1.0;
+        QColor border = m_borderColor;
+        border.setAlphaF(std::clamp(m_borderColor.alphaF() * alpha, 0.0, 1.0));
         painter.setRenderHint(QPainter::Antialiasing, false);
         painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(m_borderColor, m_border));
+        painter.setPen(QPen(border, m_border));
         const qreal inset = m_border / 2.0;
         painter.drawRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset));
     }

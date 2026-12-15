@@ -42,12 +42,19 @@ public:
     bool paintFrameAtFraction(QPainter &painter, double fraction, int trackWidth, int trackHeight,
                               const ThemeSurface &surface, int frame) const;
 
+    /// Global opacity multiplier for themed artwork (config.bar.opacity). Text
+    /// and graph strokes are painted by callers and are not affected.
+    void setOpacityMultiplier(double opacity);
+    double opacityMultiplier() const { return m_opacityMultiplier; }
+
 private:
+    double effectiveOpacity(const ThemeSurface &surface) const;
     const QPixmap *raw(const ThemeSurface &surface) const;
     const QPixmap *composed(const ThemeSurface &surface) const;
     QString resolve(const std::string &image) const;
 
     std::string m_assetDir;
+    double m_opacityMultiplier = 1.0;
     /// image string -> canonical path (positive results only, so a missing
     /// asset can appear after it is dropped into the pack).
     mutable QHash<std::string, QString> m_paths;

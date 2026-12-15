@@ -268,6 +268,7 @@ void BarWindow::refreshPanelLayouts() {
 void BarWindow::applyThemeStyles() {
     const Theme &theme = m_controller->theme();
     const Config &config = m_controller->config();
+    m_assets.setOpacityMultiplier(config.bar.opacity);
     const Palette palette = theme.palette();
     const auto colorForRole = [&palette](const QString &role) -> std::optional<Rgba> {
         if (role == QLatin1String("green"))
