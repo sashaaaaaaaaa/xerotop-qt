@@ -20,6 +20,7 @@ namespace xerotop {
 
 class ColorSwatch;
 class SliderRow;
+struct ThemeImportResult;
 
 /// Fonts, palette, graph background and theme selection. Palette edits change
 /// the active theme document; a theme pick resolves a theme (flat file or pack)
@@ -30,6 +31,11 @@ public:
     explicit ThemePage(PrefsWindow *window, QWidget *parent = nullptr);
 
     void reload() override;
+
+    /// Apply an importer's width hint only when the user accepted it. The
+    /// message box stays in the import handlers so this decision is testable
+    /// without a modal dialog.
+    bool applyWidthHint(const ThemeImportResult &result, bool accepted);
 
 private:
     struct MetricSpin {
@@ -45,9 +51,12 @@ private:
     void importGkrellm();
     void installGkrellmDefault();
     void deleteTheme();
+    /// Ask about an imported width hint and return the status suffix to show.
+    QString offerWidthHint(const ThemeImportResult &result);
 
     QComboBox *m_selector = nullptr;
     QPushButton *m_deleteButton = nullptr;
+    QLabel *m_author = nullptr;
     QLabel *m_font = nullptr;
     QPushButton *m_fontButton = nullptr;
     QSpinBox *m_small = nullptr;

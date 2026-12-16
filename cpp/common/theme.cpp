@@ -461,6 +461,7 @@ Theme resolveTheme(std::string_view name) {
 Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict) {
     Theme theme;
     Reader r(root, diagnostics, "", strict);
+    theme.author = r.string("author", theme.author);
     theme.fontFamily = r.string("font_family", theme.fontFamily);
     theme.background = r.string("background", theme.background);
     theme.foreground = r.string("foreground", theme.foreground);
@@ -711,6 +712,8 @@ Theme parseThemeText(std::string_view text, Diagnostics *diagnostics, bool stric
 
 toml::table toToml(const Theme &theme) {
     toml::table table;
+    if (!theme.author.empty())
+        table.insert("author", theme.author);
     table.insert("font_family", theme.fontFamily);
     table.insert("background", theme.background);
     table.insert("foreground", theme.foreground);

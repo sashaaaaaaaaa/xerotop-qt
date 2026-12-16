@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,12 @@ struct ThemeImportResult {
     /// Comma-separated caveats about features that were imported but may stay
     /// hidden, such as a banner that collapses on a short bar.
     std::string caveats;
+    /// GKrellM width hint, clamped to the prefs thickness range. Set by the
+    /// GKrellM importer; absent for other import sources.
+    std::optional<int> suggestedThickness;
+    /// GKrellM `allow_scaling`; false means the hint should be presented with
+    /// an explicit caveat because the theme does not scale to other widths.
+    bool allowScaling = true;
 };
 
 /// The first existing krellix theme directory, used as the picker start.

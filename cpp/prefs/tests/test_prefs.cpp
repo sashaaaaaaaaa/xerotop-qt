@@ -746,6 +746,9 @@ int main(int argc, char **argv) {
 author = "Tester <t@example.com>"
 chart_in_color = #123456
 chart_out_color = red
+chart_width_ref = 55
+frame_left_width = 4
+frame_right_width = 6
 normal_font = fixed
 theme_alternatives = 2
 bg_grid_mode = 1
@@ -760,6 +763,7 @@ krell_slider_expand = bar-mode
 
 StylePanel *.textcolor = #aabbcc #000000 shadow
 StylePanel *.alt_textcolor = #112233 #000000 none
+StylePanel *.margins = 1,3,2,2
 StylePanel *.label_position = 50
 StylePanel *.label_yoff = 2
 StyleMeter *.textcolor = white #010203 shadow
@@ -777,6 +781,23 @@ StylePanel missing-dot
                             "krell_panel.png"}) {
         std::ofstream out(gkrellmSource / art, std::ios::binary | std::ios::trunc);
         out << "unused";
+    }
+    // Credit files: the small text ones are kept, oversized and executable
+    // ones are skipped rather than smuggled into the imported pack.
+    for (const char *credit : {"README.md", "COPYING", "LICENSE.txt", "notes.txt"}) {
+        std::ofstream out(gkrellmSource / credit, std::ios::trunc);
+        out << "credit for " << credit << '\n';
+    }
+    {
+        std::ofstream big(gkrellmSource / "BIG.txt", std::ios::trunc);
+        big << std::string(65 * 1024, 'x');
+        const std::filesystem::path executable = gkrellmSource / "readme-exec.txt";
+        std::ofstream out(executable, std::ios::trunc);
+        out << "do not copy\n";
+        out.close();
+        std::filesystem::permissions(
+            executable, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+                            std::filesystem::perms::owner_exec);
     }
     // Alternative 1 provides its own data_in texture and rc; missing assets/rc fall back.
     {
@@ -852,19 +873,25 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK_EQ(gkrellmImported.names[1], std::string("gkrellm-sample-1"));
     CHECK_EQ(gkrellmImported.names[2], std::string("gkrellm-sample-2"));
     for (const char *note :
-         {"author dropped", "fonts (obsolete since gkrellm 2.2)",
+         {"fonts (obsolete since gkrellm 2.2)",
           "data textures", "bg_separator", "decals", "buttons", "spacers", "cap images",
           "panel krells", "krell slider settings", "frame overlaps", "button borders",
           "scaling", "swap/fs/cal/timer art", "plugin monitors",
+          "oversized credit files skipped", "executable credit files skipped",
           "2 unparsed gkrellmrc lines"}) {
         CHECK(gkrellmImported.notes.find(note) != std::string::npos);
     }
+    CHECK(gkrellmImported.notes.find("author dropped") == std::string::npos);
     CHECK(gkrellmImported.notes.find("theme alternatives") == std::string::npos);
     CHECK(gkrellmImported.notes.find("grid mode") == std::string::npos);
     CHECK(gkrellmImported.notes.find("chart grid colours") == std::string::npos);
     CHECK(gkrellmImported.caveats.empty());
+    CHECK(gkrellmImported.allowScaling);
+    // chart 100 + left 4 + right 6 + panel margins 1+3.
+    CHECK_EQ(gkrellmImported.suggestedThickness, std::optional<int>(114));
 
     const Theme gkrellmTheme = resolveTheme("gkrellm-sample");
+    CHECK_EQ(gkrellmTheme.author, std::string("Tester <t@example.com>"));
     CHECK_EQ(gkrellmTheme.label, std::string("#aabbcc"));
     CHECK_EQ(gkrellmTheme.foreground, std::string("#ffffff"));
     CHECK_EQ(gkrellmTheme.muted, std::string("#ff0000"));
@@ -930,6 +957,13 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK_EQ(gkrellmTheme.assetDir,
              (themesDir() / "gkrellm-sample").lexically_normal().string());
     CHECK(std::filesystem::exists(themesDir() / "gkrellm-sample" / "bg_panel.png"));
+    const std::filesystem::path credits = themesDir() / "gkrellm-sample" / "credits";
+    for (const char *credit : {"README.md", "COPYING", "LICENSE.txt", "notes.txt"}) {
+        CHECK(std::filesystem::exists(credits / credit));
+        CHECK(readFile(credits / credit).find("credit for ") != std::string::npos);
+    }
+    CHECK(!std::filesystem::exists(credits / "BIG.txt"));
+    CHECK(!std::filesystem::exists(credits / "readme-exec.txt"));
     // Alternatives are imported as separate selectable packs.
     CHECK(std::filesystem::exists(themesDir() / "gkrellm-sample-1" / "theme.toml"));
     CHECK(std::filesystem::exists(themesDir() / "gkrellm-sample-2" / "theme.toml"));
@@ -944,6 +978,25 @@ StyleMeter *.textcolor = white #010203 shadow
         CHECK_EQ(gkrellmAlt1.surfaces.chartIn->image, std::string("data_in_1.png"));
     CHECK_EQ(gkrellmAlt1.assetDir,
              (themesDir() / "gkrellm-sample-1").lexically_normal().string());
+    CHECK_EQ(gkrellmAlt1.author, std::string("Tester <t@example.com>"));
+
+    // The width hint is only applied when the user accepts it.
+    const int beforeWidth = window.doc().getInt("bar.thickness", 0);
+    ThemeImportResult hinted = gkrellmImported;
+    hinted.suggestedThickness = 137;
+    hinted.allowScaling = false;
+    if (themePage) {
+        CHECK(!themePage->applyWidthHint(hinted, false));
+        CHECK_EQ(window.doc().getInt("bar.thickness", 0), beforeWidth);
+        CHECK_EQ(controller.config().bar.thickness, beforeWidth);
+        CHECK(themePage->applyWidthHint(hinted, true));
+        CHECK_EQ(window.doc().getInt("bar.thickness", 0), 137);
+        CHECK_EQ(controller.config().bar.thickness, 137);
+        // Restore the document so later checks do not inherit this fixture.
+        window.doc().setInt("bar.thickness", beforeWidth);
+        window.markDirty(QStringLiteral("bar.thickness"));
+        window.applyNow();
+    }
     // Missing alternative rc falls back to base.
     const Theme gkrellmAlt2 = resolveTheme("gkrellm-sample-2");
     CHECK_EQ(gkrellmAlt2.green, std::string("#123456"));
@@ -980,6 +1033,20 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK(sparseGkrellmTheme.surfaces.meterIndicator.has_value());
     CHECK(sparseGkrellm.notes.find("default gkrellm cpu krell") != std::string::npos);
     CHECK(sparseGkrellm.caveats.empty());
+
+    // A theme that opts out of scaling gets a caveat with its width hint.
+    const std::filesystem::path noScale = gkrellmRoot / "NoScale";
+    std::filesystem::create_directories(noScale, error);
+    {
+        std::ofstream out(noScale / "gkrellmrc", std::ios::trunc);
+        out << "author = \"No Scale\"\nallow_scaling = false\n";
+    }
+    const ThemeImportResult noScaleImported = importGkrellmTheme(noScale.string());
+    CHECK(noScaleImported.ok);
+    CHECK(!noScaleImported.allowScaling);
+    CHECK(noScaleImported.suggestedThickness.has_value());
+    CHECK(noScaleImported.caveats.find("allow_scaling") != std::string::npos);
+    CHECK_EQ(resolveTheme(noScaleImported.name).author, std::string("No Scale"));
 
     // Panel padding follows gkrellm's margin keys over its 1,1,2,2 base:
     // `margin` is the old left+right form, and each side can be set alone.
@@ -1505,11 +1572,18 @@ StyleMeter mem.transparency = 3
         const ThemeImportResult builtin = importBuiltinGkrellmDefaultTheme();
         CHECK(builtin.ok);
         CHECK_EQ(builtin.name, std::string("gkrellmdefault"));
+        CHECK(builtin.allowScaling);
+        CHECK(builtin.suggestedThickness.has_value());
+        // GKrellM draws its default theme 112 px wide under Xvfb.
+        if (builtin.suggestedThickness)
+            CHECK(std::abs(*builtin.suggestedThickness - 112) <= 2);
+        CHECK(builtin.notes.find("author dropped") == std::string::npos);
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "theme.toml"));
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "gkrellmrc"));
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "frame_top.png"));
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "bg_panel.png"));
         const Theme t = resolveTheme("gkrellmdefault");
+        CHECK_EQ(t.author, std::string("Bill Wilson - Default theme reference example"));
         CHECK(t.surfaces.hasAny());
         CHECK(t.surfaces.frameTop.has_value());
         CHECK(t.surfaces.netLeds.has_value());
@@ -1621,6 +1695,7 @@ StyleMeter mem.transparency = 3
             std::filesystem::remove_all(themesDir() / name, corpusEc);
             const ThemeImportResult ir = importGkrellmTheme(entry.path().string(), name);
             CHECK(ir.ok);
+            CHECK(ir.notes.find("author dropped") == std::string::npos);
             if (!ir.ok)
                 continue;
             const Theme t = resolveTheme(name);

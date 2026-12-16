@@ -808,6 +808,94 @@ int panelPaddingFor(const GkrellmStyles &styles) {
     return std::clamp(static_cast<int>(std::lround(total / 4.0)), 0, 12);
 }
 
+/// A GKrellM theme at its natural width: GKrellM's own fresh user config draws
+/// a 100 px chart, but a theme designed wider than that should be suggested at
+/// its own `chart_width_ref`. Side frames sit outside the chart, and the wider
+/// of the panel's horizontal margins is the room its labels need.
+std::optional<int> suggestBarThickness(const fs::path &source, const RcData &data,
+                                       const GkrellmStyles &styles) {
+    constexpr int gkrellmDefaultChartWidth = 100;
+    const int reference = scalarInt(data, "chart_width_ref").value_or(60);
+    const int chart = std::max(gkrellmDefaultChartWidth, reference);
+
+    const auto frameWidth = [&](const char *name, const char *key) {
+        if (const auto override = scalarInt(data, key); override && *override > 0)
+            return *override;
+        if (const auto found = findImage(source, {}, name, nullptr, 0))
+            return found->size.width();
+        for (const char *ext : {".png", ".xpm"}) {
+            const auto bytes = gkrellmDefaultResource(std::string(name) + ext);
+            if (!bytes)
+                continue;
+            const QImage image = QImage::fromData(*bytes);
+            if (!image.isNull())
+                return image.width();
+        }
+        return 0;
+    };
+    const auto horizontalMargins = [&](const char *area) {
+        const auto margins = parseBorder(styles.value(area, "*", "margins"));
+        return margins ? std::clamp((*margins)[0] + (*margins)[1], 0, 24) : 0;
+    };
+    const int margins = horizontalMargins("StylePanel");
+    return std::clamp(chart + frameWidth("frame_left", "frame_left_width") +
+                          frameWidth("frame_right", "frame_right_width") + margins,
+                      20, 600);
+}
+
+/// Keep a GKrellM theme's own credit text with the imported pack. Only small,
+/// non-executable text files at the source root are copied; a bad file is
+/// skipped and reported rather than failing the import.
+void copyCreditFiles(const fs::path &source, const fs::path &pack,
+                     std::set<std::string> &notes) {
+    constexpr std::uintmax_t maxCreditBytes = 64 * 1024;
+    const auto wanted = [](const std::string &name) {
+        const std::string file = lower(name);
+        return file.starts_with("readme") || file.starts_with("copying") ||
+               file.starts_with("license") || file.ends_with(".txt");
+    };
+
+    std::error_code error;
+    fs::directory_iterator it(source, error);
+    const fs::directory_iterator end;
+    for (; !error && it != end; it.increment(error)) {
+        std::error_code typeError;
+        if (!it->is_regular_file(typeError) || !wanted(it->path().filename().string()))
+            continue;
+        const fs::path canonical = fs::weakly_canonical(it->path(), typeError);
+        if (typeError || !isInside(source, canonical)) {
+            notes.insert("unsafe credit files skipped");
+            continue;
+        }
+        const std::uintmax_t size = fs::file_size(canonical, typeError);
+        if (typeError) {
+            notes.insert("unreadable credit files skipped");
+            continue;
+        }
+        if (size > maxCreditBytes) {
+            notes.insert("oversized credit files skipped");
+            continue;
+        }
+        const fs::file_status status = fs::status(canonical, typeError);
+        if (typeError ||
+            (status.permissions() & (fs::perms::owner_exec | fs::perms::group_exec |
+                                     fs::perms::others_exec)) != fs::perms::none) {
+            notes.insert("executable credit files skipped");
+            continue;
+        }
+        const fs::path credits = pack / "credits";
+        fs::create_directories(credits, typeError);
+        if (typeError) {
+            notes.insert("credit files skipped");
+            break;
+        }
+        fs::copy_file(canonical, credits / it->path().filename(),
+                      fs::copy_options::overwrite_existing, typeError);
+        if (typeError)
+            notes.insert("credit files skipped");
+    }
+}
+
 void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
                   const GkrellmStyles &styles,
                   std::set<std::string> &assets, std::set<std::string> &notes,
@@ -1284,8 +1372,6 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data,
                                   bool includeAlternativesNote = true) {
     std::set<std::string> notes;
 
-    if (data.scalars.contains("author"))
-        notes.insert("author dropped");
     std::error_code fontError;
     if (hasScalarPrefix(data, "large_font") || hasScalarPrefix(data, "normal_font") ||
         hasScalarPrefix(data, "small_font") || hasStyleOption(data, "font") ||
@@ -1519,6 +1605,13 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
     int alternatives = 0;
     if (const auto value = scalarInt(baseData, "theme_alternatives"); value && *value > 0)
         alternatives = std::min(*value, 20); // cap to avoid runaway
+    const std::string baseAuthor = scalarString(baseData, "author").value_or("");
+    result.allowScaling = scalarBool(baseData, "allow_scaling", true);
+    {
+        GkrellmStyles baseStyles;
+        baseStyles.applyTheme(baseData);
+        result.suggestedThickness = suggestBarThickness(source, baseData, baseStyles);
+    }
 
     // Build variant list: 0 = base, 1..N = alternatives.
     struct Variant { int index; std::string name; };
@@ -1572,6 +1665,8 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
 
         Theme theme = defaultTheme();
         theme.surfaces = ThemeSurfaces{};
+        const auto author = scalarString(themeData, "author");
+        theme.author = author && !author->empty() ? *author : baseAuthor;
         applyPalette(theme, styles);
         applyTextLayout(theme, styles);
         applyGraphColors(theme, styles.themeData(), source, v.index);
@@ -1586,6 +1681,8 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
             return result;
         }
         created.push_back(pack);
+        if (v.index == 0)
+            copyCreditFiles(source, pack, notes);
 
         std::set<std::string> assets;
         std::string artworkError;
@@ -1658,6 +1755,8 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
         result.names.push_back(v.name);
     // Don't report "theme alternatives" as unsupported when we imported them.
     result.notes = joinNotes(notes);
+    if (!result.allowScaling)
+        result.caveats = "allow_scaling is false: the theme does not scale to other widths";
     return result;
 }
 

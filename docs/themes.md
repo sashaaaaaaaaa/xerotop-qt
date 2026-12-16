@@ -46,6 +46,7 @@ theme is written back.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
+| `author` | (empty) | Credit shown in the Theme tab; written only when set |
 | `font_family` | `FiraCode Nerd Font Mono` | Glyph font family |
 | `font_small` | `10` | Sub-values, dates (px) |
 | `font_normal` | `12` | Labels and values (px) |
@@ -295,7 +296,14 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   and does not promise pixel-identical results.
 - An existing name asks for another; a failed import removes the partial pack.
   Only the artwork the mapped surfaces reference is copied, with its monitor
-  subdirectories intact.
+  subdirectories intact. The `author` line becomes the pack's `author`, and
+  small non-executable `README*`, `COPYING*`, `LICENSE*` and `*.txt` files at the
+  source root are copied into the pack's `credits/` directory. Files over 64 KB
+  or with any execute bit are skipped.
+- The importer offers `chart_width_ref` plus the frame widths and panel margins
+  as a suggested bar thickness with **Yes** / **No**. It never changes
+  `bar.thickness` without an explicit Yes, and notes `allow_scaling = false`
+  in the prompt when the art does not scale.
 - Mapped: text colours and shadows; `StyleChart` text colours into
   `chart_text` / `chart_text_alt` and global `StylePanel` / `StyleMeter`
   `label_position` / `label_yoff` into `heading_position` / `heading_yoff`;
@@ -342,7 +350,8 @@ label/value/clock weight, clock colour, the palette swatches, appearance metrics
 border width, colour and opacity), chart grid colour, opacity, line width and
 fill opacity, and meter style (including slider), track colour/opacity and indicator colour.
 **Save theme** writes the preset; **Save + panel colours** also bundles sensor
-colours and header buttons.
+colours and header buttons. A theme's `author` credit, when present, is shown
+above the font controls.
 
 
 ### Text shadows

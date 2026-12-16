@@ -22,6 +22,7 @@
 #include <QStringList>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <vector>
 
 #include <common/theme.h>
@@ -71,6 +72,13 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     m_surfaceNote->setWordWrap(true);
     m_surfaceNote->setVisible(false);
     form->addRow(m_surfaceNote);
+
+    m_author = new QLabel;
+    m_author->setObjectName(QStringLiteral("theme.author"));
+    m_author->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_author->setWordWrap(true);
+    m_author->setVisible(false);
+    form->addRow(tr("Author"), m_author);
 
     auto *fontRow = new QWidget;
     auto *fontLayout = new QHBoxLayout(fontRow);
@@ -445,6 +453,9 @@ void ThemePage::reload() {
 
     const QString activeTheme = doc().getString("theme", QStringLiteral("default"));
     m_surfaceNote->setVisible(themeHasSurfaces(activeTheme.toStdString()));
+    const QString author = m_window->themeDoc().getString("author");
+    m_author->setText(author);
+    m_author->setVisible(!author.isEmpty());
 
     // Only a copy in the user's themes directory can be removed; embedded
     // presets and system packs stay read-only.
@@ -684,8 +695,42 @@ void ThemePage::importGkrellm() {
         status += tr(" (not imported: %1)").arg(qs(result.notes));
     if (!result.caveats.empty())
         status += tr(" (note: %1)").arg(qs(result.caveats));
+
+    status += offerWidthHint(result);
+
     m_window->setStatus(status);
     reload();
+}
+
+QString ThemePage::offerWidthHint(const ThemeImportResult &result) {
+    if (!result.suggestedThickness)
+        return {};
+    QString question = tr("This theme is designed for about %1 px. Set the bar thickness?")
+                           .arg(*result.suggestedThickness);
+    if (!result.allowScaling)
+        question += QStringLiteral("\n\n") +
+                    tr("allow_scaling is false: the artwork does not scale to other widths.");
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("Theme width"));
+    box.setText(question);
+    QPushButton *yes = box.addButton(QMessageBox::Yes);
+    QPushButton *no = box.addButton(QMessageBox::No);
+    box.setDefaultButton(no);
+    box.exec();
+    if (applyWidthHint(result, box.clickedButton() == yes))
+        return tr(" (thickness set to %1 px)").arg(*result.suggestedThickness);
+    return tr(" (bar thickness unchanged)");
+}
+
+bool ThemePage::applyWidthHint(const ThemeImportResult &result, bool accepted) {
+    if (!accepted || !result.suggestedThickness || !m_window->live())
+        return false;
+    const int thickness = std::clamp(*result.suggestedThickness, 20, 600);
+    m_window->doc().setInt("bar.thickness", thickness);
+    m_window->markDirty(QStringLiteral("bar.thickness"));
+    m_window->applyNow();
+    return true;
 }
 
 void ThemePage::installGkrellmDefault() {
@@ -723,6 +768,9 @@ void ThemePage::installGkrellmDefault() {
     }
     if (!result.notes.empty())
         status += tr(" (not imported: %1)").arg(qs(result.notes));
+
+    status += offerWidthHint(result);
+
     m_window->setStatus(status);
     reload();
 }

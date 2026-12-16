@@ -163,6 +163,9 @@ struct ThemeTextShadow {
 };
 
 struct Theme {
+    /// Credit from an imported theme (GKrellM `gkrellmrc author`).
+    /// Empty keeps existing themes unchanged.
+    std::string author;
     std::string fontFamily = "FiraCode Nerd Font Mono";
     std::string background = "#101014";
     std::string foreground = "#ccddee";

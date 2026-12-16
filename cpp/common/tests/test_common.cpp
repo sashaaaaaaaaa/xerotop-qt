@@ -401,6 +401,7 @@ void testThemeMetrics() {
     CHECK(defaults.meter.style == MeterStyle::Glossy);
 
     const std::string text = R"(
+author = "Tester <t@example.com>"
 font_family = "FiraCode Nerd Font Mono"
 label_bold = false
 value_bold = true
@@ -435,6 +436,11 @@ indicator = "#aabbcc"
     Diagnostics diagnostics;
     const Theme parsed = parseThemeText(text, &diagnostics, true);
     CHECK(diagnostics.ok());
+    CHECK_EQ(parsed.author, std::string("Tester <t@example.com>"));
+    Diagnostics roundTripDiag;
+    CHECK_EQ(parseThemeText(toTomlText(parsed), &roundTripDiag, true).author,
+             std::string("Tester <t@example.com>"));
+    CHECK(roundTripDiag.ok());
     CHECK(!parsed.labelBold);
     CHECK(parsed.valueBold);
     CHECK_EQ(parsed.metrics.panelPadding, 6);
@@ -497,6 +503,7 @@ indicator = "#aabbcc"
 
     // Defaults keep the historical flat serialization.
     const std::string defaultsText = toTomlText(defaults);
+    CHECK(defaultsText.find("author") == std::string::npos);
     CHECK(defaultsText.find("[metrics]") == std::string::npos);
     CHECK(defaultsText.find("[graph]") == std::string::npos);
     CHECK(defaultsText.find("[meter]") == std::string::npos);
