@@ -433,6 +433,15 @@ struct FoundImage {
 /// per-monitor lookup stays inside its subdirectory.
 /// For an alternative variant (variant > 0), `name_<variant>` is preferred and
 /// the base name is used as fallback, matching gkrellm's alternative assets.
+QSize imageSize(const fs::path &path) {
+    QImageReader reader(QString::fromStdString(path.string()));
+    QSize size = reader.size();
+    if (size.isValid())
+        return size;
+    const QImage image = reader.read();
+    return image.size();
+}
+
 std::optional<FoundImage> findImage(const fs::path &source, const std::string &subdir,
                                     const std::string &name, std::string *error = nullptr,
                                     int variant = 0) {
@@ -586,6 +595,36 @@ std::optional<FoundImage> findArt(const fs::path &source, const std::string &sub
     return found;
 }
 
+/// Copy an embedded GKrellM default image into the imported pack when the
+/// source theme omits it. Returns the pack-relative path on success.
+std::optional<std::string> copyDefaultArt(const fs::path &packDir, const std::string &subdir,
+                                          const std::string &name,
+                                          std::set<std::string> &assets) {
+    static constexpr std::array<const char *, 2> exts = {".png", ".xpm"};
+    for (const char *ext : exts) {
+        const std::string rel = (fs::path(subdir) / (name + ext)).generic_string();
+        const auto bytes = gkrellmDefaultResource(rel);
+        if (!bytes)
+            continue;
+        // Normalize to a png asset name in the pack.
+        const std::string outRel = (fs::path(subdir) / (name + ".png")).generic_string();
+        const fs::path out = packDir / fs::path(outRel);
+        std::error_code ec;
+        fs::create_directories(out.parent_path(), ec);
+        if (ec)
+            return std::nullopt;
+        const QImage image = QImage::fromData(*bytes);
+        if (image.isNull())
+            return std::nullopt;
+        if (!image.save(QString::fromStdString(out.string()), "PNG"))
+            return std::nullopt;
+        // File is already in the pack; do NOT add to `assets` (that set is copied
+        // from the source theme directory).
+        return outRel;
+    }
+    return std::nullopt;
+}
+
 /// A monitor image plus the style scope (`cpu`, `mem`, `host`, ...) it belongs
 /// to; the scope selects the border and transparency gkrellm would use.
 struct ScopedImage {
@@ -730,29 +769,36 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
                   const GkrellmStyles &styles,
                   std::set<std::string> &assets, std::set<std::string> &notes,
                   std::string *error, int variant = 0) {
-    const auto keep = [&assets](const FoundImage &image) { assets.insert(image.relative); };
+    const auto keep = [&assets, &source](const FoundImage &image) {
+        // Only copy assets that exist in the source theme. Default GKrellM
+        // fallbacks are generated directly into the pack and must not be copied.
+        std::error_code ec;
+        if (std::filesystem::exists(source / image.relative, ec))
+            assets.insert(image.relative);
+    };
     const auto failed = [error]() { return error && !error->empty(); };
 
-    const auto rootPanel = findArt(source, {}, "bg_panel", error, variant);
+    auto rootPanel = findArt(source, {}, "bg_panel", error, variant);
     if (failed())
         return;
-    const auto rootMeter = findArt(source, {}, "bg_meter", error, variant);
+    auto rootMeter = findArt(source, {}, "bg_meter", error, variant);
     if (failed())
         return;
-    const auto rootChart = findArt(source, {}, "bg_chart", error, variant);
+    auto rootChart = findArt(source, {}, "bg_chart", error, variant);
     if (failed())
         return;
-    const auto rootGrid = findArt(source, {}, "bg_grid", error, variant);
+    auto rootGrid = findArt(source, {}, "bg_grid", error, variant);
     if (failed())
         return;
     // Prefer a valid root panel krell (used by GKrellM's CPU panel) over the
     // meter krell (used by mem/swap meters) so the horizontal CPU bar matches
     // GKrellM. Probe without failing import: some themes carry a non-image file
     // with this name.
-    const auto rootPanelKrell = findImage(source, {}, "krell_panel", nullptr, variant);
-    const auto rootKrellMeter = findArt(source, {}, "krell_meter", error, variant);
+    auto rootPanelKrell = findImage(source, {}, "krell_panel", nullptr, variant);
+    auto rootKrellMeter = findArt(source, {}, "krell_meter", error, variant);
     if (failed())
         return;
+
     const auto rootKrell = rootPanelKrell ? rootPanelKrell : rootKrellMeter;
     const auto sliderKrell = findArt(source, {}, "krell_slider", error, variant);
     if (failed())
@@ -807,6 +853,21 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
     frame("frame_right", "frame_right_border", "frame_right_width", theme.surfaces.frameRight);
     if (failed())
         return;
+    // Default GKrellM frame strips when the theme omits them.
+    auto ensureFrameDefault = [&](const char *name, const char *borderKey,
+                                  std::optional<ThemeSurface> &target) {
+        if (target)
+            return;
+        if (const auto rel = copyDefaultArt(packDir, {}, name, assets)) {
+            target = imageSurface(FoundImage{*rel, imageSize(packDir / *rel)},
+                                  parseBorder(scalarString(styles.themeData(), borderKey)));
+            notes.insert("default gkrellm frame art");
+        }
+    };
+    ensureFrameDefault("frame_top", "frame_top_border", theme.surfaces.frameTop);
+    ensureFrameDefault("frame_bottom", "frame_bottom_border", theme.surfaces.frameBottom);
+    ensureFrameDefault("frame_left", "frame_left_border", theme.surfaces.frameLeft);
+    ensureFrameDefault("frame_right", "frame_right_border", theme.surfaces.frameRight);
 
     // Generic chart-panel art, then per-monitor overrides. Meter monitors use
     // bg_meter for their whole panel; chart monitors use bg_panel.
@@ -891,8 +952,8 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
     //   NOT be used globally (GTKStep ships only krell_meter.png).
     // - Per-kind meter indicators come from meter monitors (mem/swap/...) and
     //   from root krell_meter as their default.
-    // - krell_slider is volume-slider art; use it only as a last-resort global
-    //   indicator when no chart-panel krell exists.
+    // - krell_slider is volume-slider art; only use it as a global indicator
+    //   when there is no chart-panel krell and no built-in default is available.
     std::optional<ScopedImage> indicator;
     bool sliderArt = false;
     if (rootPanelKrell)
@@ -901,7 +962,8 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         indicator = findMonitorKrell(source, error, variant, true /*chartMonitors*/);
     if (failed())
         return;
-    if (!indicator && sliderKrell) {
+    const bool hasDefaultPanelKrell = static_cast<bool>(gkrellmDefaultResource("krell_panel.png"));
+    if (!indicator && sliderKrell && !hasDefaultPanelKrell) {
         // gkrellm keeps the volume slider in its own style (krell_slider_*),
         // not in a StyleMeter scope.
         indicator = ScopedImage{*sliderKrell, "*", true};
@@ -1014,19 +1076,17 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
     } else {
         // No chart-panel krell in the theme: use gkrellm's built-in default,
         // which is the image gkrellm uses for the CPU bar when a theme only
-        // provides krell_meter (GTKStep). The source pixmap is 5x24 with
-        // StylePanel's default depth of 4, i.e. four 5x6 vertical frames.
+        // provides krell_meter (GTKStep). The default GKrellM panel krell
+        // is 5x24 with StylePanel's default depth of 4 (four 5x6 frames).
         constexpr int defaultPanelDepth = 4;
         constexpr int defaultPanelFrameHeight = 6;
-        auto fallbackPanel = gkrellmDefaultKrellPanelPng();
-        if (!fallbackPanel.empty()) {
+        if (const auto bytes = gkrellmDefaultResource("krell_panel.png")) {
             const fs::path fallbackName = fs::path("assets") / "gkrellm-krell-panel.png";
             std::error_code fec;
             fs::create_directories(packDir / "assets", fec);
             if (!fec) {
                 std::ofstream out(packDir / fallbackName, std::ios::binary | std::ios::trunc);
-                out.write(reinterpret_cast<const char *>(fallbackPanel.data()),
-                          static_cast<std::streamsize>(fallbackPanel.size()));
+                out.write(bytes->constData(), bytes->size());
                 if (out.good()) {
                     ThemeSurface krell;
                     krell.image = fallbackName.generic_string();

@@ -800,6 +800,7 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK_EQ(importedGkrellmThemeName(std::string()), std::string("gkrellm-theme"));
 
     const ThemeImportResult gkrellmImported = importGkrellmTheme(gkrellmSource.string());
+    if (!gkrellmImported.ok) std::cerr << "GKRELLM IMPORT ERROR: " << gkrellmImported.error << "\n";
     CHECK(gkrellmImported.ok);
     CHECK_EQ(gkrellmImported.name, std::string("gkrellm-sample"));
     CHECK_EQ(gkrellmImported.names.size(), static_cast<std::size_t>(3));
@@ -843,7 +844,8 @@ StyleMeter *.textcolor = white #010203 shadow
         CHECK_EQ(gkrellmTheme.surfaces.panel->sliceTop, 2);
         CHECK_EQ(gkrellmTheme.surfaces.panel->sliceBottom, 1);
     }
-    CHECK(!gkrellmTheme.surfaces.frameTop);
+    // Missing frame art falls back to GKrellM's built-in default frame strips.
+    CHECK(gkrellmTheme.surfaces.frameTop.has_value());
     CHECK(!gkrellmTheme.surfaces.chart);
     CHECK(gkrellmTheme.surfaces.meterIndicator);
     if (gkrellmTheme.surfaces.meterIndicator)
@@ -1119,11 +1121,13 @@ StyleMeter *.krell_expand = bar-mode
         CHECK_EQ(artTheme.surfaces.frameRight->image, std::string("frame_right.xpm"));
 
     // Root krell_meter is meter-panel art, so it becomes per-kind meter
-    // indicators. No chart-panel krell exists, but this fixture includes
-    // krell_slider.png, which is used as the last-resort global indicator.
+    // indicators. No chart-panel krell exists; the importer uses GKrellM's
+    // built-in default panel krell for the global chart-panel indicator (more
+    // faithful than borrowing volume-slider art).
     CHECK(artTheme.surfaces.meterIndicator.has_value());
     if (artTheme.surfaces.meterIndicator)
-        CHECK_EQ(artTheme.surfaces.meterIndicator->image, std::string("krell_slider.png"));
+        CHECK_EQ(artTheme.surfaces.meterIndicator->image,
+                 std::string("assets/gkrellm-krell-panel.png"));
     const auto memIndicator = artTheme.surfaces.meterIndicatorByKind.find("memory");
     CHECK(memIndicator != artTheme.surfaces.meterIndicatorByKind.end());
     if (memIndicator != artTheme.surfaces.meterIndicatorByKind.end()) {
@@ -1228,8 +1232,9 @@ StyleMeter mem.transparency = 3
     CHECK(escapedArt.error.find("escapes the theme directory") != std::string::npos);
     CHECK(!std::filesystem::exists(themesDir() / "escape"));
 
-    // Without a meter krell, the volume slider art becomes the indicator and
-    // takes its depth/expand from the krell_slider_* scalars.
+    // Without a meter/panel krell, the GKrellM built-in panel krell is used
+    // (more faithful than borrowing the volume slider art). The slider image is
+    // still imported as art when referenced by other paths in future.
     const std::filesystem::path gkrellmSlider = gkrellmRoot / "Slider";
     std::filesystem::create_directories(gkrellmSlider, error);
     {
@@ -1239,16 +1244,15 @@ StyleMeter mem.transparency = 3
     writeArt(gkrellmSlider / "krell_slider.png", 6, 12, qRgb(0x88, 0x00, 0xff));
     const ThemeImportResult sliderImported = importGkrellmTheme(gkrellmSlider.string());
     CHECK(sliderImported.ok);
-    CHECK(sliderImported.notes.find("krell slider art") != std::string::npos);
-    CHECK(sliderImported.notes.find("scaled krell") != std::string::npos);
     const Theme sliderTheme = resolveTheme("slider");
     CHECK(sliderTheme.surfaces.meterIndicator.has_value());
     if (sliderTheme.surfaces.meterIndicator) {
-        CHECK_EQ(sliderTheme.surfaces.meterIndicator->image, std::string("krell_slider.png"));
-        CHECK_EQ(sliderTheme.surfaces.meterIndicator->frames, 3);
+        CHECK_EQ(sliderTheme.surfaces.meterIndicator->image,
+                 std::string("assets/gkrellm-krell-panel.png"));
+        CHECK_EQ(sliderTheme.surfaces.meterIndicator->frames, 4);
     }
-    CHECK(sliderTheme.meter.style == MeterStyle::Krell);
-    CHECK_EQ(sliderTheme.metrics.meterHeight, 4);
+    CHECK(sliderTheme.meter.style == MeterStyle::Slider);
+    CHECK_EQ(sliderTheme.metrics.meterHeight, 6);
 
     // A meter krell with no expand setting defaults to the slider/notch style.
     // With only krell_meter art present it is imported as per-kind meter art, and

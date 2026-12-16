@@ -26,7 +26,7 @@ set(XEROTOP_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(XEROTOP_EMBEDDED_THEMES_SRC "${XEROTOP_GENERATED_DIR}/embedded_themes.cpp")
 file(MAKE_DIRECTORY "${XEROTOP_GENERATED_DIR}")
 
-set(XEROTOP_EMBEDDED_THEME_NAMES breeze breeze-light gkrellm nyz)
+set(XEROTOP_EMBEDDED_THEME_NAMES breeze breeze-light gkrellm gkrellmdefault nyz)
 file(WRITE "${XEROTOP_EMBEDDED_THEMES_SRC}"
     "#include \"theme.h\"\n\nnamespace xerotop {\nconst std::vector<EmbeddedTheme> &embeddedThemes() {\n    static const std::vector<EmbeddedTheme> themes = {\n")
 foreach(theme_name IN LISTS XEROTOP_EMBEDDED_THEME_NAMES)

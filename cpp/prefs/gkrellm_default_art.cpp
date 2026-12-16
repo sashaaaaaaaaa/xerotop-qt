@@ -1,35 +1,65 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
-// Default gkrellm chart-panel krell artwork, converted from the gkrellm source
-// pixmap pixmaps/krell_panel.xpm (5x24, four 5x6 frames at the default depth 4).
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Embedded GKrellM 2.5.1 default theme art/resources. The images and gkrellmrc
+// files come from the GKrellM source tree (GPL-3.0-or-later; see
+// cpp/prefs/gkrellm_default/README.md). They are used as fallbacks when an
+// imported GKrellM theme omits an image, and as the source for the built-in
+// "gkrellmdefault" theme pack.
 
 #include "gkrellm_default_art.h"
 
-#include <cstddef>
-#include <span>
+#include <algorithm>
+
+#include <QDirIterator>
+#include <QFile>
+
+static void ensureGkrellmDefaultResources() {
+    // Force-link the qrc static init when this TU is part of a static library.
+    Q_INIT_RESOURCE(gkrellm_default);
+}
 
 namespace xerotop {
 namespace {
 
-static constexpr unsigned char krellPanelData[] = {
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-    0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x18, 0x04, 0x03, 0x00, 0x00, 0x00, 0xc0, 0x09, 0x2a,
-    0x93, 0x00, 0x00, 0x00, 0x27, 0x50, 0x4c, 0x54, 0x45, 0x00, 0x00, 0x00, 0x84, 0x5c, 0x8c, 0x97,
-    0x6a, 0xa0, 0xdc, 0xa1, 0xea, 0xcd, 0x95, 0xdb, 0x00, 0x00, 0x00, 0x9e, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0x89, 0xdd, 0xdc, 0xe5, 0x4e, 0x6e, 0xff, 0x54, 0x79, 0xdb, 0x4a, 0x69, 0xd1, 0x47, 0x64,
-    0xe8, 0xef, 0x0f, 0xb5, 0x00, 0x00, 0x00, 0x01, 0x74, 0x52, 0x4e, 0x53, 0x00, 0x40, 0xe6, 0xd8,
-    0x66, 0x00, 0x00, 0x00, 0x39, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x14, 0x52, 0x92, 0x61,
-    0x62, 0x60, 0x60, 0x40, 0xc6, 0x2c, 0xce, 0x0c, 0xab, 0x59, 0x18, 0x15, 0x02, 0x98, 0x98, 0x3e,
-    0x41, 0xc4, 0xfe, 0xf1, 0x31, 0x30, 0x31, 0x31, 0x31, 0x30, 0xb0, 0x86, 0x32, 0x30, 0x86, 0x29,
-    0xdc, 0xc2, 0x2a, 0x1e, 0x19, 0x24, 0x8a, 0x6e, 0x0e, 0x23, 0x6b, 0xc0, 0x6f, 0x00, 0xbd, 0x9c,
-    0x09, 0xf8, 0xa8, 0x37, 0x83, 0x01, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42,
-    0x60, 0x82
-};
-static constexpr std::size_t krellPanelSize = sizeof(krellPanelData);
+QString resourcePath(std::string_view relative) {
+    QString rel = QString::fromUtf8(relative.data(), static_cast<int>(relative.size()));
+    while (rel.startsWith(QLatin1Char('/')))
+        rel.remove(0, 1);
+    return QStringLiteral(":/gkrellm-default/gkrellm_default/") + rel;
+}
 
 } // namespace
 
-std::span<const unsigned char> gkrellmDefaultKrellPanelPng() {
-    return {krellPanelData, krellPanelSize};
+std::optional<QByteArray> gkrellmDefaultResource(std::string_view relative) {
+    ensureGkrellmDefaultResources();
+    QFile file(resourcePath(relative));
+    if (!file.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    const QByteArray bytes = file.readAll();
+    if (bytes.isEmpty())
+        return std::nullopt;
+    return bytes;
+}
+
+std::vector<std::string> gkrellmDefaultResourcePaths() {
+    ensureGkrellmDefaultResources();
+    std::vector<std::string> paths;
+    QDirIterator it(QStringLiteral(":/gkrellm-default/gkrellm_default"),
+                    QDir::Files, QDirIterator::Subdirectories);
+    const QString prefix = QStringLiteral(":/gkrellm-default/gkrellm_default/");
+    while (it.hasNext()) {
+        const QString path = it.next();
+        if (path.startsWith(prefix))
+            paths.push_back(path.mid(prefix.size()).toStdString());
+    }
+    std::sort(paths.begin(), paths.end());
+    return paths;
+}
+
+std::vector<std::uint8_t> gkrellmDefaultKrellPanelPng() {
+    const auto bytes = gkrellmDefaultResource("krell_panel.png");
+    if (!bytes)
+        return {};
+    return std::vector<std::uint8_t>(bytes->begin(), bytes->end());
 }
 
 } // namespace xerotop
