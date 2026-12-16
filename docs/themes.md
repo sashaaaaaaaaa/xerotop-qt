@@ -318,15 +318,27 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   as `[graph] grid_top_bottom`; the four frame strips
   with their per-edge borders and thickness; the generic panel and chart art;
   per-monitor panel art (chart art from `<kind>/bg_panel`, meter art from
-  `<kind>/bg_meter` then `<kind>/bg_panel`); and the meter krell, including its
+  `<kind>/bg_meter` then `<kind>/bg_panel`); and krells with their
   `krell_depth` frames, vertical orientation and bar-mode expand styles.
-  Without a meter krell, `krell_slider` art and its settings become the
-  indicator. `net/decal_net_leds` becomes `[surfaces.net_leds]` with four
-  vertical frames and `rx_led_x/y` / `tx_led_x/y` become the matching
-  `[metrics]` keys; the built-in decal is used when a theme omits it.
+  A missing per-monitor panel/meter/krell slot resolves to the root `*` list
+  head, then to GKrellM's compiled-in base art; the global CPU bar prefers
+  `cpu/krell`, then root `krell_panel`, then the base panel krell, while
+  `krell_meter` stays on meter panels, `krell_slider` on volume and
+  `mail/krell_mail` on mail. `net/decal_net_leds` becomes
+  `[surfaces.net_leds]` with four vertical frames and `rx_led_x/y` /
+  `tx_led_x/y` become the matching `[metrics]` keys.
   `theme_alternatives` are imported as separate selectable packs
   (`<name>`, `<name>-1..N`) with per-variant `gkrellmrc_<N>` / `*_<N>` asset
   fallback to the base files.
+- Fallbacks follow GKrellM's own split. Base art with a compiled-in XPM (the
+  frames, `bg_chart`, `bg_grid`, `bg_panel`, `bg_meter`, `krell_panel`,
+  `krell_meter`, `krell_slider`, `mail/krell_mail` and the net LED decal) is
+  inherited by every import; a theme's own image always wins. Default-theme
+  only art (`data_in*`, `data_out*`, `bg_separator`, buttons, spacers, caps,
+  per-monitor `bg_panel` variants, `bg_volt`, `nice*`, plugin art and
+  `gkrellmrc*`) is **not** inherited by a custom theme. Inherited art is
+  copied into the pack so the result stays self-contained, and the status line
+  lists it as `default gkrellm art: ...`.
 - A horizontal bar transposes the frame strips: gkrellm's `frame_left` and
   `frame_right` become the top and bottom rails, and `frame_top` / `frame_bottom`
   become the end caps.
@@ -335,9 +347,11 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   where a trace crosses a grid line. The grid-crossing textures themselves are
   not reproduced; the trace still uses the tiled fill or solid colour.
 - Not mapped and reported in the status line: fonts and `font/` directories,
-  separators, decals, buttons, spacers, cap images, panel krells, krell
+  separators, theme-owned decals, buttons, spacers, cap images, krell
   positioning, per-area frame borders and overlaps, per-monitor label
   placement, `chart_text_no_fill`, plugin monitors, and scaling/layout policy.
+  Compiled-in decals still fill their GKrellM slots even though xerotop has no
+  surface for them.
 - `transparency = 2` keeps the art at full opacity, its own alpha showing
   through, as gkrellm draws it. `1` (or any other non-zero value) drops that
   area's art.

@@ -459,8 +459,8 @@ struct FoundImage {
 /// the image extensions GKrellM accepts. A missing image is normal (gkrellm
 /// falls back to its built-in art), but an existing candidate that escapes the
 /// theme or does not decode is reported through `error` when the caller imports
-/// it. gkrellm never falls back from `cpu/bg_panel` to the root `bg_panel`, so a
-/// per-monitor lookup stays inside its subdirectory.
+/// it. A lookup stays inside its subdirectory; GKrellM's fallback from a missing
+/// per-monitor image to the root `*` list head is applied by the caller.
 /// For an alternative variant (variant > 0), `name_<variant>` is preferred and
 /// the base name is used as fallback, matching gkrellm's alternative assets.
 QSize imageSize(const fs::path &path) {
@@ -719,6 +719,45 @@ std::optional<std::string> copyDefaultArt(const fs::path &packDir, const std::st
     return outRel;
 }
 
+/// Resolve a theme image, falling back to GKrellM's compiled-in base art when
+/// the source genuinely omits it. An existing but invalid/escaping image is a
+/// hard error and must not be replaced by a fallback.
+std::optional<FoundImage> resolveArt(const fs::path &source, const fs::path &packDir,
+                                     const std::string &subdir, const std::string &name,
+                                     int variant, std::string *error,
+                                     std::set<std::string> &fallbackNotes,
+                                     bool allowFallback) {
+    std::string deferred;
+    if (auto found = findArt(source, subdir, name, &deferred, variant))
+        return found;
+    if (!deferred.empty()) {
+        if (error) {
+            *error = deferred;
+            return std::nullopt;
+        }
+        // The caller opted out of this candidate's error (a non-image file
+        // occupying a GKrellM name), so treat the slot as missing.
+    }
+    if (!allowFallback)
+        return std::nullopt;
+    std::set<std::string> ignoredAssets;
+    const auto rel = copyDefaultArt(packDir, subdir, name, ignoredAssets);
+    if (!rel)
+        return std::nullopt;
+    fallbackNotes.insert(*rel);
+    return FoundImage{*rel, imageSize(packDir / *rel)};
+}
+
+/// Sample an image that may be owned by the source theme or copied in as a
+/// fallback. Colour sampling must follow the resolved art either way.
+std::optional<ImageSample> sampleArt(const fs::path &source, const fs::path &packDir,
+                                     const FoundImage &image) {
+    std::error_code ec;
+    if (fs::is_regular_file(source / image.relative, ec))
+        return sampleImage(source, image.relative);
+    return sampleImage(packDir, image.relative);
+}
+
 /// A monitor image plus the style scope (`cpu`, `mem`, `host`, ...) it belongs
 /// to; the scope selects the border and transparency gkrellm would use.
 struct ScopedImage {
@@ -959,30 +998,36 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
             assets.insert(image.relative);
     };
     const auto failed = [error]() { return error && !error->empty(); };
+    std::set<std::string> fallbackNotes;
 
-    auto rootPanel = findArt(source, {}, "bg_panel", error, variant);
+    // GKrellM's root images are the `*` list heads. A theme may omit any of
+    // them; the compiled-in base image then fills the slot.
+    auto rootPanel =
+        resolveArt(source, packDir, {}, "bg_panel", variant, error, fallbackNotes, true);
     if (failed())
         return;
-    auto rootMeter = findArt(source, {}, "bg_meter", error, variant);
+    auto rootMeter =
+        resolveArt(source, packDir, {}, "bg_meter", variant, error, fallbackNotes, true);
     if (failed())
         return;
-    auto rootChart = findArt(source, {}, "bg_chart", error, variant);
+    auto rootChart =
+        resolveArt(source, packDir, {}, "bg_chart", variant, error, fallbackNotes, true);
     if (failed())
         return;
-    auto rootGrid = findArt(source, {}, "bg_grid", error, variant);
+    auto rootGrid =
+        resolveArt(source, packDir, {}, "bg_grid", variant, error, fallbackNotes, true);
     if (failed())
         return;
-    // Prefer a valid root panel krell (used by GKrellM's CPU panel) over the
-    // meter krell (used by mem/swap meters) so the horizontal CPU bar matches
-    // GKrellM. Probe without failing import: some themes carry a non-image file
-    // with this name.
-    auto rootPanelKrell = findImage(source, {}, "krell_panel", nullptr, variant);
-    auto rootKrellMeter = findArt(source, {}, "krell_meter", error, variant);
+    // Probe krell_panel without failing the import: some themes carry a
+    // non-image file with this name. The other krells are ordinary images.
+    auto rootPanelKrell = resolveArt(source, packDir, {}, "krell_panel", variant, nullptr,
+                                     fallbackNotes, true);
+    auto rootKrellMeter = resolveArt(source, packDir, {}, "krell_meter", variant, error,
+                                     fallbackNotes, true);
     if (failed())
         return;
-
-    const auto rootKrell = rootPanelKrell ? rootPanelKrell : rootKrellMeter;
-    const auto sliderKrell = findArt(source, {}, "krell_slider", error, variant);
+    const auto sliderKrell = resolveArt(source, packDir, {}, "krell_slider", variant, error,
+                                        fallbackNotes, true);
     if (failed())
         return;
 
@@ -991,19 +1036,19 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
     if (rootPanel) {
         // Art that is mostly see-through leaves the desktop behind the text in
         // gkrellm, so its visible pixels say nothing about the background.
-        if (const auto sample = sampleImage(source, rootPanel->relative);
+        if (const auto sample = sampleArt(source, packDir, *rootPanel);
             sample && sample->alpha >= 0.5) {
             theme.background = sample->color.name(QColor::HexRgb).toStdString();
         }
     }
     if (rootChart) {
-        if (const auto sample = sampleImage(source, rootChart->relative)) {
+        if (const auto sample = sampleArt(source, packDir, *rootChart)) {
             theme.graphBackground = sample->color.name(QColor::HexRgb).toStdString();
             theme.graphBackgroundOpacity = std::clamp(sample->alpha, 0.0, 1.0);
         }
     }
     if (rootGrid) {
-        if (const auto sample = sampleImage(source, rootGrid->relative)) {
+        if (const auto sample = sampleArt(source, packDir, *rootGrid)) {
             theme.graph.gridColor = sample->color.name(QColor::HexRgb).toStdString();
             theme.graph.gridOpacity = std::clamp(sample->alpha, 0.0, 1.0);
             theme.metrics.chartGridLines = 4;
@@ -1015,12 +1060,14 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
     }
 
     // Frames are the one surface with a thickness override: gkrellm lets a
-    // theme render a strip slimmer than its image.
+    // theme render a strip slimmer than its image. The same override applies to
+    // the compiled-in base frame when the theme omits the strip.
     const auto frame = [&](const char *name, const char *borderKey, const char *thicknessKey,
                            std::optional<ThemeSurface> &target) {
         if (failed())
             return;
-        const auto found = findArt(source, {}, name, error, variant);
+        const auto found = resolveArt(source, packDir, {}, name, variant, error, fallbackNotes,
+                                      true);
         if (!found || failed())
             return;
         ThemeSurface surface =
@@ -1036,23 +1083,6 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
           theme.surfaces.frameBottom);
     frame("frame_left", "frame_left_border", "frame_left_width", theme.surfaces.frameLeft);
     frame("frame_right", "frame_right_border", "frame_right_width", theme.surfaces.frameRight);
-    if (failed())
-        return;
-    // Default GKrellM frame strips when the theme omits them.
-    auto ensureFrameDefault = [&](const char *name, const char *borderKey,
-                                  std::optional<ThemeSurface> &target) {
-        if (target)
-            return;
-        if (const auto rel = copyDefaultArt(packDir, {}, name, assets)) {
-            target = imageSurface(FoundImage{*rel, imageSize(packDir / *rel)},
-                                  parseBorder(scalarString(styles.themeData(), borderKey)));
-            notes.insert("default gkrellm frame art");
-        }
-    };
-    ensureFrameDefault("frame_top", "frame_top_border", theme.surfaces.frameTop);
-    ensureFrameDefault("frame_bottom", "frame_bottom_border", theme.surfaces.frameBottom);
-    ensureFrameDefault("frame_left", "frame_left_border", theme.surfaces.frameLeft);
-    ensureFrameDefault("frame_right", "frame_right_border", theme.surfaces.frameRight);
 
     // Generic chart-panel art, then per-monitor overrides. Meter monitors use
     // bg_meter for their whole panel; chart monitors use bg_panel.
@@ -1070,10 +1100,16 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
             return;
         bool meter = panel ? panel->meter : true;
         std::string scope = panel ? panel->scope : monitor.dir;
-        if (!panel && !monitor.chart && rootMeter) {
-            // Root meter art backs every meter panel without its own art.
+        if (!panel && rootMeter && !monitor.chart) {
+            // Root meter art is the `*` list head for meter panels.
             panel = ScopedImage{*rootMeter, monitor.dir, true};
             meter = true;
+            scope = monitor.dir;
+        } else if (!panel && rootPanel && monitor.chart) {
+            // Chart panels use bg_panel, whose list head is the root image (or
+            // the compiled-in base panel when the theme has neither).
+            panel = ScopedImage{*rootPanel, monitor.dir, false};
+            meter = false;
             scope = monitor.dir;
         }
         if (!panel)
@@ -1130,33 +1166,53 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
             notes.erase("data textures");
     }
 
-    // Meter indicator mapping:
-    // - Global indicator is chart-panel krell art (root krell_panel, then a
-    //   chart monitor krell such as cpu/krell). This drives chart-panel bars
-    //   like the CPU usage bar. Root krell_meter is a meter-panel krell and must
-    //   NOT be used globally (GTKStep ships only krell_meter.png).
-    // - Per-kind meter indicators come from meter monitors (mem/swap/...) and
-    //   from root krell_meter as their default.
-    // - krell_slider is volume-slider art; only use it as a global indicator
-    //   when there is no chart-panel krell and no built-in default is available.
-    std::optional<ScopedImage> indicator;
-    bool sliderArt = false;
-    if (rootPanelKrell)
-        indicator = ScopedImage{*rootPanelKrell, "*", true};
-    else
-        indicator = findMonitorKrell(source, error, variant, true /*chartMonitors*/);
+    // GKrellM uses chart-panel krell art for the global (CPU) bar: a
+    // per-monitor `krell` (cpu first), then the root `krell_panel` list head,
+    // then the compiled-in base panel krell. `krell_meter` is only for meters.
+    std::optional<ScopedImage> indicator =
+        findMonitorKrell(source, error, variant, true /*chartMonitors*/);
     if (failed())
         return;
-    const bool hasDefaultPanelKrell = static_cast<bool>(gkrellmDefaultResource("krell_panel.png"));
-    if (!indicator && sliderKrell && !hasDefaultPanelKrell) {
-        // gkrellm keeps the volume slider in its own style (krell_slider_*),
-        // not in a StyleMeter scope.
-        indicator = ScopedImage{*sliderKrell, "*", true};
-        sliderArt = true;
+    if (!indicator) {
+        auto rootPanelKrell = resolveArt(source, packDir, {}, "krell_panel", variant,
+                                         nullptr, fallbackNotes, true);
+        if (rootPanelKrell)
+            indicator = ScopedImage{*rootPanelKrell, "*", true};
+    }
+    if (indicator) {
+        // CPU draws its krell in the panel style (src/cpu.c:849), so its depth
+        // and expand come from StylePanel, not StyleMeter.
+        int depth = 1;
+        if (const auto value = styles.value("StylePanel", indicator->scope, "krell_depth")) {
+            if (const auto parsed = parseInt(*value))
+                depth = std::clamp(*parsed, 1, 1000);
+        }
+        const auto expandValue = styles.value("StylePanel", indicator->scope, "krell_expand");
+        const std::string expand = expandValue ? lower(trim(*expandValue)) : std::string();
+        const bool barMode = expand == "left" || expand == "left-scaled" ||
+                             expand == "right" || expand == "right-scaled" ||
+                             expand == "bar-mode" || expand == "bar-mode-scaled";
+        theme.meter.style = barMode ? MeterStyle::Krell : MeterStyle::Slider;
+        if (expand.ends_with("-scaled"))
+            notes.insert("scaled krell");
+
+        ThemeSurface krell;
+        krell.image = indicator->image.relative;
+        krell.mode = SurfaceMode::Stretch;
+        krell.frames = depth;
+        krell.frameAxis = FrameAxis::Vertical;
+        theme.surfaces.meterIndicator = std::move(krell);
+        keep(indicator->image);
+
+        const int frameHeight = std::max(1, indicator->image.size.height() / depth);
+        theme.metrics.meterHeight = std::clamp(frameHeight, 2, 48);
     }
 
+    // Meter indicators: a monitor's own `krell` wins; mail also accepts
+    // `krell_mail`; the root `krell_meter` list head fills the remaining slots,
+    // including the compiled-in base meter when the theme has none.
     bool hasPerKindKrellArt = false;
-    // Import meter-monitor krells as per-kind meter indicators.
+    bool hasVolumeKrell = false;
     for (const MonitorArt &monitor : kMonitorArt) {
         if (monitor.chart)
             continue;
@@ -1164,21 +1220,34 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
             return;
         std::optional<FoundImage> found;
         std::string scope = monitor.dir;
-        auto tryDir = [&](const char *dir) -> bool {
+        auto tryImage = [&](const char *dir, const char *name) {
             if (!dir || found)
-                return false;
-            found = findArt(source, dir, "krell", error, variant);
+                return;
+            found = findArt(source, dir, name, error, variant);
             if (error && !error->empty())
-                return true;
+                return;
             if (found)
                 scope = dir;
-            return false;
         };
+        auto tryDir = [&](const char *dir) { tryImage(dir, "krell"); };
         tryDir(monitor.dir);
         if (failed())
             return;
         if (!found && monitor.fallback)
             tryDir(monitor.fallback);
+        if (failed())
+            return;
+        if (!found && std::string_view(monitor.kind) == "mail") {
+            // GKrellM's mail panel has its own compiled-in krell fallback.
+            auto mailKrell = resolveArt(source, packDir, "mail", "krell_mail", variant, error,
+                                        fallbackNotes, true);
+            if (failed())
+                return;
+            if (mailKrell) {
+                found = *mailKrell;
+                scope = "mail";
+            }
+        }
         if (failed())
             return;
         // Xerotop heuristic (not GKrellM behavior): sensor rows are rendered as
@@ -1191,6 +1260,8 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         if (!found)
             continue;
         hasPerKindKrellArt = true;
+        if (std::string_view(monitor.kind) == "volume")
+            hasVolumeKrell = true;
         int depth = 1;
         if (const auto value = styles.value("StyleMeter", scope, "krell_depth")) {
             if (const auto parsed = parseInt(*value))
@@ -1208,8 +1279,8 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         theme.surfaces.meterIndicatorByKind.insert_or_assign(monitor.kind, std::move(krell));
         keep(*found);
     }
-    // Root krell_meter is the default for meter panels that have no per-monitor
-    // krell (e.g. GTKStep). Do not assign it globally.
+    // Root krell_meter is the default for meter panels without their own krell.
+    // Do not assign it globally: chart panels use krell_panel/base art.
     if (rootKrellMeter) {
         int depth = 1;
         if (const auto value = styles.value("StyleMeter", "*", "krell_depth")) {
@@ -1234,94 +1305,26 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         }
         keep(*rootKrellMeter);
     }
-    if (hasPerKindKrellArt || rootKrellMeter)
-        notes.insert("per-kind krell art");
-
-    if (indicator) {
+    // GKrellM's volume panel has its own krell_slider style, so it wins over the
+    // generic krell_meter list head unless the theme has volume/krell art.
+    if (!hasVolumeKrell && sliderKrell) {
         int depth = 1;
-        std::optional<std::string> expandValue;
-        if (sliderArt) {
-            if (const auto parsed = scalarInt(styles.themeData(), "krell_slider_depth"))
-                depth = std::clamp(*parsed, 1, 1000);
-            expandValue = scalarString(styles.themeData(), "krell_slider_expand");
-            notes.insert("krell slider art");
-        } else {
-            if (const auto value =
-                    styles.value("StyleMeter", indicator->scope, "krell_depth")) {
-                if (const auto parsed = parseInt(*value))
-                    depth = std::clamp(*parsed, 1, 1000);
-            }
-            expandValue = styles.value("StyleMeter", indicator->scope, "krell_expand");
-        }
+        if (const auto parsed = scalarInt(styles.themeData(), "krell_slider_depth"))
+            depth = std::clamp(*parsed, 1, 1000);
+        const auto expandValue = scalarString(styles.themeData(), "krell_slider_expand");
         const std::string expand = expandValue ? lower(trim(*expandValue)) : std::string();
-        const bool barMode = expand == "left" || expand == "left-scaled" ||
-                             expand == "right" || expand == "right-scaled" ||
-                             expand == "bar-mode" || expand == "bar-mode-scaled";
-        theme.meter.style = barMode ? MeterStyle::Krell : MeterStyle::Slider;
         if (expand.ends_with("-scaled"))
             notes.insert("scaled krell");
-
         ThemeSurface krell;
-        krell.image = indicator->image.relative;
+        krell.image = sliderKrell->relative;
         krell.mode = SurfaceMode::Stretch;
         krell.frames = depth;
         krell.frameAxis = FrameAxis::Vertical;
-        theme.surfaces.meterIndicator = std::move(krell);
-        keep(indicator->image);
-
-        const int frameHeight = std::max(1, indicator->image.size.height() / depth);
-        theme.metrics.meterHeight = std::clamp(frameHeight, 2, 48);
-    } else {
-        // No chart-panel krell in the theme: use gkrellm's built-in default,
-        // which is the image gkrellm uses for the CPU bar when a theme only
-        // provides krell_meter (GTKStep). The default GKrellM panel krell
-        // is 5x24 with StylePanel's default depth of 4 (four 5x6 frames).
-        constexpr int defaultPanelDepth = 4;
-        constexpr int defaultPanelFrameHeight = 6;
-        if (const auto bytes = gkrellmDefaultResource("krell_panel.png")) {
-            const fs::path fallbackName = fs::path("assets") / "gkrellm-krell-panel.png";
-            std::error_code fec;
-            fs::create_directories(packDir / "assets", fec);
-            if (!fec) {
-                std::ofstream out(packDir / fallbackName, std::ios::binary | std::ios::trunc);
-                out.write(bytes->constData(), bytes->size());
-                if (out.good()) {
-                    ThemeSurface krell;
-                    krell.image = fallbackName.generic_string();
-                    krell.mode = SurfaceMode::Stretch;
-                    krell.frames = defaultPanelDepth;
-                    krell.frameAxis = FrameAxis::Vertical;
-                    theme.surfaces.meterIndicator = std::move(krell);
-                    notes.insert("default gkrellm cpu krell");
-                    theme.meter.style = MeterStyle::Slider;
-                    theme.metrics.meterHeight = defaultPanelFrameHeight;
-                }
-            }
-        }
-
-        if (rootKrellMeter) {
-            // StyleMeter keys govern gkrellm's mem/swap meters, imported above
-            // as per-kind indicators. Keep their expand but do not resize the
-            // default CPU krell when it was installed as the global indicator.
-            int depth = 1;
-            if (const auto value = styles.value("StyleMeter", "*", "krell_depth")) {
-                if (const auto parsed = parseInt(*value))
-                    depth = std::clamp(*parsed, 1, 1000);
-            }
-            const auto expandValue = styles.value("StyleMeter", "*", "krell_expand");
-            const std::string expand = expandValue ? lower(trim(*expandValue)) : std::string();
-            const bool barMode = expand == "left" || expand == "left-scaled" ||
-                                 expand == "right" || expand == "right-scaled" ||
-                                 expand == "bar-mode" || expand == "bar-mode-scaled";
-            if (expand.ends_with("-scaled"))
-                notes.insert("scaled krell");
-            if (!theme.surfaces.meterIndicator) {
-                theme.meter.style = barMode ? MeterStyle::Krell : MeterStyle::Slider;
-                const int frameHeight = std::max(1, rootKrellMeter->size.height() / depth);
-                theme.metrics.meterHeight = std::clamp(frameHeight, 2, 48);
-            }
-        }
+        theme.surfaces.meterIndicatorByKind.insert_or_assign("volume", std::move(krell));
+        keep(*sliderKrell);
     }
+    if (hasPerKindKrellArt || rootKrellMeter)
+        notes.insert("per-kind krell art");
 
     if (theme.surfaces.panel || theme.surfaces.meterIndicator ||
         !theme.surfaces.panelByKind.empty() ||
@@ -1332,16 +1335,10 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
 
     // Net LEDs are a 4-frame vertical sprite stencilled into each net panel.
     // GKrellM falls back to its built-in decal when a theme omits it.
-    auto netLeds = findArt(source, "net", "decal_net_leds", error, variant);
+    auto netLeds = resolveArt(source, packDir, "net", "decal_net_leds", variant, error,
+                              fallbackNotes, true);
     if (failed())
         return;
-    bool defaultLeds = false;
-    if (!netLeds) {
-        if (const auto rel = copyDefaultArt(packDir, "net", "decal_net_leds", assets)) {
-            netLeds = FoundImage{*rel, imageSize(packDir / *rel)};
-            defaultLeds = true;
-        }
-    }
     if (netLeds) {
         ThemeSurface leds;
         leds.image = netLeds->relative;
@@ -1358,8 +1355,16 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         theme.metrics.rxLedY = ledValue("rx_led_y", 6);
         theme.metrics.txLedX = ledValue("tx_led_x", -3);
         theme.metrics.txLedY = ledValue("tx_led_y", 6);
-        if (defaultLeds)
-            notes.insert("default gkrellm net leds");
+    }
+
+    if (!fallbackNotes.empty()) {
+        std::string list;
+        for (const std::string &relative : fallbackNotes) {
+            if (!list.empty())
+                list += ", ";
+            list += relative;
+        }
+        notes.insert("default gkrellm art: " + list);
     }
 
     theme.metrics.panelPadding = panelPaddingFor(styles);
