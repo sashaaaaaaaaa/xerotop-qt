@@ -42,6 +42,12 @@ struct ThemeMetrics {
     int iconWidth = 24;
     /// Optional panel border width; 0 disables it (themed surfaces use this).
     int panelBorder = 0;
+    /// GKrellM net LED positions in panel pixels. A negative x is measured
+    /// from the right edge. Only used when `surfaces.net_leds` is present.
+    int rxLedX = 3;
+    int rxLedY = 6;
+    int txLedX = -3;
+    int txLedY = 6;
 
     bool operator==(const ThemeMetrics &) const = default;
 };
@@ -124,6 +130,9 @@ struct ThemeSurfaces {
     std::optional<ThemeSurface> chartOut;
     std::optional<ThemeSurface> meterTrack;
     std::optional<ThemeSurface> meterIndicator;
+    /// GKrellM's `net/decal_net_leds`: four vertical frames in the order
+    /// rx_off, rx_on, tx_off, tx_on.
+    std::optional<ThemeSurface> netLeds;
     std::optional<ThemeSurface> frameTop;
     std::optional<ThemeSurface> frameBottom;
     std::optional<ThemeSurface> frameLeft;

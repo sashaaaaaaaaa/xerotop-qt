@@ -1253,6 +1253,59 @@ void testNetIconFit() {
     }
 }
 
+/// GKrellM's four-frame net decal: rx and tx LEDs are positioned from the
+/// theme metrics, lit from traffic, and survive a theme restyle in place.
+void testNetLeds() {
+    QTemporaryDir dir;
+    check(dir.isValid() && QDir(dir.path()).mkpath(QStringLiteral("net")), "net LED pack dir");
+    QImage sprite(4, 16, QImage::Format_ARGB32_Premultiplied);
+    sprite.fill(Qt::transparent);
+    const QColor colors[] = {QColor(0, 80, 0), QColor(0, 255, 0), QColor(80, 40, 0),
+                             QColor(255, 160, 0)};
+    for (int frame = 0; frame < 4; ++frame)
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 4; ++x)
+                sprite.setPixelColor(x, frame * 4 + y, colors[frame]);
+    check(sprite.save(dir.filePath(QStringLiteral("net/decal_net_leds.png")), "PNG"),
+          "save net LED sprite");
+
+    xerotop::Theme theme = xerotop::defaultTheme();
+    theme.assetDir = dir.path().toStdString();
+    theme.surfaces.netLeds = xerotop::ThemeSurface{.image = "net/decal_net_leds.png",
+                                                   .mode = xerotop::SurfaceMode::Stretch,
+                                                   .frames = 4,
+                                                   .frameAxis = xerotop::FrameAxis::Vertical};
+    theme.metrics.rxLedX = 2;
+    theme.metrics.rxLedY = 6;
+    theme.metrics.txLedX = -4;
+    theme.metrics.txLedY = 8;
+
+    xerotop::ThemeAssets assets;
+    assets.setTheme(theme);
+    QWidget panel;
+    panel.resize(60, 30);
+    check(xerotop::NetLedIndicator::hasSurface(theme, &assets), "net LED surface is readable");
+    xerotop::NetLedIndicator rx(false, &panel);
+    xerotop::NetLedIndicator tx(true, &panel);
+    rx.setTheme(theme, &assets);
+    tx.setTheme(theme, &assets);
+    check(rx.pos() == QPoint(2, 6), "rx LED uses its configured position");
+    check(tx.pos() == QPoint(52, 8), "negative tx x is measured from the right edge");
+
+    check(pixel(render(panel), 3, 7).green() == 80, "rx LED starts off");
+    check(pixel(render(panel), 53, 9).red() == 80, "tx LED starts off");
+    rx.setActive(true);
+    tx.setActive(true);
+    const QImage lit = render(panel);
+    check(pixel(lit, 3, 7).green() == 255, "rx LED lights on traffic");
+    check(pixel(lit, 53, 9).red() == 255, "tx LED lights on traffic");
+
+    theme.metrics.rxLedX = 10;
+    rx.setTheme(theme, &assets);
+    check(rx.pos() == QPoint(10, 6), "a theme restyle repositions the LED in place");
+    check(pixel(render(panel), 11, 7).green() == 255, "reposition keeps the lit frame");
+}
+
 void testClockStylesheet() {
     const xerotop::Config config;
     xerotop::Theme theme;
@@ -1413,6 +1466,7 @@ int main(int argc, char **argv) {
     testShadowRendering();
     testHeadingIcons();
     testNetIconFit();
+    testNetLeds();
     testPanelBorderColor();
     testPanelMetrics();
     testHeadingPlacement();

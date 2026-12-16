@@ -579,6 +579,14 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
+    // The widgets stay in the panel even for palettes without artwork, so a
+    // later theme switch can reveal them through restyle() without rebuilding
+    // the panel and losing graph history.
+    auto *rxLed = new NetLedIndicator(false, root);
+    auto *txLed = new NetLedIndicator(true, root);
+    rxLed->setTheme(context.theme, context.assets);
+    txLed->setTheme(context.theme, context.assets);
+
     const Rgba cyan = context.theme.palette().cyan;
     const Rgba amber = context.theme.palette().amber;
     Graph *down = config.graph ? createGraph(config, context, miniHeight, GraphScale::DynamicRange,
@@ -615,9 +623,11 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
     panel.setTextOverlay = overlay.set;
-    panel.update = [value, down, up, net, human, fitIcon] {
+    panel.update = [value, down, up, net, human, fitIcon, rxLed, txLed] {
         fitIcon();
         const auto [rx, tx] = net->sample();
+        rxLed->setActive(rx > 0.0);
+        txLed->setActive(tx > 0.0);
         value->setText(QStringLiteral("\u2193%1 \u2191%2")
                            .arg(QString::fromStdString(metrics::formatKbps(rx, human)),
                                 QString::fromStdString(metrics::formatKbps(tx, human))));

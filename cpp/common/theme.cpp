@@ -520,6 +520,10 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
             m.intValue("chart_grid_width", theme.metrics.chartGridWidth);
         theme.metrics.iconWidth = m.intValue("icon_width", theme.metrics.iconWidth);
         theme.metrics.panelBorder = m.intValue("panel_border", theme.metrics.panelBorder);
+        theme.metrics.rxLedX = m.intValue("rx_led_x", theme.metrics.rxLedX);
+        theme.metrics.rxLedY = m.intValue("rx_led_y", theme.metrics.rxLedY);
+        theme.metrics.txLedX = m.intValue("tx_led_x", theme.metrics.txLedX);
+        theme.metrics.txLedY = m.intValue("tx_led_y", theme.metrics.txLedY);
     }
 
     if (const toml::table *graph = r.section("graph")) {
@@ -587,6 +591,7 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
         theme.surfaces.chartOut = parseSurface("chart_out");
         theme.surfaces.meterTrack = parseSurface("meter_track");
         theme.surfaces.meterIndicator = parseSurface("meter_indicator");
+        theme.surfaces.netLeds = parseSurface("net_leds");
         theme.surfaces.frameTop = parseSurface("frame_top");
         theme.surfaces.frameBottom = parseSurface("frame_bottom");
         theme.surfaces.frameLeft = parseSurface("frame_left");
@@ -667,8 +672,8 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
 std::vector<const ThemeSurface *> ThemeSurfaces::all() const {
     std::vector<const ThemeSurface *> out;
     for (const std::optional<ThemeSurface> *surface :
-         {&bar, &panel, &chart, &chartIn, &chartOut, &meterTrack, &meterIndicator, &frameTop,
-          &frameBottom, &frameLeft, &frameRight}) {
+         {&bar, &panel, &chart, &chartIn, &chartOut, &meterTrack, &meterIndicator, &netLeds,
+          &frameTop, &frameBottom, &frameLeft, &frameRight}) {
         if (*surface)
             out.push_back(&**surface);
     }
@@ -779,6 +784,14 @@ toml::table toToml(const Theme &theme) {
         metrics.insert("chart_grid_width", theme.metrics.chartGridWidth);
         metrics.insert("icon_width", theme.metrics.iconWidth);
         metrics.insert("panel_border", theme.metrics.panelBorder);
+        if (theme.metrics.rxLedX != ThemeMetrics{}.rxLedX)
+            metrics.insert("rx_led_x", theme.metrics.rxLedX);
+        if (theme.metrics.rxLedY != ThemeMetrics{}.rxLedY)
+            metrics.insert("rx_led_y", theme.metrics.rxLedY);
+        if (theme.metrics.txLedX != ThemeMetrics{}.txLedX)
+            metrics.insert("tx_led_x", theme.metrics.txLedX);
+        if (theme.metrics.txLedY != ThemeMetrics{}.txLedY)
+            metrics.insert("tx_led_y", theme.metrics.txLedY);
         table.insert("metrics", std::move(metrics));
     }
     if (!(theme.graph == ThemeGraph{})) {
@@ -849,6 +862,8 @@ toml::table toToml(const Theme &theme) {
             surfaces.insert("meter_track", surfaceTable(*theme.surfaces.meterTrack));
         if (theme.surfaces.meterIndicator)
             surfaces.insert("meter_indicator", surfaceTable(*theme.surfaces.meterIndicator));
+        if (theme.surfaces.netLeds)
+            surfaces.insert("net_leds", surfaceTable(*theme.surfaces.netLeds));
         if (theme.surfaces.frameTop)
             surfaces.insert("frame_top", surfaceTable(*theme.surfaces.frameTop));
         if (theme.surfaces.frameBottom)

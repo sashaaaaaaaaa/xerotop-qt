@@ -125,6 +125,70 @@ void PanelIconLabel::paintEvent(QPaintEvent *event) {
     QLabel::paintEvent(event);
 }
 
+NetLedIndicator::NetLedIndicator(bool transmit, QWidget *parent)
+    : QWidget(parent), m_transmit(transmit) {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setObjectName(transmit ? QStringLiteral("net-led-tx") : QStringLiteral("net-led-rx"));
+    if (parent)
+        parent->installEventFilter(this);
+}
+
+bool NetLedIndicator::hasSurface(const Theme &theme, ThemeAssets *assets) {
+    return assets && theme.surfaces.netLeds &&
+           !assets->imageSize(*theme.surfaces.netLeds).isEmpty();
+}
+
+void NetLedIndicator::setTheme(const Theme &theme, ThemeAssets *assets) {
+    m_assets = assets;
+    m_surface = theme.surfaces.netLeds;
+    m_x = m_transmit ? theme.metrics.txLedX : theme.metrics.rxLedX;
+    m_y = m_transmit ? theme.metrics.txLedY : theme.metrics.rxLedY;
+    int height = 1;
+    int width = 1;
+    if (hasSurface(theme, assets)) {
+        const QSize source = assets->imageSize(*m_surface);
+        const int frames = std::max(1, m_surface->frames);
+        width = std::max(1, source.width());
+        height = std::max(1, source.height() / frames);
+    }
+    setFixedSize(width, height);
+    setVisible(hasSurface(theme, assets));
+    place();
+    update();
+}
+
+void NetLedIndicator::setActive(bool active) {
+    if (m_active == active)
+        return;
+    m_active = active;
+    update();
+}
+
+bool NetLedIndicator::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == parentWidget() && event->type() == QEvent::Resize)
+        place();
+    return QWidget::eventFilter(watched, event);
+}
+
+void NetLedIndicator::paintEvent(QPaintEvent *) {
+    if (!m_assets || !m_surface)
+        return;
+    QPainter painter(this);
+    const int frame = m_transmit ? (m_active ? 3 : 2) : (m_active ? 1 : 0);
+    m_assets->paintFrame(painter, rect(), *m_surface, frame);
+}
+
+void NetLedIndicator::place() {
+    QWidget *panel = parentWidget();
+    if (!panel)
+        return;
+    const int x = m_x < 0 ? panel->width() - width() + m_x : m_x;
+    const int y = std::clamp(m_y, 0, std::max(0, panel->height() - height()));
+    move(x, y);
+    // GKrellM stencils LEDs onto the panel background behind the text.
+    lower();
+}
+
 PanelFrame::PanelFrame(QWidget *parent) : QWidget(parent) {}
 
 void PanelFrame::setTheme(const Theme &theme, ThemeAssets *assets, std::string panelKind) {

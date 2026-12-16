@@ -749,6 +749,10 @@ chart_out_color = red
 normal_font = fixed
 theme_alternatives = 2
 bg_grid_mode = 1
+rx_led_x = 2
+rx_led_y = 7
+tx_led_x = -4
+tx_led_y = 8
 allow_scaling = true
 frame_top_overlap = 1
 button_panel_border = 1,1,1,1
@@ -797,6 +801,21 @@ StyleMeter *.textcolor = white #010203 shadow
         QImage image(4, 1, QImage::Format_ARGB32);
         image.fill(QColor(40, 60, 80, 200));
         CHECK(image.save(QString::fromStdString((gkrellmSource / "bg_grid.png").string()), "PNG"));
+    }
+    std::filesystem::create_directories(gkrellmSource / "net", error);
+    {
+        // Four 2x3 frames: rx_off, rx_on, tx_off, tx_on.
+        QImage image(2, 12, QImage::Format_ARGB32);
+        image.fill(Qt::transparent);
+        for (int y = 0; y < 12; ++y)
+            for (int x = 0; x < 2; ++x)
+                image.setPixelColor(x, y, QColor(y < 3 ? Qt::darkGreen
+                                                 : y < 6 ? Qt::green
+                                                 : y < 9 ? Qt::darkYellow
+                                                         : Qt::yellow));
+        CHECK(image.save(QString::fromStdString(
+                             (gkrellmSource / "net" / "decal_net_leds.png").string()),
+                         "PNG"));
     }
     std::filesystem::create_directories(gkrellmSource / "swap", error);
     std::filesystem::create_directories(gkrellmSource / "weather", error);
@@ -896,6 +915,17 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK(!gkrellmTheme.graph.gridTopBottom);
     CHECK(gkrellmTheme.graph.inGridColor.empty());
     CHECK(gkrellmTheme.graph.outGridColor.empty());
+    CHECK(gkrellmTheme.surfaces.netLeds.has_value());
+    if (gkrellmTheme.surfaces.netLeds) {
+        CHECK_EQ(gkrellmTheme.surfaces.netLeds->image,
+                 std::string("net/decal_net_leds.png"));
+        CHECK_EQ(gkrellmTheme.surfaces.netLeds->frames, 4);
+        CHECK(gkrellmTheme.surfaces.netLeds->frameAxis == FrameAxis::Vertical);
+    }
+    CHECK_EQ(gkrellmTheme.metrics.rxLedX, 2);
+    CHECK_EQ(gkrellmTheme.metrics.rxLedY, 7);
+    CHECK_EQ(gkrellmTheme.metrics.txLedX, -4);
+    CHECK_EQ(gkrellmTheme.metrics.txLedY, 8);
     CHECK_EQ(gkrellmTheme.meter.trackOpacity, 0.0);
     CHECK_EQ(gkrellmTheme.assetDir,
              (themesDir() / "gkrellm-sample").lexically_normal().string());
@@ -1482,6 +1512,11 @@ StyleMeter mem.transparency = 3
         const Theme t = resolveTheme("gkrellmdefault");
         CHECK(t.surfaces.hasAny());
         CHECK(t.surfaces.frameTop.has_value());
+        CHECK(t.surfaces.netLeds.has_value());
+        if (t.surfaces.netLeds)
+            CHECK_EQ(t.surfaces.netLeds->image, std::string("net/decal_net_leds.png"));
+        CHECK_EQ(t.metrics.rxLedX, 2);
+        CHECK_EQ(t.metrics.txLedX, -2);
         // alternatives from default gkrellmrc_1.._5
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault-1" / "theme.toml"));
     }
@@ -1498,6 +1533,12 @@ StyleMeter mem.transparency = 3
         const ThemeImportResult r = importGkrellmTheme(sensorHeur.string());
         CHECK(r.ok);
         const Theme t = resolveTheme("sensor-heur");
+        // The built-in decal still applies when a theme omits its own LEDs.
+        CHECK(t.surfaces.netLeds.has_value());
+        if (t.surfaces.netLeds)
+            CHECK_EQ(t.surfaces.netLeds->image, std::string("net/decal_net_leds.png"));
+        CHECK_EQ(t.metrics.rxLedX, 3);
+        CHECK_EQ(t.metrics.txLedX, -3);
         const auto mem = t.surfaces.meterIndicatorByKind.find("memory");
         const auto sens = t.surfaces.meterIndicatorByKind.find("sensors");
         CHECK(mem != t.surfaces.meterIndicatorByKind.end());

@@ -1191,6 +1191,38 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         theme.meter.trackOpacity = 0.0;
     }
 
+    // Net LEDs are a 4-frame vertical sprite stencilled into each net panel.
+    // GKrellM falls back to its built-in decal when a theme omits it.
+    auto netLeds = findArt(source, "net", "decal_net_leds", error, variant);
+    if (failed())
+        return;
+    bool defaultLeds = false;
+    if (!netLeds) {
+        if (const auto rel = copyDefaultArt(packDir, "net", "decal_net_leds", assets)) {
+            netLeds = FoundImage{*rel, imageSize(packDir / *rel)};
+            defaultLeds = true;
+        }
+    }
+    if (netLeds) {
+        ThemeSurface leds;
+        leds.image = netLeds->relative;
+        leds.mode = SurfaceMode::Stretch;
+        leds.frames = 4;
+        leds.frameAxis = FrameAxis::Vertical;
+        theme.surfaces.netLeds = std::move(leds);
+        keep(*netLeds);
+        // GKrellM's theme defaults are 3/6/-3/6 before gkrellmrc is parsed.
+        const auto ledValue = [&styles](const char *key, int fallback) {
+            return scalarInt(styles.themeData(), key).value_or(fallback);
+        };
+        theme.metrics.rxLedX = ledValue("rx_led_x", 3);
+        theme.metrics.rxLedY = ledValue("rx_led_y", 6);
+        theme.metrics.txLedX = ledValue("tx_led_x", -3);
+        theme.metrics.txLedY = ledValue("tx_led_y", 6);
+        if (defaultLeds)
+            notes.insert("default gkrellm net leds");
+    }
+
     theme.metrics.panelPadding = panelPaddingFor(styles);
 }
 

@@ -414,6 +414,10 @@ chart_grid_lines = 3
 chart_grid_width = 2
 icon_width = 20
 panel_border = 1
+rx_led_x = 2
+rx_led_y = 7
+tx_led_x = -4
+tx_led_y = 8
 [graph]
 grid_color = "#112233"
 grid_opacity = 0.4
@@ -442,6 +446,10 @@ indicator = "#aabbcc"
     CHECK_EQ(parsed.metrics.chartGridWidth, 2);
     CHECK_EQ(parsed.metrics.iconWidth, 20);
     CHECK_EQ(parsed.metrics.panelBorder, 1);
+    CHECK_EQ(parsed.metrics.rxLedX, 2);
+    CHECK_EQ(parsed.metrics.rxLedY, 7);
+    CHECK_EQ(parsed.metrics.txLedX, -4);
+    CHECK_EQ(parsed.metrics.txLedY, 8);
     CHECK_EQ(parsed.graph.gridColor, std::string("#112233"));
     CHECK(std::abs(parsed.graph.gridOpacity - 0.4) < 1e-9);
     CHECK_EQ(parsed.graph.inGridColor, std::string("#aabbcc"));
@@ -619,6 +627,11 @@ image = "assets/krell.png"
 mode = "stretch"
 frames = 32
 frame_axis = "vertical"
+[surfaces.net_leds]
+image = "net/decal_net_leds.png"
+mode = "stretch"
+frames = 4
+frame_axis = "vertical"
 [surfaces.frame_top]
 image = "assets/top.png"
 mode = "tile"
@@ -650,6 +663,7 @@ mode = "stretch"
     CHECK(parsed.surfaces.chart.has_value());
     CHECK(parsed.surfaces.meterTrack.has_value());
     CHECK(parsed.surfaces.meterIndicator.has_value());
+    CHECK(parsed.surfaces.netLeds.has_value());
     CHECK(parsed.surfaces.frameTop.has_value());
     CHECK(parsed.surfaces.frameBottom.has_value());
     CHECK(parsed.surfaces.frameLeft.has_value());
@@ -680,6 +694,11 @@ mode = "stretch"
         CHECK_EQ(parsed.surfaces.meterIndicator->frames, 32);
         CHECK(parsed.surfaces.meterIndicator->frameAxis == FrameAxis::Vertical);
     }
+    if (parsed.surfaces.netLeds) {
+        CHECK_EQ(parsed.surfaces.netLeds->image, std::string("net/decal_net_leds.png"));
+        CHECK_EQ(parsed.surfaces.netLeds->frames, 4);
+        CHECK(parsed.surfaces.netLeds->frameAxis == FrameAxis::Vertical);
+    }
     if (parsed.surfaces.frameTop)
         CHECK_EQ(parsed.surfaces.frameTop->thickness, 4);
 
@@ -690,6 +709,7 @@ mode = "stretch"
     const std::string serialized = toTomlText(parsed);
     CHECK(serialized.find("[surfaces.bar]") != std::string::npos);
     CHECK(serialized.find("[surfaces.meter_indicator]") != std::string::npos);
+    CHECK(serialized.find("[surfaces.net_leds]") != std::string::npos);
     CHECK(serialized.find("[surfaces.frame_top]") != std::string::npos);
     CHECK(serialized.find("[surfaces.frame_bottom]") != std::string::npos);
     CHECK(serialized.find("[surfaces.top]") != std::string::npos);

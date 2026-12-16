@@ -314,6 +314,8 @@ void BarWindow::applyThemeStyles() {
         panel->setTheme(theme, &m_assets);
     for (PanelIconLabel *icon : findChildren<PanelIconLabel *>())
         icon->setTheme(theme, &m_assets, icon->property("panel-kind").toString().toStdString());
+    for (NetLedIndicator *led : findChildren<NetLedIndicator *>())
+        led->setTheme(theme, &m_assets);
 
     const int padding = std::max(0, theme.metrics.panelPadding);
     const int spacing = std::max(0, theme.metrics.panelSpacing);

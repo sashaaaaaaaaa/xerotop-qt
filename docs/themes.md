@@ -109,7 +109,14 @@ chart_grid_lines = 0      # horizontal grid lines; 0 disables
 chart_grid_width = 1
 icon_width = 24           # 0 sizes icons from the label font
 panel_border = 0          # panel border width; 0 disables
+rx_led_x = 3              # net RX LED x; negative is from the right
+rx_led_y = 6
+tx_led_x = -3
+tx_led_y = 6
 ```
+
+The `*_led_*` keys only matter when `[surfaces.net_leds]` supplies the decal;
+they use GKrellM's defaults and need not be written otherwise.
 
 A non-zero `[bar] meter_thickness` still wins over `meter_height`. A panel's
 `graph_height` / `graph_width` still wins over `chart_height`.
@@ -176,6 +183,12 @@ mode = "stretch"
 frames = 32               # sprite sheet; frame follows the value
 frame_axis = "horizontal" # horizontal (default) | vertical
 
+[surfaces.net_leds]
+image = "net/decal_net_leds.png"
+mode = "stretch"
+frames = 4                # rx_off, rx_on, tx_off, tx_on
+frame_axis = "vertical"
+
 [surfaces.frame_top]
 image = "assets/frame-top.png"
 mode = "nine-slice"
@@ -220,7 +233,9 @@ border.
 `[surfaces.chart]` replaces the chart background. `[surfaces.meter_track]` and
 `[surfaces.meter_indicator]` back level meters; slider indicators move across the
 track and multi-frame sheets select a frame from the value (`CoresMeter` keeps
-its vertical fill behaviour). `[surfaces.frame_top]`, `frame_bottom`, `frame_left`
+its vertical fill behaviour). `[surfaces.net_leds]` paints RX/TX indicator
+frames on the net panel, positioned by the `[metrics] *_led_*` keys; a negative
+x anchors the LED to the right edge. `[surfaces.frame_top]`, `frame_bottom`, `frame_left`
 and `frame_right` paint image strips around the panel stack and reserve matching
 layout margins. The names describe a vertical bar; a horizontal bar transposes
 them, so `frame_top` leads on the left and `frame_left` runs along the top.
@@ -298,7 +313,10 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   `<kind>/bg_meter` then `<kind>/bg_panel`); and the meter krell, including its
   `krell_depth` frames, vertical orientation and bar-mode expand styles.
   Without a meter krell, `krell_slider` art and its settings become the
-  indicator. `theme_alternatives` are imported as separate selectable packs
+  indicator. `net/decal_net_leds` becomes `[surfaces.net_leds]` with four
+  vertical frames and `rx_led_x/y` / `tx_led_x/y` become the matching
+  `[metrics]` keys; the built-in decal is used when a theme omits it.
+  `theme_alternatives` are imported as separate selectable packs
   (`<name>`, `<name>-1..N`) with per-variant `gkrellmrc_<N>` / `*_<N>` asset
   fallback to the base files.
 - A horizontal bar transposes the frame strips: gkrellm's `frame_left` and
