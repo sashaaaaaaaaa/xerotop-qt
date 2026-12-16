@@ -19,6 +19,9 @@
 #include <QLayout>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPalette>
+#include <QPoint>
+#include <QRect>
 #include <QRectF>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
@@ -26,6 +29,7 @@
 
 #include "bar_controller.h"
 #include "bar_window.h"
+#include "config.h"
 #include "panels/panel_util.h"
 #include "style.h"
 #include "theme.h"
@@ -539,6 +543,57 @@ void testPanelMetrics() {
     delete box;
 }
 
+void testHeadingPlacement() {
+    xerotop::Theme theme = xerotop::defaultTheme();
+    QWidget host;
+    auto *hostLayout = new QVBoxLayout(&host);
+    auto [row, value] = xerotop::headerRow(QStringLiteral("CPU"), true, 2, &theme);
+    hostLayout->addWidget(row);
+    host.setStyleSheet(xerotop::buildStylesheet(theme, xerotop::defaultConfig()));
+    host.resize(180, 30);
+    hostLayout->activate();
+
+    auto *layout = qobject_cast<QHBoxLayout *>(row->layout());
+    check(layout != nullptr, "heading row uses a horizontal layout");
+    QLabel *heading = nullptr;
+    if (layout) {
+        for (int i = 0; i < layout->count(); ++i)
+            if (auto *label = qobject_cast<QLabel *>(layout->itemAt(i)->widget());
+                label && label->property("heading").toBool())
+                heading = label;
+    }
+    check(heading != nullptr, "heading label is marked for placement");
+    if (!heading || !layout)
+        return;
+    check(layout->count() == 2 && layout->spacing() == 2,
+          "default heading keeps the original label/value row");
+    const auto bounds = [heading, row] {
+        return QRect(heading->mapTo(row, QPoint(0, 0)), heading->size());
+    };
+    check(bounds().left() <= 4, "default heading stays left-aligned");
+
+    // GKrellM's 50% label position centres the heading. The reading moves to
+    // the chart in the same themes, so hide it here to isolate the row geometry.
+    theme.headingPosition = 50;
+    theme.headingYoff = 3;
+    value->hide();
+    xerotop::applyHeadingPlacement(&host, theme);
+    hostLayout->activate();
+    layout->activate();
+    check(layout->contentsMargins().top() == 3, "heading_yoff offsets the row");
+    check(std::abs(bounds().center().x() - row->width() / 2) <= 6,
+          "heading_position = 50 centres the heading");
+
+    theme.headingPosition = 0;
+    theme.headingYoff = 0;
+    xerotop::applyHeadingPlacement(&host, theme);
+    hostLayout->activate();
+    layout->activate();
+    check(layout->count() == 2, "returning to the default removes position spacers");
+    check(layout->contentsMargins().top() == 0, "returning to the default clears yoff");
+    check(bounds().left() <= 4, "restyle restores the left-aligned heading in place");
+}
+
 void testLiveRestyle() {
     xerotop::Config config = xerotop::defaultConfig();
     config.panel.clear();
@@ -697,6 +752,89 @@ bool hasColor(const QImage &image, const QColor &wanted) {
         }
     }
     return false;
+}
+
+void testChartTextOverlay() {
+    xerotop::Config config = xerotop::defaultConfig();
+    config.panel.clear();
+    for (const char *kind : {"cpu", "memory", "net", "gpu", "disk"}) {
+        xerotop::PanelConfig panel = xerotop::defaultPanelConfig();
+        panel.kind = kind;
+        panel.graph = true;
+        panel.showLabel = true;
+        panel.showDiskTotal = true;
+        config.panel.push_back(panel);
+    }
+    xerotop::Theme theme = xerotop::defaultTheme();
+    theme.chartText = "#ff3366";
+    theme.chartTextAlt = "#3366ff";
+    theme.chartTextOverlay = true;
+
+    const QString css = xerotop::buildStylesheet(theme, config);
+    check(css.contains(QStringLiteral("QLabel[chart-text=\"normal\"] { color: #ff3366; }")),
+          "chart_text reaches the stylesheet");
+    check(css.contains(QStringLiteral("QLabel[chart-text=\"alt\"] { color: #3366ff; }")),
+          "chart_text_alt reaches the stylesheet");
+
+    xerotop::BarController controller(config, theme);
+    xerotop::BarWindow window(&controller);
+    const auto graphs = window.findChildren<xerotop::Graph *>();
+    check(!graphs.empty(), "chart overlay test built charts");
+    if (graphs.empty())
+        return;
+
+    const auto overlayLabels = [&window] {
+        std::vector<QLabel *> labels;
+        for (QLabel *label : window.findChildren<QLabel *>())
+            if (label->property("chart-text").isValid())
+                labels.push_back(label);
+        return labels;
+    };
+    auto labels = overlayLabels();
+    check(labels.size() >= 5, "theme overlay default moves panel readings onto charts");
+    bool allOnGraph = !labels.empty();
+    bool colorsApplied = !labels.empty();
+    for (QLabel *label : labels) {
+        allOnGraph = allOnGraph && qobject_cast<xerotop::Graph *>(label->parentWidget());
+        label->ensurePolished();
+        const bool alt = label->property("chart-text").toString() == QLatin1String("alt");
+        const QColor wanted(alt ? "#3366ff" : "#ff3366");
+        const QColor actual = label->palette().color(QPalette::WindowText);
+        colorsApplied = colorsApplied && std::abs(actual.red() - wanted.red()) < 8 &&
+                        std::abs(actual.green() - wanted.green()) < 8 &&
+                        std::abs(actual.blue() - wanted.blue()) < 8;
+    }
+    check(allOnGraph, "overlay readings are children of their chart");
+    check(colorsApplied, "chart text colours apply to overlaid readings");
+    check(hasColor(render(*graphs.front()), QColor("#ff3366")),
+          "an overlaid reading is painted in the chart text colour");
+
+    std::vector<std::size_t> counts;
+    for (xerotop::Graph *graph : graphs) {
+        graph->push({25.0});
+        graph->push({50.0});
+        counts.push_back(graph->sampleCount());
+    }
+
+    xerotop::Theme plain = theme;
+    plain.chartTextOverlay = false;
+    const xerotop::ApplyResult result = controller.apply(config, plain);
+    check(result.ok && result.needs.restyle && !result.needs.full,
+          "overlay toggle is a restyle, not a rebuild");
+    labels = overlayLabels();
+    check(labels.empty(), "turning the theme default off restores reading rows");
+    bool historyKept = true;
+    for (qsizetype i = 0; i < graphs.size(); ++i)
+        historyKept = historyKept && graphs[i]->sampleCount() == counts[i];
+    check(historyKept, "overlay restyle keeps chart history");
+
+    const xerotop::ApplyResult restored = controller.apply(config, theme);
+    check(restored.ok && !restored.needs.full, "restoring the theme default applies live");
+    check(overlayLabels().size() >= 5, "overlay restyle moves readings back to charts");
+    historyKept = true;
+    for (qsizetype i = 0; i < graphs.size(); ++i)
+        historyKept = historyKept && graphs[i]->sampleCount() == counts[i];
+    check(historyKept, "restoring the overlay keeps chart history");
 }
 
 // Without the window background, so a translucent border keeps its own alpha.
@@ -1266,6 +1404,8 @@ int main(int argc, char **argv) {
     testNetIconFit();
     testPanelBorderColor();
     testPanelMetrics();
+    testHeadingPlacement();
+    testChartTextOverlay();
     testThemeAssets();
     testThemedBarOpacity();
     testLiveRestyle();

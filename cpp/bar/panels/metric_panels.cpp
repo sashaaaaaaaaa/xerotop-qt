@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QProcess>
 #include <QResizeEvent>
+#include <QStyle>
 #include <QString>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -100,31 +101,44 @@ struct TextOverlay {
     std::function<void()> refresh;
 };
 
-TextOverlay makeTextOverlay(QWidget *root, QVBoxLayout *layout, Graph *graph, QLabel *label,
-                            bool initial) {
+/// Mark a reading while it is drawn over a chart so the theme's chart text
+/// colour applies. The label keeps its original role (and font size); only
+/// the colour property is dynamic, and an empty theme colour falls back to the
+/// historical value/sub colour through the stylesheet.
+void setChartTextProperty(QLabel *label, bool on, bool alt) {
+    if (!label)
+        return;
+    label->setProperty("chart-text",
+                       on ? (alt ? QStringLiteral("alt") : QStringLiteral("normal")) : QVariant());
+    if (QStyle *style = label->style()) {
+        style->unpolish(label);
+        style->polish(label);
+    }
+    label->update();
+}
+
+TextOverlay makeTextOverlay(QWidget *root, QLayout *layout, Graph *graph, QLabel *label,
+                            bool initial, bool alt = false) {
     auto state = std::make_shared<bool>(initial);
     TextOverlay overlay;
-    overlay.set = [layout, root, graph, label, state](bool on) {
+    overlay.set = [layout, root, graph, label, state, alt](bool on) {
         const bool onGraph = graph && label && label->parentWidget() == graph;
         *state = on && graph && label;
         if (*state) {
-            if (!onGraph) {
+            if (!onGraph)
                 layout->removeWidget(label);
-                graph->setOverlayWidget(label);
-            } else {
-                graph->setOverlayWidget(label);
-            }
+            graph->setOverlayWidget(label);
         } else if (onGraph) {
             graph->setOverlayWidget(nullptr);
-            label->setParent(root);
             layout->addWidget(label);
             label->show();
-        } else if (label && label->parentWidget() != root) {
-            label->setParent(root);
+        } else if (label && layout && label->parentWidget() != layout->parentWidget()) {
             layout->addWidget(label);
             label->show();
         }
-        layout->invalidate();
+        setChartTextProperty(label, *state, alt);
+        if (layout)
+            layout->invalidate();
         root->updateGeometry();
     };
     overlay.refresh = [set = overlay.set, state] { set(*state); };
@@ -249,11 +263,13 @@ private:
     int m_hintHeight = 20;
 };
 
-/// Put the theme's optional panel artwork in front of a heading row.
+/// Put the theme's optional panel artwork in front of a heading row, after the
+/// leading placement spacer so the heading position still controls centring.
 void addHeadingIcon(QWidget *row, const PanelConfig &config, const PanelContext &context) {
-    if (auto *layout = qobject_cast<QHBoxLayout *>(row->layout());
-        layout && config.showIcon.value_or(true))
-        layout->insertWidget(0, headingIcon(context, row));
+    auto *layout = qobject_cast<QHBoxLayout *>(row->layout());
+    if (!layout || !config.showIcon.value_or(true))
+        return;
+    layout->insertWidget(headingInsertIndex(row), headingIcon(context, row), 0);
 }
 
 std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &context) {
@@ -261,7 +277,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
     const QString name = config.core < 0 ? QStringLiteral("CPU")
                                          : QStringLiteral("CPU%1").arg(config.core);
-    auto [row, value] = headerRow(name, config.showLabel, context.theme.metrics.panelSpacing);
+    auto [row, value] = headerRow(name, config.showLabel, context.theme.metrics.panelSpacing, &context.theme);
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
@@ -271,6 +287,11 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
                        : nullptr;
     if (graph)
         layout->addWidget(graph);
+    // GKrellM draws the CPU reading on the chart. Keep it in the heading row
+    // unless the panel/theme asks for the overlay; either way no rebuild (and
+    // therefore no graph history) is involved.
+    const TextOverlay overlay =
+        makeTextOverlay(root, row->layout(), graph, value, config.overlayText.value_or(false));
 
     auto *bar = new BarMeter(meterHeight(context.config, context.theme), 100.0,
                              context.theme.palette().green);
@@ -301,6 +322,8 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
     panel.setBarVisible = [bar](bool on) { if (bar) bar->setVisible(on); };
+    panel.setTextOverlay = overlay.set;
+    panel.relayout = overlay.refresh;
     value->setText(percentText(0.0));
 
     // Optional GKrellM-style split cadence: the bar samples the CPU at
@@ -383,7 +406,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
 std::optional<Panel> buildMemory(const PanelConfig &config, const PanelContext &context) {
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
-    auto [row, value] = headerRow(QStringLiteral("MEM"), config.showLabel, context.theme.metrics.panelSpacing);
+    auto [row, value] = headerRow(QStringLiteral("MEM"), config.showLabel, context.theme.metrics.panelSpacing, &context.theme);
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
@@ -393,10 +416,14 @@ std::optional<Panel> buildMemory(const PanelConfig &config, const PanelContext &
                        : nullptr;
     if (graph)
         layout->addWidget(graph);
+    const TextOverlay overlay =
+        makeTextOverlay(root, row->layout(), graph, value, config.overlayText.value_or(false));
 
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
+    panel.setTextOverlay = overlay.set;
+    panel.relayout = overlay.refresh;
     panel.update = [value, graph] {
         const double used = metrics::memoryDetail().usedPercent;
         value->setText(percentText(used));
@@ -411,7 +438,7 @@ std::optional<Panel> buildMemory(const PanelConfig &config, const PanelContext &
 std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &context) {
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
-    auto [row, value] = headerRow(QStringLiteral("GPU"), config.showLabel, context.theme.metrics.panelSpacing);
+    auto [row, value] = headerRow(QStringLiteral("GPU"), config.showLabel, context.theme.metrics.panelSpacing, &context.theme);
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
@@ -427,7 +454,7 @@ std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &con
     // chart when the panel asks for it. The live callback moves the same label,
     // so toggling the option keeps the graph history.
     const TextOverlay overlay =
-        makeTextOverlay(root, layout, graph, vram, config.overlayText.value_or(false));
+        makeTextOverlay(root, layout, graph, vram, config.overlayText.value_or(false), true);
 
     Panel panel;
     panel.widget = root;
@@ -454,7 +481,7 @@ std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &con
 std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &context) {
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
-    auto [row, value] = headerRow(QStringLiteral("DISK"), config.showLabel, context.theme.metrics.panelSpacing);
+    auto [row, value] = headerRow(QStringLiteral("DISK"), config.showLabel, context.theme.metrics.panelSpacing, &context.theme);
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
     if (!config.showCapacity)
@@ -504,8 +531,8 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
     // The R/W row sits below both charts, so overlay it on the lower (write)
     // graph: its bottom-left is also the bottom-left of the disk charts.
     Graph *overlayGraph = write ? write : read;
-    const TextOverlay overlay =
-        makeTextOverlay(root, layout, overlayGraph, totalRow, config.overlayText.value_or(false));
+    const TextOverlay overlay = makeTextOverlay(root, layout, overlayGraph, totalRow,
+                                                config.overlayText.value_or(false), true);
 
     auto disk = std::make_shared<metrics::Disk>();
     Panel panel;
@@ -548,7 +575,7 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
 std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &context) {
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
-    auto [row, value] = headerRow(QStringLiteral("NET"), config.showLabel, context.theme.metrics.panelSpacing);
+    auto [row, value] = headerRow(QStringLiteral("NET"), config.showLabel, context.theme.metrics.panelSpacing, &context.theme);
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
@@ -566,6 +593,8 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
                              : nullptr;
     if (up)
         layout->addWidget(up);
+    const TextOverlay overlay = makeTextOverlay(root, row->layout(), up ? up : down, value,
+                                                config.overlayText.value_or(false));
 
     // The two rates can fill a narrow row on their own. Judge the icon against
     // the widest usual reading so that it does not come and go with traffic.
@@ -585,6 +614,7 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
+    panel.setTextOverlay = overlay.set;
     panel.update = [value, down, up, net, human, fitIcon] {
         fitIcon();
         const auto [rx, tx] = net->sample();
@@ -596,7 +626,10 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
         if (up)
             up->push({tx});
     };
-    panel.relayout = fitIcon;
+    panel.relayout = [fitIcon, refresh = overlay.refresh] {
+        fitIcon();
+        refresh();
+    };
     if (down || up) {
         panel.setSmooth = [down, up](bool on) {
             if (down)
@@ -763,7 +796,7 @@ std::optional<Panel> buildKeyboard(const PanelConfig &config, const PanelContext
 std::optional<Panel> buildCores(const PanelConfig &config, const PanelContext &context) {
     QWidget *root = panelBox(context);
     auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
-    auto [row, value] = headerRow(QStringLiteral("CPU"), config.showLabel, context.theme.metrics.panelSpacing);
+    auto [row, value] = headerRow(QStringLiteral("CPU"), config.showLabel, context.theme.metrics.panelSpacing, &context.theme);
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
 

@@ -537,6 +537,52 @@ text_meter_bg_opacity = 0.75
     }
 }
 
+void testThemeTextLayout() {
+    const Theme defaults = defaultTheme();
+    CHECK_EQ(defaults.headingPosition, 0);
+    CHECK_EQ(defaults.headingYoff, 0);
+    CHECK(defaults.chartText.empty());
+    CHECK(defaults.chartTextAlt.empty());
+    CHECK_EQ(defaults.chartTextOverlay, std::nullopt);
+    for (const char *key : {"heading_position", "heading_yoff", "chart_text", "chart_text_alt",
+                            "chart_text_overlay"})
+        CHECK(toTomlText(defaults).find(key) == std::string::npos);
+
+    const std::string text = R"(
+heading_position = 50
+heading_yoff = 3
+chart_text = "#112233"
+chart_text_alt = "#445566"
+chart_text_overlay = true
+)";
+    Diagnostics diagnostics;
+    const Theme parsed = parseThemeText(text, &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(parsed.headingPosition, 50);
+    CHECK_EQ(parsed.headingYoff, 3);
+    CHECK_EQ(parsed.chartText, std::string("#112233"));
+    CHECK_EQ(parsed.chartTextAlt, std::string("#445566"));
+    CHECK_EQ(parsed.chartTextOverlay, std::optional<bool>(true));
+
+    Diagnostics roundDiagnostics;
+    CHECK_EQ(parseThemeText(toTomlText(parsed), &roundDiagnostics, true), parsed);
+    CHECK(roundDiagnostics.ok());
+
+    // Values outside the schema are clamped rather than rejected.
+    const Theme clamped = parseThemeText("heading_position = 120\nheading_yoff = -4\n");
+    CHECK_EQ(clamped.headingPosition, 100);
+    CHECK_EQ(clamped.headingYoff, 0);
+
+    for (const char *wrong : {"heading_position = \"half\"", "heading_yoff = true",
+                              "chart_text = 1", "chart_text_alt = 2",
+                              "chart_text_overlay = \"yes\""}) {
+        Diagnostics strict;
+        parseThemeText(wrong, &strict, true);
+        CHECK(!strict.ok());
+        CHECK_EQ(parseThemeText(wrong), defaults);
+    }
+}
+
 void testThemeSurfaces() {
     const Theme defaults = defaultTheme();
     CHECK(!defaults.surfaces.hasAny());
@@ -1163,6 +1209,7 @@ int main() {
     testThemes();
     testThemeMetrics();
     testThemeAccents();
+    testThemeTextLayout();
     testThemeSurfaces();
     testThemeDiscovery();
     testPanelKindsAndHeader();

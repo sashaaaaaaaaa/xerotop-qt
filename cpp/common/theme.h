@@ -156,6 +156,17 @@ struct Theme {
     std::string clock = "";
     /// The clock time is bold by default; krellix leaves it normal.
     bool clockBold = true;
+    /// GKrellM-style heading placement: percent of the row width (0 keeps the
+    /// historical left-aligned heading, 50 centres it) and a top offset in px.
+    int headingPosition = 0;
+    int headingYoff = 0;
+    /// Colours for readings drawn over a history chart. Empty keeps the
+    /// historical value/sub colours so existing themes render unchanged.
+    std::string chartText;
+    std::string chartTextAlt;
+    /// GKrellM draws its readings on the chart. When set, imported themes turn
+    /// that on for panels whose `overlay_text` is unset.
+    std::optional<bool> chartTextOverlay;
     /// Optional panel border colour. Empty keeps the historical `muted` at 50%
     /// alpha; the opacity only applies when a colour is set.
     std::string panelBorderColor = "";

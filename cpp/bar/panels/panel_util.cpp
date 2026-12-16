@@ -1,10 +1,12 @@
 #include "panel_util.h"
 
 #include <algorithm>
+#include <cstdint>
 
 #include <QEvent>
 #include <QFontMetrics>
 #include <QHBoxLayout>
+#include <QSpacerItem>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QRectF>
@@ -179,6 +181,57 @@ PanelFrame *panelBox(const PanelContext &context) {
     return box;
 }
 
+/// Position spacers are layout items, not widgets: adding widgets would insert
+/// extra layout spacing into rows whose theme leaves the heading at its
+/// historical left position. The pointer lives on the row so a restyle can
+/// retune or remove the spacer in place, without rebuilding the row.
+QSpacerItem *headingSpacer(QWidget *row, const char *key) {
+    const QVariant value = row->property(key);
+    if (!value.isValid())
+        return nullptr;
+    return reinterpret_cast<QSpacerItem *>(
+        static_cast<std::uintptr_t>(value.toULongLong()));
+}
+
+void setHeadingSpacer(QWidget *row, const char *key, QSpacerItem *item) {
+    if (item)
+        row->setProperty(key, QVariant::fromValue(
+                                  static_cast<qulonglong>(reinterpret_cast<std::uintptr_t>(item))));
+    else
+        row->setProperty(key, QVariant());
+}
+
+void removeHeadingSpacer(QWidget *row, QHBoxLayout *layout, const char *key) {
+    if (QSpacerItem *item = headingSpacer(row, key)) {
+        if (const int index = layout->indexOf(item); index >= 0)
+            delete layout->takeAt(index);
+        setHeadingSpacer(row, key, nullptr);
+    }
+}
+
+QWidget *headingWidget(QWidget *row) {
+    if (!row || !row->layout())
+        return nullptr;
+    for (int i = 0; i < row->layout()->count(); ++i) {
+        if (auto *widget = row->layout()->itemAt(i)->widget();
+            widget && widget->property("heading").toBool())
+            return widget;
+    }
+    return nullptr;
+}
+
+QSpacerItem *ensureHeadingSpacer(QWidget *row, QHBoxLayout *layout, const char *key,
+                                 int index) {
+    if (QSpacerItem *item = headingSpacer(row, key))
+        return item;
+    // Expanding (not Fixed) is required for QBoxLayout::setStretch() to give
+    // the spacer a share of the extra width.
+    auto *item = new QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum);
+    layout->insertItem(index, item);
+    setHeadingSpacer(row, key, item);
+    return item;
+}
+
 QLabel *panelLabel(const QString &text, const char *role) {
     auto *label = new ShadowLabel(text);
     label->setProperty("role", role);
@@ -207,12 +260,15 @@ PanelIconLabel *headingIcon(const PanelContext &context, QWidget *parent) {
 
 QWidget *titleRow(QLabel *title, const PanelContext &context, bool showIcon) {
     auto *row = new QWidget;
+    row->setProperty("heading-row", true);
     auto *layout = new QHBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(std::max(0, context.theme.metrics.panelSpacing));
     if (showIcon)
-        layout->addWidget(headingIcon(context, row));
+        layout->addWidget(headingIcon(context, row), 0);
+    title->setProperty("heading", true);
     layout->addWidget(title, 1);
+    applyHeadingPlacement(row, context.theme);
     return row;
 }
 
@@ -222,23 +278,73 @@ QLabel *subLabel(const QString &text) {
     return label;
 }
 
-std::pair<QWidget *, QLabel *> headerRow(const QString &title, bool showLabel, int spacing) {
+std::pair<QWidget *, QLabel *> headerRow(const QString &title, bool showLabel, int spacing,
+                                         const Theme *theme) {
     auto *row = new QWidget;
+    row->setProperty("heading-row", true);
     auto *layout = new QHBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(std::max(0, spacing));
 
     auto *name = panelLabel(title, "label");
+    name->setProperty("heading", true);
     name->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     name->setMinimumWidth(0);
+    layout->addWidget(name, 1);
     auto *value = panelLabel(QStringLiteral("--"), "value");
     value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     value->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-    layout->addWidget(name, 1);
     layout->addWidget(value, 0);
     if (!showLabel)
         row->hide();
+    applyHeadingPlacement(row, theme ? *theme : defaultTheme());
     return {row, value};
+}
+
+void applyHeadingPlacement(QWidget *root, const Theme &theme) {
+    if (!root)
+        return;
+    const auto apply = [&theme](QWidget *row) {
+        if (!row || !row->property("heading-row").toBool())
+            return;
+        auto *layout = qobject_cast<QHBoxLayout *>(row->layout());
+        QWidget *heading = headingWidget(row);
+        if (!layout || !heading)
+            return;
+        const int position = std::clamp(theme.headingPosition, 0, 100);
+        const int yoff = std::clamp(theme.headingYoff, 0, 64);
+        if (position == 0) {
+            // No position spacer at the default: keep the historical row
+            // (and its single label-to-value gap) byte-for-byte intact.
+            removeHeadingSpacer(row, layout, "heading-before-item");
+            removeHeadingSpacer(row, layout, "heading-after-item");
+        } else {
+            QSpacerItem *before =
+                ensureHeadingSpacer(row, layout, "heading-before-item", layout->indexOf(heading));
+            QSpacerItem *after =
+                ensureHeadingSpacer(row, layout, "heading-after-item", layout->indexOf(heading) + 1);
+            layout->setStretch(layout->indexOf(before), position);
+            layout->setStretch(layout->indexOf(after), 100 - position);
+        }
+        layout->setContentsMargins(0, yoff, 0, 0);
+        layout->invalidate();
+    };
+    apply(root);
+    for (QWidget *row : root->findChildren<QWidget *>())
+        apply(row);
+}
+
+int headingInsertIndex(QWidget *row) {
+    auto *layout = row ? qobject_cast<QHBoxLayout *>(row->layout()) : nullptr;
+    QWidget *heading = headingWidget(row);
+    if (!layout || !heading)
+        return 0;
+    int index = layout->indexOf(heading);
+    if (QSpacerItem *before = headingSpacer(row, "heading-before-item")) {
+        if (const int beforeIndex = layout->indexOf(before); beforeIndex >= 0 && beforeIndex < index)
+            index = beforeIndex + 1;
+    }
+    return index;
 }
 
 QColor graphBackground(const Theme &theme) {

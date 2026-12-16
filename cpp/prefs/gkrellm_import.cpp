@@ -419,6 +419,36 @@ void applyPalette(Theme &theme, const GkrellmStyles &styles) {
     addShadow("clock", clockText ? &*clockText : (meterText ? &*meterText : nullptr));
 }
 
+/// Map GKrellM's heading placement and chart text colours. The base theme
+/// centres every heading (`label_position = 50`) and draws readings on the
+/// chart, so an imported pack gets the same defaults through the new theme
+/// keys; old packs without them keep xerotop's historical layout.
+void applyTextLayout(Theme &theme, const GkrellmStyles &styles) {
+    const auto styleInt = [&styles](const char *area, const char *scope, const char *option) {
+        const auto value = styles.value(area, scope, option);
+        return value ? parseInt(*value) : std::nullopt;
+    };
+    const auto panelPosition = styleInt("StylePanel", "*", "label_position");
+    const auto meterPosition = styleInt("StyleMeter", "*", "label_position");
+    if (const auto position = panelPosition ? panelPosition : meterPosition)
+        theme.headingPosition = std::clamp(*position, 0, 100);
+
+    const auto panelYoff = styleInt("StylePanel", "*", "label_yoff");
+    const auto meterYoff = styleInt("StyleMeter", "*", "label_yoff");
+    if (const auto yoff = panelYoff ? panelYoff : meterYoff)
+        theme.headingYoff = std::clamp(*yoff, 0, 64);
+
+    const auto textStyle = [&styles](const char *option) {
+        const auto value = styles.value("StyleChart", "*", option);
+        return value ? parseTextStyle(*value) : std::nullopt;
+    };
+    if (const auto chartText = textStyle("textcolor"))
+        theme.chartText = chartText->color;
+    if (const auto chartAlt = textStyle("alt_textcolor"))
+        theme.chartTextAlt = chartAlt->color;
+    theme.chartTextOverlay = true;
+}
+
 
 struct FoundImage {
     std::string relative;
@@ -1272,10 +1302,14 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data,
         data.scalars.contains("chart_width_max") || data.scalars.contains("chart_text_no_fill")) {
         notes.insert("chart width");
     }
+    // Global label placement is mapped to `heading_position`/`heading_yoff`.
+    // Only per-monitor overrides remain unrepresented.
     if (std::any_of(data.styles.begin(), data.styles.end(), [](const auto &entry) {
-            return entry.first.option == "label_position" || entry.first.option == "label_yoff";
+            return entry.first.scope != "*" &&
+                   (entry.first.option == "label_position" ||
+                    entry.first.option == "label_yoff");
         })) {
-        notes.insert("label placement");
+        notes.insert("per-monitor label placement");
     }
     if (std::any_of(data.styles.begin(), data.styles.end(), [](const auto &entry) {
             return entry.first.option == "krell_x_hot" ||
@@ -1497,6 +1531,7 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
         Theme theme = defaultTheme();
         theme.surfaces = ThemeSurfaces{};
         applyPalette(theme, styles);
+        applyTextLayout(theme, styles);
         applyGraphColors(theme, styles.themeData(), source, v.index);
 
         std::set<std::string> vnotes = collectNotes(source, styles.themeData(), false);

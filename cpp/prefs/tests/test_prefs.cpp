@@ -744,11 +744,14 @@ krell_slider_expand = bar-mode
 
 StylePanel *.textcolor = #aabbcc #000000 shadow
 StylePanel *.alt_textcolor = #112233 #000000 none
+StylePanel *.label_position = 50
+StylePanel *.label_yoff = 2
 StyleMeter *.textcolor = white #010203 shadow
 StyleMeter *.alt_textcolor = #red #000000 none
 StyleMeter *.font = normal_font
 StyleMeter clock.textcolor = #fedcba #111111 shadow
 StyleChart *.textcolor = #778899 #000000 shadow
+StyleChart *.alt_textcolor = #a1b2c3 #000000 shadow
 StyleBogus foo.bar = 1
 StylePanel missing-dot
 )rc";
@@ -832,6 +835,13 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK_EQ(gkrellmTheme.textShadows.at("label").color, std::string("#000000"));
     CHECK_EQ(gkrellmTheme.textShadows.at("value").color, std::string("#010203"));
     CHECK_EQ(gkrellmTheme.textShadows.at("clock").color, std::string("#111111"));
+    // GKrellM's label placement and chart text colours are imported, and its
+    // chart-carried readings become the theme's overlay default.
+    CHECK_EQ(gkrellmTheme.headingPosition, 50);
+    CHECK_EQ(gkrellmTheme.headingYoff, 2);
+    CHECK_EQ(gkrellmTheme.chartText, std::string("#778899"));
+    CHECK_EQ(gkrellmTheme.chartTextAlt, std::string("#a1b2c3"));
+    CHECK_EQ(gkrellmTheme.chartTextOverlay, std::optional<bool>(true));
     // The 1x1 JPEG named .png is probed by content and sampled for the bar.
     const auto [bgRed, bgGreen, bgBlue] = parseHex(gkrellmTheme.background);
     CHECK(bgRed > 200 && bgGreen < 80 && bgBlue < 80);

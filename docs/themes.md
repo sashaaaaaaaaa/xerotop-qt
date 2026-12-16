@@ -58,6 +58,11 @@ theme is written back.
 | `muted` | `#667788` | Dim text and chart grid fallback |
 | `clock` | (empty: `label`) | Clock time colour |
 | `clock_bold` | `true` | Bold the clock time |
+| `heading_position` | `0` | Heading position as a percentage of the panel width (`50` centres it) |
+| `heading_yoff` | `0` | Heading top offset in pixels (0–64) |
+| `chart_text` | (empty: `muted`) | Colour for readings drawn over a chart |
+| `chart_text_alt` | (empty: `chart_text`) | Colour for secondary chart readings (GPU/disk) |
+| `chart_text_overlay` | (unset: per panel) | Default for panels whose `overlay_text` is unset |
 | `panel_border_color` | (empty: `muted` at 50%) | Panel border colour |
 | `panel_border_opacity` | `1.0` | Panel border opacity |
 | `text_meter_bg` | (empty: none) | Background behind text-only meter rows |
@@ -74,6 +79,15 @@ Optional accents: `clock` colours the clock time (empty keeps `label`),
 keeps `muted` at 50% alpha), and `text_meter_bg` / `text_meter_bg_opacity` paint
 behind text-only meter rows such as uptime. These keys are only written when
 they are set.
+
+The heading and chart-text keys reproduce GKrellM-style text layout. At the
+defaults headings stay left-aligned and readings stay in their rows, so old
+themes render unchanged. `heading_position = 50` centres the heading; the
+reading usually moves onto the chart through `chart_text_overlay = true`.
+A panel's own `overlay_text` always wins, so it can opt out of a theme-wide
+overlay default. CPU, memory, net, GPU and disk readings support the overlay;
+cores has no history chart and keeps its reading in the row. All of these keys
+apply through `restyle()`, so graph history survives a theme edit.
 
 A theme written with **Save + panel colours** may also carry `[[header]]` and
 `[[sensors]]` tables. Selecting it merges those into the user's config, so
@@ -258,7 +272,11 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
 - An existing name asks for another; a failed import removes the partial pack.
   Only the artwork the mapped surfaces reference is copied, with its monitor
   subdirectories intact.
-- Mapped: text colours and shadows; `chart_in_color` / `chart_out_color` into
+- Mapped: text colours and shadows; `StyleChart` text colours into
+  `chart_text` / `chart_text_alt` and global `StylePanel` / `StyleMeter`
+  `label_position` / `label_yoff` into `heading_position` / `heading_yoff`;
+  readings move onto charts through `chart_text_overlay = true` unless a panel
+  sets `overlay_text` explicitly; `chart_in_color` / `chart_out_color` into
   the green/cyan and amber/red series, with violet as their blend; when those
   scalars are missing, the colour is sampled from `data_in` / `data_out`
   textures (falling back to GKrellM's base defaults) and the textures are
@@ -278,10 +296,10 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   become the end caps.
 - Not mapped and reported in the status line: fonts and `font/` directories,
   separators, decals, buttons, spacers, cap images, panel krells, krell
-  positioning, per-area frame borders and overlaps, plugin monitors, and
-  scaling/layout policy. `data_in_grid` / `data_out_grid` and `bg_grid_mode`
-  crossing behaviour are not reproduced (data textures are imported as tiled
-  fills).
+  positioning, per-area frame borders and overlaps, per-monitor label
+  placement, `chart_text_no_fill`, plugin monitors, and scaling/layout policy.
+  `data_in_grid` / `data_out_grid` and `bg_grid_mode` crossing behaviour are not
+  reproduced (data textures are imported as tiled fills).
 - `transparency = 2` keeps the art at full opacity, its own alpha showing
   through, as gkrellm draws it. `1` (or any other non-zero value) drops that
   area's art.

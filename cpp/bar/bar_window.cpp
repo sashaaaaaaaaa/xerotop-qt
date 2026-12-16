@@ -325,16 +325,22 @@ void BarWindow::applyThemeStyles() {
             layout->setSpacing(spacing);
         }
     }
+    // Heading position is a layout property, but it is applied in place so a
+    // theme edit never drops chart history.
+    applyHeadingPlacement(this, theme);
 }
 
 void BarWindow::applyPanelOptions() {
     const Config &config = m_controller->config();
+    // GKrellM themes read their charts with the reading on the chart. The
+    // tri-state config wins so a user can always override the theme.
+    const bool themeOverlay = m_controller->theme().chartTextOverlay.value_or(false);
     for (Panel &panel : m_panels) {
         if (panel.configIndex >= config.panel.size())
             continue;
         const PanelConfig &pc = config.panel[panel.configIndex];
         if (panel.setTextOverlay)
-            panel.setTextOverlay(pc.overlayText.value_or(false));
+            panel.setTextOverlay(pc.overlayText.value_or(themeOverlay));
         if (panel.setBarVisible)
             panel.setBarVisible(pc.showBar.value_or(false));
     }
@@ -346,6 +352,9 @@ void BarWindow::apply() {
     restyle();
     relayout();
     rebuildPanels();
+    // rebuildPanels() primes from the config only; apply the theme's overlay
+    // default now that the per-panel callbacks exist.
+    applyPanelOptions();
 }
 
 void BarWindow::restyle() {

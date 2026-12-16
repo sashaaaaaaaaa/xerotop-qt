@@ -115,8 +115,18 @@ QWidget *titleRow(QLabel *title, const PanelContext &context, bool showIcon);
 QLabel *subLabel(const QString &text = {});
 
 /// A header row: title on the left, value on the right. When `showLabel` is
-/// false the row is hidden but the value label still updates.
-std::pair<QWidget *, QLabel *> headerRow(const QString &title, bool showLabel, int spacing = 2);
+/// false the row is hidden but the value label still updates. A theme's
+/// `heading_position`/`heading_yoff` are applied when `theme` is supplied.
+std::pair<QWidget *, QLabel *> headerRow(const QString &title, bool showLabel, int spacing = 2,
+                                         const Theme *theme = nullptr);
+
+/// Apply `heading_position`/`heading_yoff` to every row built by headerRow() or
+/// titleRow() in place (no rebuild, so chart history survives a restyle).
+void applyHeadingPlacement(QWidget *root, const Theme &theme);
+
+/// Index just before the heading in a row, after any position spacer. Panel
+/// icons are inserted there so the heading position still controls centring.
+int headingInsertIndex(QWidget *row);
 
 /// Theme graph fill: background colour at the configured opacity.
 QColor graphBackground(const Theme &theme);

@@ -114,6 +114,12 @@ QString buildStylesheet(const Theme &theme, const Config &config) {
     const std::string muted = normalizeHex(effective.muted);
     const std::string clockColor =
         effective.clock.empty() ? label : normalizeHex(effective.clock);
+    // On-chart readings keep the original role's font size and only override
+    // the colour. The empty fallbacks preserve xerotop's historical look.
+    const std::string chartText =
+        effective.chartText.empty() ? muted : normalizeHex(effective.chartText);
+    const std::string chartTextAlt =
+        effective.chartTextAlt.empty() ? chartText : normalizeHex(effective.chartTextAlt);
     const std::string icon = lightenHex(effective.label, 0.12);
     const std::string bright = lightenHex(effective.foreground, 0.3);
     const std::string background = normalizeHex(effective.background);
@@ -170,6 +176,8 @@ QString buildStylesheet(const Theme &theme, const Config &config) {
         << "    font-size: " << clampFont(effective.fontNormal) << "px;\n"
         << "    color: " << label << ";\n"
         << "}\n"
+        << "QLabel[chart-text=\"normal\"] { color: " << chartText << "; }\n"
+        << "QLabel[chart-text=\"alt\"] { color: " << chartTextAlt << "; }\n"
         << "QToolButton[role=\"hbtn\"] {\n"
         << "    background: transparent;\n"
         << "    border: none;\n"

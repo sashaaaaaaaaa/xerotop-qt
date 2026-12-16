@@ -468,6 +468,11 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
     theme.muted = r.string("muted", theme.muted);
     theme.clock = r.string("clock", theme.clock);
     theme.clockBold = r.boolean("clock_bold", theme.clockBold);
+    theme.headingPosition = std::clamp(r.intValue("heading_position", theme.headingPosition), 0, 100);
+    theme.headingYoff = std::clamp(r.intValue("heading_yoff", theme.headingYoff), 0, 64);
+    theme.chartText = r.string("chart_text", theme.chartText);
+    theme.chartTextAlt = r.string("chart_text_alt", theme.chartTextAlt);
+    theme.chartTextOverlay = r.optionalBool("chart_text_overlay");
     theme.panelBorderColor = r.string("panel_border_color", theme.panelBorderColor);
     theme.panelBorderOpacity =
         r.number("panel_border_opacity", theme.panelBorderOpacity);
@@ -709,6 +714,18 @@ toml::table toToml(const Theme &theme) {
         table.insert("clock", theme.clock);
     if (theme.clockBold != Theme{}.clockBold)
         table.insert("clock_bold", theme.clockBold);
+    // GKrellM-derived layout/text keys are omitted at their defaults so old
+    // themes keep their historical serialization.
+    if (theme.headingPosition != Theme{}.headingPosition)
+        table.insert("heading_position", theme.headingPosition);
+    if (theme.headingYoff != Theme{}.headingYoff)
+        table.insert("heading_yoff", theme.headingYoff);
+    if (!theme.chartText.empty())
+        table.insert("chart_text", theme.chartText);
+    if (!theme.chartTextAlt.empty())
+        table.insert("chart_text_alt", theme.chartTextAlt);
+    if (theme.chartTextOverlay)
+        table.insert("chart_text_overlay", *theme.chartTextOverlay);
     if (!theme.panelBorderColor.empty()) {
         table.insert("panel_border_color", theme.panelBorderColor);
         table.insert("panel_border_opacity", theme.panelBorderOpacity);
