@@ -1433,6 +1433,9 @@ std::optional<Panel> buildSensors(const PanelConfig &config, const PanelContext 
     panel.widget = root;
     panel.interval = 3600.0; // the sampler thread drives updates
     panel.update = [] {};
+    panel.refreshInterval = [](const PanelConfig &) -> std::optional<double> {
+        return std::nullopt;
+    };
     panel.setSmooth = [rows](bool smooth) {
         for (const SensorRow &row : rows) {
             if (row.graph)

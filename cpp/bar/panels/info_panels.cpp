@@ -92,6 +92,9 @@ std::optional<Panel> buildMail(const PanelConfig &, const PanelContext &context)
     panel.widget = root;
     panel.interval = 3600.0; // the mail thread drives updates
     panel.update = [] {};
+    panel.refreshInterval = [](const PanelConfig &) -> std::optional<double> {
+        return std::nullopt;
+    };
     panel.relayout = [root, horizontal = context.horizontal, icon, theme = &context.theme] {
         const bool narrow =
             !horizontal && root->width() > 0 && root->width() < narrowPanelWidth;
@@ -192,6 +195,9 @@ std::optional<Panel> buildWeather(const PanelConfig &, const PanelContext &conte
     panel.widget = root;
     panel.interval = 3600.0; // the fetch timer drives updates
     panel.update = [] {};
+    panel.refreshInterval = [](const PanelConfig &) -> std::optional<double> {
+        return std::nullopt;
+    };
     panel.relayout = [root, horizontal = context.horizontal, icon, condition, humidityBox,
                       showCondition, theme = &context.theme] {
         const bool narrow =

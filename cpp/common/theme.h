@@ -65,6 +65,9 @@ struct ThemeGraph {
     bool gridTopBottom = false;
     int lineWidth = 1;
     double fillOpacity = 0.35;
+    /// Source-app scaling description. Inert until `[bar] follow_theme_charts`
+    /// is enabled in config.toml; omitted at the default.
+    std::optional<ScaleProfile> scaleProfile;
 
     bool operator==(const ThemeGraph &) const = default;
 };

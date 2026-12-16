@@ -536,6 +536,8 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
         theme.graph.gridTopBottom = g.boolean("grid_top_bottom", theme.graph.gridTopBottom);
         theme.graph.lineWidth = g.intValue("line_width", theme.graph.lineWidth);
         theme.graph.fillOpacity = g.number("fill_opacity", theme.graph.fillOpacity);
+        theme.graph.scaleProfile =
+            g.optionalEnumeration<ScaleProfile>("scale_profile", scaleProfileFromToml);
     }
 
     if (const toml::table *meter = r.section("meter")) {
@@ -809,6 +811,8 @@ toml::table toToml(const Theme &theme) {
             graph.insert("grid_top_bottom", true);
         graph.insert("line_width", theme.graph.lineWidth);
         graph.insert("fill_opacity", theme.graph.fillOpacity);
+        if (theme.graph.scaleProfile)
+            graph.insert("scale_profile", std::string(tomlName(*theme.graph.scaleProfile)));
         table.insert("graph", std::move(graph));
     }
     if (!(theme.meter == ThemeMeter{})) {

@@ -15,24 +15,53 @@ bool headerCommandsOnly(const std::vector<HeaderButton> &a,
     return true;
 }
 
-/// A panel edit that only moves secondary text in or out of the graph, toggles
-/// the CPU usage bar, or retunes the optional fast bar can be applied in place
+bool enabled(const std::optional<bool> &value) { return value.value_or(false); }
+
+/// Materialized defaults have the same runtime effect as an absent key. Importers
+/// may write them as data, but they must not force a light-apply tier.
+void normalizeCompatibilityFields(PanelConfig &panel, bool followThemeCharts) {
+    if (panel.graphScale && *panel.graphScale == ScaleProfile::Current && !followThemeCharts)
+        panel.graphScale.reset();
+    if (panel.graphScaleMax && *panel.graphScaleMax <= 0.0)
+        panel.graphScaleMax.reset();
+    if (panel.cpuStack && !*panel.cpuStack)
+        panel.cpuStack.reset();
+    if (!enabled(panel.cpuStack))
+        panel.omitNice.reset();
+    if (panel.omitNice && !*panel.omitNice)
+        panel.omitNice.reset();
+}
+
+/// Clear every field with a light apply path. `cpuStack` is deliberately left
+/// alone: it changes the series count and must still force a full rebuild.
+void clearInPlaceFields(PanelConfig &panel, bool followThemeCharts) {
+    normalizeCompatibilityFields(panel, followThemeCharts);
+    panel.interval = 0.0;
+    panel.barInterval.reset();
+    panel.barEmaPeriod.reset();
+    panel.overlayText.reset();
+    panel.showBar.reset();
+    panel.graphScale.reset();
+    panel.graphScaleMax.reset();
+    panel.omitNice.reset();
+    panel.textFormat.reset();
+    panel.warnAbove.reset();
+    panel.alarmAbove.reset();
+    panel.warnBelow.reset();
+    panel.alarmBelow.reset();
+}
+
+/// A panel edit that only changes a light-apply field can be applied in place
 /// without rebuilding the panel and dropping graph history.
-bool panelInPlaceOnly(const std::vector<PanelConfig> &a,
-                      const std::vector<PanelConfig> &b) {
+bool panelInPlaceOnly(const std::vector<PanelConfig> &a, const std::vector<PanelConfig> &b,
+                      bool followThemeCharts) {
     if (a.size() != b.size())
         return false;
     for (std::size_t i = 0; i < a.size(); ++i) {
         PanelConfig left = a[i];
         PanelConfig right = b[i];
-        left.overlayText.reset();
-        right.overlayText.reset();
-        left.showBar.reset();
-        right.showBar.reset();
-        left.barInterval.reset();
-        right.barInterval.reset();
-        left.barEmaPeriod.reset();
-        right.barEmaPeriod.reset();
+        clearInPlaceFields(left, followThemeCharts);
+        clearInPlaceFields(right, followThemeCharts);
         if (!(left == right))
             return false;
     }
@@ -50,8 +79,24 @@ bool barCadenceChanged(const std::vector<PanelConfig> &a,
     return false;
 }
 
-std::vector<PanelConfig> withoutCadence(std::vector<PanelConfig> panels) {
+bool panelIntervalsChanged(const std::vector<PanelConfig> &a,
+                           const std::vector<PanelConfig> &b) {
+    if (a.size() != b.size())
+        return false; // a structural change already forces a full rebuild
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].interval != b[i].interval)
+            return true;
+    }
+    return false;
+}
+
+/// Drop fields with their own light tier so remaining differences identify the
+/// restyle tier (overlay/bar visibility and the new compat options).
+std::vector<PanelConfig> withoutOwnTierFields(std::vector<PanelConfig> panels,
+                                              bool followThemeCharts) {
     for (PanelConfig &panel : panels) {
+        normalizeCompatibilityFields(panel, followThemeCharts);
+        panel.interval = 0.0;
         panel.barInterval.reset();
         panel.barEmaPeriod.reset();
     }
@@ -102,7 +147,8 @@ Needs needs(const Config &oldConfig, const Theme &oldTheme, const Config &newCon
 
     if (oldConfig.bar.opacity != newConfig.bar.opacity ||
         oldConfig.bar.cornerRadius != newConfig.bar.cornerRadius ||
-        oldConfig.bar.cornerMode != newConfig.bar.cornerMode)
+        oldConfig.bar.cornerMode != newConfig.bar.cornerMode ||
+        enabled(oldConfig.bar.followThemeCharts) != enabled(newConfig.bar.followThemeCharts))
         result.restyle = true;
 
     if (oldConfig.bar.thickness != newConfig.bar.thickness ||
@@ -147,11 +193,16 @@ Needs needs(const Config &oldConfig, const Theme &oldTheme, const Config &newCon
     if (barCadenceChanged(oldConfig.panel, newConfig.panel))
         result.barCadence = true;
 
+    if (panelIntervalsChanged(oldConfig.panel, newConfig.panel))
+        result.panelIntervals = true;
+
     if (!(oldConfig.panel == newConfig.panel)) {
-        if (panelInPlaceOnly(oldConfig.panel, newConfig.panel)) {
-            // Only cadence changed? It has its own light-apply tier; otherwise
-            // the in-place overlay/bar-visibility edit still needs a restyle.
-            if (withoutCadence(oldConfig.panel) != withoutCadence(newConfig.panel))
+        const bool followThemeCharts = enabled(newConfig.bar.followThemeCharts);
+        if (panelInPlaceOnly(oldConfig.panel, newConfig.panel, followThemeCharts)) {
+            // Interval/bar-cadence edits have their own light tiers; remaining
+            // in-place changes still need a restyle.
+            if (withoutOwnTierFields(oldConfig.panel, followThemeCharts) !=
+                withoutOwnTierFields(newConfig.panel, followThemeCharts))
                 result.restyle = true;
         } else
             result.full = true;

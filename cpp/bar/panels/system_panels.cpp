@@ -238,6 +238,9 @@ std::optional<Panel> buildTaskbarPanel(const PanelConfig &config, const PanelCon
     panel.widget = root;
     panel.interval = 3600.0; // the Wayland listener drives updates
     panel.update = [] {};
+    panel.refreshInterval = [](const PanelConfig &) -> std::optional<double> {
+        return std::nullopt;
+    };
     return panel;
 }
 
@@ -302,6 +305,9 @@ std::optional<Panel> buildTrayPanel(const PanelConfig &, const PanelContext &con
     panel.widget = root;
     panel.interval = 3600.0; // the D-Bus watcher drives updates
     panel.update = [] {};
+    panel.refreshInterval = [](const PanelConfig &) -> std::optional<double> {
+        return std::nullopt;
+    };
     return panel;
 }
 

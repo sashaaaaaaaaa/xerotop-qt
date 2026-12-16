@@ -207,6 +207,25 @@ public:
         return fallback;
     }
 
+    /// Same as `enumeration()`, but absence stays absence so optional enum keys
+    /// do not materialize a default.
+    template <typename E, typename FromToml>
+    std::optional<E> optionalEnumeration(std::string_view key, FromToml fromToml,
+                                         std::string_view expected = {}) const {
+        const toml::node *value = node(key);
+        if (!value)
+            return std::nullopt;
+        auto text = asString(*value);
+        if (!text) {
+            report(key, expected.empty() ? "expected a string" : std::string(expected));
+            return std::nullopt;
+        }
+        if (auto parsed = fromToml(*text))
+            return *parsed;
+        report(key, "unknown value \"" + *text + "\"");
+        return std::nullopt;
+    }
+
     /// The `[section]` table for `key`, or nullptr when absent. A present but
     /// non-table value is reported and treated as absent.
     const toml::table *section(std::string_view key) const {

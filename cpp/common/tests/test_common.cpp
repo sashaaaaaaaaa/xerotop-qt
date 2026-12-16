@@ -427,6 +427,7 @@ out_grid_color = "#ddeeff"
 grid_top_bottom = true
 line_width = 2
 fill_opacity = 0.5
+scale_profile = "gkrellm"
 [meter]
 style = "flat"
 track = "#223344"
@@ -463,6 +464,7 @@ indicator = "#aabbcc"
     CHECK(parsed.graph.gridTopBottom);
     CHECK_EQ(parsed.graph.lineWidth, 2);
     CHECK(std::abs(parsed.graph.fillOpacity - 0.5) < 1e-9);
+    CHECK(parsed.graph.scaleProfile == ScaleProfile::Gkrellm);
     CHECK(parsed.meter.style == MeterStyle::Flat);
     CHECK_EQ(parsed.meter.track, std::string("#223344"));
     CHECK(std::abs(parsed.meter.trackOpacity - 0.3) < 1e-9);
@@ -500,6 +502,14 @@ indicator = "#aabbcc"
     const Theme fallback = parseThemeText("[meter]\nstyle = \"glow\"\n", &unknownStyle, true);
     CHECK(!unknownStyle.ok());
     CHECK(fallback.meter.style == MeterStyle::Glossy);
+
+    Diagnostics unknownProfile;
+    const Theme noProfile =
+        parseThemeText("[graph]\nscale_profile = \"other\"\n", &unknownProfile, true);
+    CHECK(!unknownProfile.ok());
+    CHECK(!noProfile.graph.scaleProfile.has_value());
+    CHECK(parseThemeText("[graph]\nscale_profile = \"krellix\"\n")
+              .graph.scaleProfile == ScaleProfile::Krellix);
 
     // Defaults keep the historical flat serialization.
     const std::string defaultsText = toTomlText(defaults);
@@ -919,6 +929,83 @@ void testFastBarConfig() {
     CHECK(!defaults.panel[0].barEmaPeriod.has_value());
 }
 
+void testCompatibilityConfig() {
+    Diagnostics diagnostics;
+    const Config config = parseConfigText(
+        "[bar]\nfollow_theme_charts = true\n"
+        "[[panel]]\n"
+        "type = \"cpu\"\n"
+        "graph_scale = \"krellix\"\n"
+        "graph_scale_max = 80\n"
+        "cpu_stack = true\n"
+        "omit_nice = true\n"
+        "text_format = \"$T $u\"\n"
+        "warn_above = 80\n"
+        "alarm_above = 95\n"
+        "warn_below = 10\n"
+        "alarm_below = 5\n",
+        &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.bar.followThemeCharts, std::optional<bool>(true));
+    CHECK_EQ(config.panel.size(), std::size_t(1));
+    CHECK(config.panel[0].graphScale == ScaleProfile::Krellix);
+    CHECK(std::abs(config.panel[0].graphScaleMax.value_or(0.0) - 80.0) < 1e-9);
+    CHECK_EQ(config.panel[0].cpuStack, std::optional<bool>(true));
+    CHECK_EQ(config.panel[0].omitNice, std::optional<bool>(true));
+    CHECK_EQ(config.panel[0].textFormat, std::optional<std::string>("$T $u"));
+    CHECK(std::abs(config.panel[0].warnAbove.value_or(0.0) - 80.0) < 1e-9);
+    CHECK(std::abs(config.panel[0].alarmAbove.value_or(0.0) - 95.0) < 1e-9);
+    CHECK(std::abs(config.panel[0].warnBelow.value_or(0.0) - 10.0) < 1e-9);
+    CHECK(std::abs(config.panel[0].alarmBelow.value_or(0.0) - 5.0) < 1e-9);
+
+    Diagnostics roundTripDiagnostics;
+    const Config roundTripped = parseConfigText(toTomlText(config), &roundTripDiagnostics, true);
+    CHECK(roundTripDiagnostics.ok());
+    CHECK_EQ(roundTripped, config);
+
+    Diagnostics defaultsDiagnostics;
+    const Config defaults = parseConfigText(
+        "[bar]\nthickness = 100\n[[panel]]\ntype = \"cpu\"\ninterval = 2\n",
+        &defaultsDiagnostics, true);
+    CHECK(defaultsDiagnostics.ok());
+    CHECK(!defaults.bar.followThemeCharts.has_value());
+    CHECK(!defaults.panel[0].graphScale.has_value());
+    CHECK(!defaults.panel[0].graphScaleMax.has_value());
+    CHECK(!defaults.panel[0].cpuStack.has_value());
+    CHECK(!defaults.panel[0].omitNice.has_value());
+    CHECK(!defaults.panel[0].textFormat.has_value());
+    CHECK(!defaults.panel[0].warnAbove.has_value());
+    CHECK(!defaults.panel[0].alarmAbove.has_value());
+    CHECK(!defaults.panel[0].warnBelow.has_value());
+    CHECK(!defaults.panel[0].alarmBelow.has_value());
+
+    const std::string sparse = toTomlText(defaults);
+    const std::string defaultText = toTomlText(defaultConfig());
+    for (const char *key : {"follow_theme_charts", "graph_scale", "graph_scale_max",
+                            "cpu_stack", "omit_nice", "text_format", "warn_above",
+                            "alarm_above", "warn_below", "alarm_below"}) {
+        CHECK(sparse.find(key) == std::string::npos);
+        CHECK(defaultText.find(key) == std::string::npos);
+    }
+
+    Diagnostics explicitOffDiagnostics;
+    const Config explicitOff = parseConfigText(
+        "[bar]\nfollow_theme_charts = false\n[[panel]]\ntype = \"cpu\"\ncpu_stack = false\n",
+        &explicitOffDiagnostics, true);
+    CHECK(explicitOffDiagnostics.ok());
+    const std::string offText = toTomlText(explicitOff);
+    CHECK(offText.find("follow_theme_charts") != std::string::npos);
+    CHECK(offText.find("cpu_stack") != std::string::npos);
+
+    Diagnostics invalidDiagnostics;
+    parseConfigText("[[panel]]\ntype = \"cpu\"\ngraph_scale = \"other\"\n",
+                    &invalidDiagnostics, true);
+    CHECK(!invalidDiagnostics.ok());
+    CHECK(!parseConfigText("[[panel]]\ntype = \"cpu\"\ngraph_scale = \"other\"\n")
+               .panel[0]
+               .graphScale.has_value());
+}
+
 void testTierClassification() {
     const Config base = defaultConfig();
     const Theme baseTheme = defaultTheme();
@@ -987,7 +1074,12 @@ void testTierClassification() {
              (Needs{.full = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.theme = "nyz"; }), Needs{});
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[0].interval += 1.0; }),
-             (Needs{.full = true}));
+             (Needs{.panelIntervals = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) {
+                 c.panel[0].interval += 1.0;
+                 c.panel[0].overlayText = true;
+             }),
+             (Needs{.restyle = true, .panelIntervals = true}));
     // Optional CPU bar cadence/EMA retune in place, preserving graph history.
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].barInterval = 0.1; }),
              (Needs{.barCadence = true}));
@@ -998,6 +1090,56 @@ void testTierClassification() {
                  c.panel[0].overlayText = true;
              }),
              (Needs{.restyle = true, .barCadence = true}));
+
+    // Opt-in compatibility keys use the lightest tier that can affect them.
+    CHECK_EQ(classify([](Config &c, Theme &) { c.bar.followThemeCharts = true; }),
+             (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) {
+                 c.panel[1].graphScale = ScaleProfile::Gkrellm;
+             }),
+             (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].graphScaleMax = 80.0; }),
+             (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].omitNice = true; }), Needs{});
+    {
+        Config stacked = base;
+        stacked.panel[1].cpuStack = true;
+        Config noNice = stacked;
+        noNice.panel[1].omitNice = true;
+        CHECK_EQ(needs(stacked, baseTheme, noNice, baseTheme), (Needs{.restyle = true}));
+    }
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].textFormat = "$T"; }),
+             (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].warnAbove = 80.0; }),
+             (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) {
+                 c.panel[1].graphScale = ScaleProfile::Krellix;
+                 c.panel[1].barInterval = 0.1;
+             }),
+             (Needs{.restyle = true, .barCadence = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].cpuStack = true; }),
+             (Needs{.full = true}));
+    CHECK_EQ(classify([](Config &, Theme &t) {
+                 t.graph.scaleProfile = ScaleProfile::Krellix;
+             }),
+             (Needs{.restyle = true}));
+    // Materialized defaults are data, not behavior changes.
+    CHECK_EQ(classify([](Config &c, Theme &) { c.bar.followThemeCharts = false; }), Needs{});
+    CHECK_EQ(classify([](Config &c, Theme &) {
+                 c.panel[1].graphScale = ScaleProfile::Current;
+             }),
+             Needs{});
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].graphScaleMax = 0.0; }), Needs{});
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].cpuStack = false; }), Needs{});
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].omitNice = false; }), Needs{});
+    {
+        Config withFollow = base;
+        withFollow.bar.followThemeCharts = true;
+        Config explicitCurrent = withFollow;
+        explicitCurrent.panel[1].graphScale = ScaleProfile::Current;
+        CHECK_EQ(needs(withFollow, baseTheme, explicitCurrent, baseTheme),
+                 (Needs{.restyle = true}));
+    }
     // Moving secondary text in or out of the graph is applied in place.
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[0].overlayText = true; }),
              (Needs{.restyle = true}));
@@ -1237,6 +1379,7 @@ int main() {
     testUptimeIconOption();
     testPanelTextOverlay();
     testFastBarConfig();
+    testCompatibilityConfig();
     testStrictAndLenientFailures();
     testEnumAndLengthParsing();
     testThemes();

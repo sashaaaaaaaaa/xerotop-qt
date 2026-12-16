@@ -722,6 +722,15 @@ void BarWindow::onControllerChanged() {
                 panel.refreshBarCadence(config.panel[panel.configIndex]);
         }
     }
+    if (needs.panelIntervals) {
+        const Config &config = m_controller->config();
+        for (Panel &panel : m_panels) {
+            if (!panel.refreshInterval || panel.configIndex >= config.panel.size())
+                continue;
+            if (const auto interval = panel.refreshInterval(config.panel[panel.configIndex]))
+                panel.interval = *interval;
+        }
+    }
     // themeSync is driven by the app-level theme switcher (Phase 5).
 }
 

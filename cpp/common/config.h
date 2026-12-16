@@ -27,6 +27,9 @@ enum class FontSize { Small, Medium, Large };
 enum class CornerMode { Uniform, OppositeEdges, EdgeAware };
 enum class Align { Start, Center, End };
 enum class Layer { Background, Bottom, Top, Overlay };
+/// Optional source-app chart behavior. Inert until the user opts in; `current`
+/// explicitly overrides a theme profile for one panel.
+enum class ScaleProfile { Current, Gkrellm, Krellix };
 
 /// Long-axis size: stretch to fill the monitor edge, or a fixed pixel count.
 struct BarLength {
@@ -60,6 +63,8 @@ struct BarConfig {
     bool floating = false;
     int x = 0; ///< top-left within the target monitor while floating
     int y = 0;
+    /// Opt in to a theme's `[graph] scale_profile`. Unset keeps today's charts.
+    std::optional<bool> followThemeCharts;
 
     bool operator==(const BarConfig &) const = default;
 };
@@ -138,6 +143,26 @@ struct PanelConfig {
     /// EMA period for the optional fast bar (weight = 2 / (period + 1)).
     /// Unset or <= 1 means no smoothing.
     std::optional<int> barEmaPeriod;
+
+    // Opt-in GKrellM/krellix behavior. Every field is optional: unset means the
+    // current xerotop behavior and no materialized key in config.toml.
+    /// Per-panel chart scale override; wins over the theme profile.
+    std::optional<ScaleProfile> graphScale;
+    /// Optional numeric ceiling for imported chart configs; <= 0 means unset.
+    std::optional<double> graphScaleMax;
+    /// CPU only: build a stacked user/sys/nice chart instead of CpuCores.
+    /// Changing this rebuilds the panel and drops its graph history.
+    std::optional<bool> cpuStack;
+    /// Read only when `cpuStack` is on: hide nice time.
+    std::optional<bool> omitNice;
+    /// GKrellM-style reading format; unset keeps the current fixed reading.
+    std::optional<std::string> textFormat;
+    /// Alert thresholds; unset means no checks and no alert state.
+    std::optional<double> warnAbove;
+    std::optional<double> alarmAbove;
+    std::optional<double> warnBelow;
+    std::optional<double> alarmBelow;
+
     bool graph = true;
     bool showCapacity = true;
     bool showDiskTotal = false;
@@ -308,6 +333,7 @@ std::string_view tomlName(CornerMode value);
 std::string_view tomlName(Align value);
 std::string_view tomlName(Layer value);
 std::string_view tomlName(HeaderSlot value);
+std::string_view tomlName(ScaleProfile value);
 
 std::optional<Edge> edgeFromToml(std::string_view);
 std::optional<KernelFormat> kernelFormatFromToml(std::string_view);
@@ -317,6 +343,7 @@ std::optional<CornerMode> cornerModeFromToml(std::string_view);
 std::optional<Align> alignFromToml(std::string_view);
 std::optional<Layer> layerFromToml(std::string_view);
 std::optional<HeaderSlot> headerSlotFromToml(std::string_view);
+std::optional<ScaleProfile> scaleProfileFromToml(std::string_view);
 
 constexpr std::string_view DEFAULT_THEME_NAME = "default";
 

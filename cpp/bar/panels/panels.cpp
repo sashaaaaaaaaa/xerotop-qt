@@ -53,34 +53,28 @@ Panel placeholderPanel(const PanelConfig &config) {
 } // namespace
 
 std::optional<Panel> buildPanel(const PanelConfig &config, const PanelContext &context) {
-    if (config.kind == "header" || config.kind == "clock")
-        return buildHeaderPanel(config, context);
-
-    if (auto panel = buildMetricPanel(config, context))
-        return panel;
-    if (auto panel = buildInfoPanel(config, context))
-        return panel;
-    if (auto panel = buildSystemPanel(config, context))
-        return panel;
-
-    if (!panelKind(config.kind) && config.kind != "wx") {
-        std::cerr << "xerotop-qt: unknown panel type '" << config.kind << "', skipping\n";
-        return std::nullopt;
+    std::optional<Panel> panel;
+    if (config.kind == "header" || config.kind == "clock") {
+        panel = buildHeaderPanel(config, context);
+    } else if (auto metric = buildMetricPanel(config, context)) {
+        panel = std::move(*metric);
+    } else if (auto info = buildInfoPanel(config, context)) {
+        panel = std::move(*info);
+    } else if (auto system = buildSystemPanel(config, context)) {
+        panel = std::move(*system);
+    } else {
+        if (!panelKind(config.kind) && config.kind != "wx") {
+            std::cerr << "xerotop-qt: unknown panel type '" << config.kind << "', skipping\n";
+            return std::nullopt;
+        }
+        panel = placeholderPanel(config);
     }
 
-    QWidget *box = nullptr;
-    double interval = std::max(0.1, config.interval);
-    std::function<void()> update;
-    {
-        Panel placeholder = placeholderPanel(config);
-        box = placeholder.widget;
-        update = std::move(placeholder.update);
+    if (panel && !panel->refreshInterval) {
+        panel->refreshInterval = [](const PanelConfig &cfg) -> std::optional<double> {
+            return std::max(0.1, cfg.interval);
+        };
     }
-
-    Panel panel;
-    panel.widget = box;
-    panel.interval = interval;
-    panel.update = std::move(update);
     return panel;
 }
 

@@ -21,6 +21,9 @@ struct Needs {
     /// CPU bar cadence/EMA settings changed; retune the panel's fast bar timer
     /// without rebuilding panels or dropping graph history.
     bool barCadence = false;
+    /// Base panel intervals changed; retune the scheduler in place rather than
+    /// rebuilding panels and dropping graph history.
+    bool panelIntervals = false;
     bool themeSync = false;
     bool full = false;
 

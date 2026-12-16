@@ -75,6 +75,7 @@ BarConfig parseBar(const toml::table &table, Diagnostics *diagnostics, bool stri
     bar.floating = r.boolean("floating", bar.floating);
     bar.x = r.intValue("x", bar.x);
     bar.y = r.intValue("y", bar.y);
+    bar.followThemeCharts = r.optionalBool("follow_theme_charts");
     (void)strict;
     return bar;
 }
@@ -87,6 +88,15 @@ PanelConfig parsePanelFields(const toml::table &table, std::string_view prefix,
     panel.interval = r.number("interval", panel.interval);
     panel.barInterval = r.optionalNumber("bar_interval");
     panel.barEmaPeriod = r.optionalInt("bar_ema_period");
+    panel.graphScale = r.optionalEnumeration<ScaleProfile>("graph_scale", scaleProfileFromToml);
+    panel.graphScaleMax = r.optionalNumber("graph_scale_max");
+    panel.cpuStack = r.optionalBool("cpu_stack");
+    panel.omitNice = r.optionalBool("omit_nice");
+    panel.textFormat = r.optionalString("text_format");
+    panel.warnAbove = r.optionalNumber("warn_above");
+    panel.alarmAbove = r.optionalNumber("alarm_above");
+    panel.warnBelow = r.optionalNumber("warn_below");
+    panel.alarmBelow = r.optionalNumber("alarm_below");
     panel.graph = r.boolean("graph", panel.graph);
     panel.showCapacity = r.boolean("show_capacity", panel.showCapacity);
     panel.showDiskTotal = r.boolean("show_disk_total", panel.showDiskTotal);
@@ -288,6 +298,15 @@ std::string_view tomlName(HeaderSlot value) {
     return "time-left";
 }
 
+std::string_view tomlName(ScaleProfile value) {
+    switch (value) {
+    case ScaleProfile::Current: return "current";
+    case ScaleProfile::Gkrellm: return "gkrellm";
+    case ScaleProfile::Krellix: return "krellix";
+    }
+    return "current";
+}
+
 std::optional<Edge> edgeFromToml(std::string_view text) {
     if (text == "left") return Edge::Left;
     if (text == "right") return Edge::Right;
@@ -346,6 +365,13 @@ std::optional<HeaderSlot> headerSlotFromToml(std::string_view text) {
     if (text == "time-right") return HeaderSlot::TimeRight;
     if (text == "date-left") return HeaderSlot::DateLeft;
     if (text == "date-right") return HeaderSlot::DateRight;
+    return std::nullopt;
+}
+
+std::optional<ScaleProfile> scaleProfileFromToml(std::string_view text) {
+    if (text == "current") return ScaleProfile::Current;
+    if (text == "gkrellm") return ScaleProfile::Gkrellm;
+    if (text == "krellix") return ScaleProfile::Krellix;
     return std::nullopt;
 }
 
@@ -560,6 +586,8 @@ toml::table toToml(const BarConfig &bar) {
     table.insert("floating", bar.floating);
     table.insert("x", bar.x);
     table.insert("y", bar.y);
+    if (bar.followThemeCharts)
+        table.insert("follow_theme_charts", *bar.followThemeCharts);
     return table;
 }
 
@@ -571,6 +599,24 @@ toml::table toToml(const PanelConfig &panel) {
         table.insert("bar_interval", *panel.barInterval);
     if (panel.barEmaPeriod)
         table.insert("bar_ema_period", static_cast<std::int64_t>(*panel.barEmaPeriod));
+    if (panel.graphScale)
+        table.insert("graph_scale", std::string(tomlName(*panel.graphScale)));
+    if (panel.graphScaleMax)
+        table.insert("graph_scale_max", *panel.graphScaleMax);
+    if (panel.cpuStack)
+        table.insert("cpu_stack", *panel.cpuStack);
+    if (panel.omitNice)
+        table.insert("omit_nice", *panel.omitNice);
+    if (panel.textFormat)
+        table.insert("text_format", *panel.textFormat);
+    if (panel.warnAbove)
+        table.insert("warn_above", *panel.warnAbove);
+    if (panel.alarmAbove)
+        table.insert("alarm_above", *panel.alarmAbove);
+    if (panel.warnBelow)
+        table.insert("warn_below", *panel.warnBelow);
+    if (panel.alarmBelow)
+        table.insert("alarm_below", *panel.alarmBelow);
     table.insert("graph", panel.graph);
     table.insert("show_capacity", panel.showCapacity);
     table.insert("show_disk_total", panel.showDiskTotal);
@@ -757,6 +803,7 @@ corner_mode = "uniform"  # uniform | oppositeedges | edgeaware
 floating = false     # true = free-floating bar; drag it anywhere (edge = orientation)
 x = 0                # top-left within the monitor while floating
 y = 0
+# follow_theme_charts = false  # opt in to the theme's [graph] scale_profile
 
 [power]
 # On battery, multiply every panel's update interval by this (saves wakeups).
@@ -790,6 +837,15 @@ graph = true
 # graph_height = 24  # px (optional)
 # graph_window = 60  # seconds of history shown (optional)
 # graph_width  = 80  # px, horizontal bars only (fixed so values can't resize it)
+# graph_scale = "gkrellm"   # current | gkrellm | krellix (per-panel override)
+# graph_scale_max = 0      # optional numeric ceiling; 0 = no ceiling
+# cpu_stack = false        # stacked user/sys/nice CPU chart (rebuilds the panel)
+# omit_nice = false        # only used with cpu_stack
+# text_format = "$T"       # GKrellM-style reading tokens (unset = current text)
+# warn_above = 0           # alert thresholds (unset = no checks)
+# alarm_above = 0
+# warn_below = 0
+# alarm_below = 0
 
 [[panel]]
 type = "memory"

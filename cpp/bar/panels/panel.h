@@ -32,6 +32,9 @@ struct Panel {
     std::function<void(bool)> setBarVisible;
     /// Retune the optional GKrellM-style CPU bar timer/EMA in place.
     std::function<void(const PanelConfig &)> refreshBarCadence;
+    /// Retune the central scheduler interval in place. Returning nullopt keeps
+    /// the panel off the scheduler cadence (mail/weather/tray/listener panels).
+    std::function<std::optional<double>(const PanelConfig &)> refreshInterval;
     /// Re-measure width-dependent rows after a font/theme or bar-thickness edit.
     /// Called from the light apply tiers so width-aware panels adapt without a
     /// rebuild (which would drop graph history). Must be idempotent.
