@@ -628,6 +628,59 @@ constexpr MonitorArt kMonitorArt[] = {
     {"volume", "volume", nullptr, false},
 };
 
+/// GKrellM images with a compiled-in fallback that applies to every theme.
+/// `Base` entries come from base_theme_piximages[] with a non-null XPM;
+/// `Inline` entries are loaded by a monitor with its own XPM. The target is
+/// the xerotop surface/kind that can receive the art; a null target is kept as
+/// a note only, so the pack does not grow unused images. Everything else in
+/// the embedded default tree is default-theme-only and must not be inherited
+/// by a custom theme.
+enum class GkrellmFallbackKind { Base, Inline };
+
+struct FallbackArt {
+    const char *relative;
+    const char *target;
+    GkrellmFallbackKind kind;
+};
+
+constexpr FallbackArt kAlwaysFallbackArt[] = {
+    {"frame_top.png", "frame_top", GkrellmFallbackKind::Base},
+    {"frame_bottom.png", "frame_bottom", GkrellmFallbackKind::Base},
+    {"frame_left.png", "frame_left", GkrellmFallbackKind::Base},
+    {"frame_right.png", "frame_right", GkrellmFallbackKind::Base},
+    {"bg_chart.png", "chart", GkrellmFallbackKind::Base},
+    {"bg_grid.png", "grid", GkrellmFallbackKind::Base},
+    {"bg_panel.png", "panel", GkrellmFallbackKind::Base},
+    {"bg_meter.png", "meter_panel", GkrellmFallbackKind::Base},
+    {"decal_alarm.png", nullptr, GkrellmFallbackKind::Base},
+    {"decal_warn.png", nullptr, GkrellmFallbackKind::Base},
+    {"decal_misc.png", nullptr, GkrellmFallbackKind::Base},
+    {"decal_button.png", nullptr, GkrellmFallbackKind::Base},
+    {"krell_panel.png", "global_krell", GkrellmFallbackKind::Base},
+    {"krell_meter.png", "meter_krell", GkrellmFallbackKind::Base},
+    {"krell_slider.png", "volume", GkrellmFallbackKind::Base},
+    {"krell_mini.png", nullptr, GkrellmFallbackKind::Base},
+    {"mail/krell_mail.png", "mail", GkrellmFallbackKind::Base},
+    {"net/decal_net_leds.png", "net_leds", GkrellmFallbackKind::Inline},
+    {"timer/decal_timer_button.png", nullptr, GkrellmFallbackKind::Inline},
+    {"mail/decal_mail.png", nullptr, GkrellmFallbackKind::Inline},
+    {"mem/krell_cache.png", nullptr, GkrellmFallbackKind::Inline},
+    {"mem/krell_buffers.png", nullptr, GkrellmFallbackKind::Inline},
+};
+
+std::optional<std::string> fallbackRelative(const std::string &subdir,
+                                            const std::string &name) {
+    for (const char *extension : {".png", ".xpm"}) {
+        const std::string rel = (fs::path(subdir) / (name + extension)).generic_string();
+        const auto allowed = std::find_if(
+            std::begin(kAlwaysFallbackArt), std::end(kAlwaysFallbackArt),
+            [&rel](const FallbackArt &art) { return rel == art.relative; });
+        if (allowed != std::end(kAlwaysFallbackArt) && gkrellmDefaultResource(rel))
+            return rel;
+    }
+    return std::nullopt;
+}
+
 std::optional<FoundImage> findArt(const fs::path &source, const std::string &subdir,
                                   const std::string &name, std::string *error,
                                   int variant = 0) {
@@ -643,29 +696,27 @@ std::optional<FoundImage> findArt(const fs::path &source, const std::string &sub
 std::optional<std::string> copyDefaultArt(const fs::path &packDir, const std::string &subdir,
                                           const std::string &name,
                                           std::set<std::string> & /*assets*/) {
-    static constexpr std::array<const char *, 2> exts = {".png", ".xpm"};
-    for (const char *ext : exts) {
-        const std::string rel = (fs::path(subdir) / (name + ext)).generic_string();
-        const auto bytes = gkrellmDefaultResource(rel);
-        if (!bytes)
-            continue;
-        // Normalize to a png asset name in the pack.
-        const std::string outRel = (fs::path(subdir) / (name + ".png")).generic_string();
-        const fs::path out = packDir / fs::path(outRel);
-        std::error_code ec;
-        fs::create_directories(out.parent_path(), ec);
-        if (ec)
-            return std::nullopt;
-        const QImage image = QImage::fromData(*bytes);
-        if (image.isNull())
-            return std::nullopt;
-        if (!image.save(QString::fromStdString(out.string()), "PNG"))
-            return std::nullopt;
-        // File is already in the pack; do NOT add to `assets` (that set is copied
-        // from the source theme directory).
-        return outRel;
-    }
-    return std::nullopt;
+    const auto fallback = fallbackRelative(subdir, name);
+    if (!fallback)
+        return std::nullopt;
+    const auto bytes = gkrellmDefaultResource(*fallback);
+    if (!bytes)
+        return std::nullopt;
+    // Normalize to a png asset name in the pack.
+    const std::string outRel = (fs::path(subdir) / (name + ".png")).generic_string();
+    const fs::path out = packDir / fs::path(outRel);
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    if (ec)
+        return std::nullopt;
+    const QImage image = QImage::fromData(*bytes);
+    if (image.isNull())
+        return std::nullopt;
+    if (!image.save(QString::fromStdString(out.string()), "PNG"))
+        return std::nullopt;
+    // File is already in the pack; do NOT add to `assets` (that set is copied
+    // from the source theme directory).
+    return outRel;
 }
 
 /// A monitor image plus the style scope (`cpu`, `mem`, `host`, ...) it belongs
@@ -1537,6 +1588,15 @@ bool readGkrellmrc(const fs::path &source, std::string *text, std::string *error
 }
 
 } // namespace
+
+std::vector<std::string> gkrellmFallbackResourcePaths() {
+    std::vector<std::string> paths;
+    paths.reserve(std::size(kAlwaysFallbackArt));
+    for (const FallbackArt &art : kAlwaysFallbackArt)
+        paths.emplace_back(art.relative);
+    std::sort(paths.begin(), paths.end());
+    return paths;
+}
 
 std::string gkrellmThemeRoot() {
     std::vector<fs::path> roots;

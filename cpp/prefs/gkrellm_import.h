@@ -6,10 +6,16 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "theme_import.h"
 
 namespace xerotop {
+
+/// GKrellM images that are compiled into the binary and therefore available
+/// as fallbacks for any theme. Everything else in the embedded default tree is
+/// default-theme-only art and is not inherited by custom themes.
+std::vector<std::string> gkrellmFallbackResourcePaths();
 
 /// The first existing GKrellM theme directory, used as the picker start.
 std::string gkrellmThemeRoot();

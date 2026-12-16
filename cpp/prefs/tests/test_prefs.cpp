@@ -1,6 +1,7 @@
 // Exercises the in-process prefs window against a real BarController: live
 // applies, theme edits and the comment-preserving save path.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -22,6 +23,7 @@
 #include "bar_window.h"
 #include "bridge.h"
 #include "config.h"
+#include "gkrellm_default_art.h"
 #include "gkrellm_import.h"
 #include "pages/general.h"
 #include "pages/theme.h"
@@ -735,6 +737,19 @@ int main(int argc, char **argv) {
         setenv("HOME", savedHome.c_str(), 1);
     else
         unsetenv("HOME");
+
+    // Every always-inherited GKrellM image must be embedded; default-only art
+    // is deliberately not part of this list.
+    {
+        const auto embedded = gkrellmDefaultResourcePaths();
+        const auto fallbacks = gkrellmFallbackResourcePaths();
+        CHECK(!fallbacks.empty());
+        for (const std::string &relative : fallbacks) {
+            if (std::find(embedded.begin(), embedded.end(), relative) == embedded.end())
+                std::cerr << "missing embedded fallback: " << relative << '\n';
+            CHECK(std::find(embedded.begin(), embedded.end(), relative) != embedded.end());
+        }
+    }
 
     const std::filesystem::path gkrellmRoot = root / "gkrellm" / "themes";
     const std::filesystem::path gkrellmSource = gkrellmRoot / "Gkrellm Sample";
