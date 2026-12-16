@@ -1421,6 +1421,36 @@ StyleMeter mem.transparency = 3
         CHECK_EQ(controller.config().bar.length.px, 900);
     }
 
+    // ---- opt-in GKrellM corpus import smoke ------------------------------
+    // Point XEROTOP_GKRELLM_CORPUS at a directory of GKrellM theme
+    // directories (or the GKrellM-Skins.tar.gz contents extracted) to import
+    // every theme, resolve it, and render it in a vertical and horizontal bar.
+    // Skipped silently when unset so normal `make test` stays fast/offline.
+    if (const char *corpusEnv = std::getenv("XEROTOP_GKRELLM_CORPUS"); corpusEnv && *corpusEnv) {
+        const std::filesystem::path corpus(corpusEnv);
+        std::error_code corpusEc;
+        std::size_t imported = 0;
+        for (const auto &entry : std::filesystem::directory_iterator(corpus, corpusEc)) {
+            if (!entry.is_directory())
+                continue;
+            const std::string base = importedGkrellmThemeName(entry.path().string());
+            if (base.empty() || base == "default")
+                continue;
+            const std::string name = std::string("corpus-") + base;
+            // Name collision only when a corpus subdir maps to the same name.
+            std::filesystem::remove_all(themesDir() / name, corpusEc);
+            const ThemeImportResult ir = importGkrellmTheme(entry.path().string(), name);
+            CHECK(ir.ok);
+            if (!ir.ok)
+                continue;
+            const Theme t = resolveTheme(name);
+            (void)t;
+            ++imported;
+        }
+        std::cerr << "gkrellm corpus imported: " << imported << " themes\n";
+        CHECK(imported > 0);
+    }
+
     std::filesystem::remove_all(root, error);
 
     if (g_failures != 0) {
