@@ -1667,6 +1667,181 @@ StyleMeter mem.transparency = 3
             CHECK_EQ(sens->second.image, std::string("sensors/krell.png"));
     }
 
+    // ---- GKrellM base-art and list-head fallbacks ------------------------
+    {
+        // An empty theme inherits GKrellM's compiled-in base art, not the
+        // default theme's extra decorations or its gkrellmrc.
+        const std::filesystem::path source = gkrellmRoot / "Base Fallback";
+        std::filesystem::create_directories(source, error);
+        const ThemeImportResult imported = importGkrellmTheme(source.string());
+        CHECK(imported.ok);
+        const std::filesystem::path pack = themesDir() / "base-fallback";
+        for (const char *relative : {"frame_top.png", "frame_bottom.png", "frame_left.png",
+                                     "frame_right.png", "bg_chart.png", "bg_grid.png",
+                                     "bg_panel.png", "bg_meter.png", "krell_panel.png",
+                                     "krell_meter.png", "krell_slider.png",
+                                     "mail/krell_mail.png", "net/decal_net_leds.png"}) {
+            if (!std::filesystem::exists(pack / relative))
+                std::cerr << "missing base fallback: " << relative << '\n';
+            CHECK(std::filesystem::exists(pack / relative));
+        }
+        for (const char *relative : {"data_in.png", "bg_separator.png", "button_panel_in.png",
+                                     "spacer_top.png", "cap_top.png", "gkrellmrc",
+                                     "mem/bg_panel.png", "clock/bg_panel.png",
+                                     "fs/bg_panel.png", "cal/bg_panel.png",
+                                     "cpu/nice.png", "timer/decal_timer_button.png"}) {
+            CHECK(!std::filesystem::exists(pack / relative));
+        }
+        CHECK(imported.notes.find("default gkrellm art:") != std::string::npos);
+        const Theme theme = resolveTheme("base-fallback");
+        CHECK(theme.surfaces.panel.has_value());
+        CHECK(theme.surfaces.chart.has_value());
+        for (const char *kind : {"cpu", "top", "disk", "net"}) {
+            const auto panel = theme.surfaces.panelByKind.find(kind);
+            CHECK(panel != theme.surfaces.panelByKind.end());
+            if (panel != theme.surfaces.panelByKind.end())
+                CHECK_EQ(panel->second.image, std::string("bg_panel.png"));
+        }
+        CHECK(theme.surfaces.meterIndicator.has_value());
+        if (theme.surfaces.meterIndicator)
+            CHECK_EQ(theme.surfaces.meterIndicator->image, std::string("krell_panel.png"));
+        const auto memory = theme.surfaces.meterIndicatorByKind.find("memory");
+        CHECK(memory != theme.surfaces.meterIndicatorByKind.end());
+        if (memory != theme.surfaces.meterIndicatorByKind.end())
+            CHECK_EQ(memory->second.image, std::string("krell_meter.png"));
+        const auto mail = theme.surfaces.meterIndicatorByKind.find("mail");
+        CHECK(mail != theme.surfaces.meterIndicatorByKind.end());
+        if (mail != theme.surfaces.meterIndicatorByKind.end())
+            CHECK_EQ(mail->second.image, std::string("mail/krell_mail.png"));
+        const auto volume = theme.surfaces.meterIndicatorByKind.find("volume");
+        CHECK(volume != theme.surfaces.meterIndicatorByKind.end());
+        if (volume != theme.surfaces.meterIndicatorByKind.end())
+            CHECK_EQ(volume->second.image, std::string("krell_slider.png"));
+        CHECK(theme.surfaces.netLeds.has_value());
+        // Sampling must follow the copied fallback art, not the absent source.
+        const ThemeImportResult reference = importBuiltinGkrellmDefaultTheme("gkrellm-base-reference");
+        CHECK(reference.ok);
+        const Theme referenceTheme = resolveTheme("gkrellm-base-reference");
+        CHECK_EQ(theme.background, referenceTheme.background);
+        CHECK_EQ(theme.graphBackground, referenceTheme.graphBackground);
+        CHECK_EQ(theme.graph.gridColor, referenceTheme.graph.gridColor);
+    }
+
+    {
+        // A theme carrying every mapped image wins over all compiled-in art.
+        const std::filesystem::path source = gkrellmRoot / "Own Art";
+        std::filesystem::create_directories(source / "mail", error);
+        std::filesystem::create_directories(source / "net", error);
+        {
+            std::ofstream out(source / "gkrellmrc", std::ios::trunc);
+            out << "StyleMeter *.krell_depth = 2\n";
+        }
+        for (const char *name : {"bg_chart.png", "bg_grid.png", "bg_panel.png", "bg_meter.png",
+                                 "frame_top.png", "frame_bottom.png", "frame_left.png",
+                                 "frame_right.png", "krell_panel.png", "krell_meter.png",
+                                 "krell_slider.png"}) {
+            writeArt(source / name, 8, 8, qRgb(0x10, 0x20, 0x30));
+        }
+        writeArt(source / "mail" / "krell_mail.png", 8, 8, qRgb(0x11, 0x22, 0x33));
+        writeArt(source / "net" / "decal_net_leds.png", 2, 12, qRgb(0x44, 0x55, 0x66));
+        const ThemeImportResult imported = importGkrellmTheme(source.string());
+        CHECK(imported.ok);
+        CHECK(imported.notes.find("default gkrellm art:") == std::string::npos);
+        const Theme theme = resolveTheme("own-art");
+        CHECK_EQ(theme.background, std::string("#102030"));
+        CHECK_EQ(theme.graphBackground, std::string("#102030"));
+        CHECK(theme.surfaces.meterIndicator.has_value());
+        if (theme.surfaces.meterIndicator)
+            CHECK_EQ(theme.surfaces.meterIndicator->image, std::string("krell_panel.png"));
+        const auto mail = theme.surfaces.meterIndicatorByKind.find("mail");
+        CHECK(mail != theme.surfaces.meterIndicatorByKind.end());
+        if (mail != theme.surfaces.meterIndicatorByKind.end())
+            CHECK_EQ(mail->second.image, std::string("mail/krell_mail.png"));
+        CHECK(theme.surfaces.netLeds.has_value());
+        if (theme.surfaces.netLeds)
+            CHECK_EQ(theme.surfaces.netLeds->image, std::string("net/decal_net_leds.png"));
+    }
+
+    {
+        // Per-monitor art beats the root list head for the global CPU krell.
+        const std::filesystem::path source = gkrellmRoot / "CPU Krell";
+        std::filesystem::create_directories(source / "cpu", error);
+        writeArt(source / "krell_panel.png", 5, 20, qRgb(0, 0xff, 0));
+        writeArt(source / "cpu" / "krell.png", 5, 20, qRgb(0xff, 0, 0));
+        const ThemeImportResult imported = importGkrellmTheme(source.string());
+        CHECK(imported.ok);
+        const Theme theme = resolveTheme("cpu-krell");
+        CHECK(theme.surfaces.meterIndicator.has_value());
+        if (theme.surfaces.meterIndicator)
+            CHECK_EQ(theme.surfaces.meterIndicator->image, std::string("cpu/krell.png"));
+        // The unused root krell_panel is not copied; other meter kinds still
+        // inherit the krell_meter list head.
+        CHECK(!std::filesystem::exists(themesDir() / "cpu-krell" / "krell_panel.png"));
+        const auto memory = theme.surfaces.meterIndicatorByKind.find("memory");
+        CHECK(memory != theme.surfaces.meterIndicatorByKind.end());
+        if (memory != theme.surfaces.meterIndicatorByKind.end())
+            CHECK_EQ(memory->second.image, std::string("krell_meter.png"));
+    }
+
+    {
+        // GKrellM's frame border/thickness and krell_depth style keys still
+        // apply when the art itself came from the compiled-in base.
+        const std::filesystem::path source = gkrellmRoot / "Fallback Overrides";
+        std::filesystem::create_directories(source, error);
+        {
+            std::ofstream out(source / "gkrellmrc", std::ios::trunc);
+            out << "frame_left_width = 4\nframe_left_border = 1,2,3,4\n"
+                   "StyleMeter *.krell_depth = 2\n";
+        }
+        const ThemeImportResult imported = importGkrellmTheme(source.string());
+        CHECK(imported.ok);
+        const Theme theme = resolveTheme("fallback-overrides");
+        CHECK(theme.surfaces.frameLeft.has_value());
+        if (theme.surfaces.frameLeft) {
+            CHECK_EQ(theme.surfaces.frameLeft->image, std::string("frame_left.png"));
+            CHECK_EQ(theme.surfaces.frameLeft->thickness, 4);
+            CHECK_EQ(theme.surfaces.frameLeft->sliceLeft, 1);
+            CHECK_EQ(theme.surfaces.frameLeft->sliceRight, 2);
+            CHECK_EQ(theme.surfaces.frameLeft->sliceTop, 3);
+            CHECK_EQ(theme.surfaces.frameLeft->sliceBottom, 4);
+        }
+        const auto memory = theme.surfaces.meterIndicatorByKind.find("memory");
+        CHECK(memory != theme.surfaces.meterIndicatorByKind.end());
+        if (memory != theme.surfaces.meterIndicatorByKind.end()) {
+            CHECK_EQ(memory->second.image, std::string("krell_meter.png"));
+            CHECK_EQ(memory->second.frames, 2);
+        }
+    }
+
+    {
+        // Alternative variants prefer *_N art and use the same base fallback
+        // for images with no variant.
+        const std::filesystem::path source = gkrellmRoot / "Alt Panel";
+        std::filesystem::create_directories(source, error);
+        {
+            std::ofstream out(source / "gkrellmrc", std::ios::trunc);
+            out << "theme_alternatives = 1\n";
+        }
+        writeArt(source / "bg_panel.png", 8, 8, qRgb(0x12, 0x34, 0x56));
+        writeArt(source / "bg_panel_1.png", 8, 8, qRgb(0x65, 0x43, 0x21));
+        const ThemeImportResult imported = importGkrellmTheme(source.string());
+        CHECK(imported.ok);
+        CHECK_EQ(imported.names.size(), static_cast<std::size_t>(2));
+        const Theme base = resolveTheme("alt-panel");
+        const Theme alternative = resolveTheme("alt-panel-1");
+        CHECK(base.surfaces.panel.has_value());
+        CHECK(alternative.surfaces.panel.has_value());
+        if (base.surfaces.panel && alternative.surfaces.panel) {
+            CHECK_EQ(base.surfaces.panel->image, std::string("bg_panel.png"));
+            CHECK_EQ(alternative.surfaces.panel->image, std::string("bg_panel_1.png"));
+            CHECK_EQ(base.background, std::string("#123456"));
+            CHECK_EQ(alternative.background, std::string("#654321"));
+        }
+        CHECK(alternative.surfaces.chart.has_value());
+        if (alternative.surfaces.chart)
+            CHECK_EQ(alternative.surfaces.chart->image, std::string("bg_chart.png"));
+    }
+
     // ---- opt-in GKrellM corpus import/render smoke -----------------------
     // Point XEROTOP_GKRELLM_CORPUS at a directory of GKrellM theme
     // directories (or the GKrellM-Skins.tar.gz contents extracted) to import
