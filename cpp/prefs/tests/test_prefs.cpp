@@ -779,6 +779,9 @@ StylePanel missing-dot
         std::ofstream rc(gkrellmSource / "gkrellmrc_1");
         rc << R"rc(chart_in_color = #00ff00
 chart_out_color = #0000ff
+bg_grid_mode = 0
+chart_in_color_grid = #00aa00
+chart_out_color_grid = #bb0000
 StylePanel *.textcolor = #aabbcc #000000 shadow
 StyleMeter *.textcolor = white #010203 shadow
 )rc";
@@ -787,6 +790,13 @@ StyleMeter *.textcolor = white #010203 shadow
         QImage image(2, 1, QImage::Format_ARGB32);
         image.fill(QColor(0, 255, 0));
         CHECK(image.save(QString::fromStdString((gkrellmSource / "data_in_1.png").string()), "PNG"));
+    }
+    // A valid grid image shared by all variants so both grid modes can be
+    // checked: base mode 1 suppresses top/bottom lines, variant 1 mode 0 keeps them.
+    {
+        QImage image(4, 1, QImage::Format_ARGB32);
+        image.fill(QColor(40, 60, 80, 200));
+        CHECK(image.save(QString::fromStdString((gkrellmSource / "bg_grid.png").string()), "PNG"));
     }
     std::filesystem::create_directories(gkrellmSource / "swap", error);
     std::filesystem::create_directories(gkrellmSource / "weather", error);
@@ -826,11 +836,13 @@ StyleMeter *.textcolor = white #010203 shadow
          {"author dropped", "fonts (obsolete since gkrellm 2.2)",
           "data textures", "bg_separator", "decals", "buttons", "spacers", "cap images",
           "panel krells", "krell slider settings", "frame overlaps", "button borders",
-          "grid mode", "scaling", "swap/fs/cal/timer art", "plugin monitors",
+          "scaling", "swap/fs/cal/timer art", "plugin monitors",
           "2 unparsed gkrellmrc lines"}) {
         CHECK(gkrellmImported.notes.find(note) != std::string::npos);
     }
     CHECK(gkrellmImported.notes.find("theme alternatives") == std::string::npos);
+    CHECK(gkrellmImported.notes.find("grid mode") == std::string::npos);
+    CHECK(gkrellmImported.notes.find("chart grid colours") == std::string::npos);
     CHECK(gkrellmImported.caveats.empty());
 
     const Theme gkrellmTheme = resolveTheme("gkrellm-sample");
@@ -876,6 +888,14 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK(gkrellmTheme.surfaces.panelByKind.empty());
     CHECK_EQ(gkrellmTheme.metrics.panelPadding, 2);
     CHECK_EQ(gkrellmTheme.graph.fillOpacity, 1.0);
+    // GKrellM's bg_grid image sets grid colour/count; mode 1 inhibits the
+    // top/bottom lines.
+    CHECK_EQ(gkrellmTheme.metrics.chartGridLines, 4);
+    CHECK_EQ(gkrellmTheme.metrics.chartGridWidth, 1);
+    CHECK_EQ(gkrellmTheme.graph.gridColor, std::string("#283c50"));
+    CHECK(!gkrellmTheme.graph.gridTopBottom);
+    CHECK(gkrellmTheme.graph.inGridColor.empty());
+    CHECK(gkrellmTheme.graph.outGridColor.empty());
     CHECK_EQ(gkrellmTheme.meter.trackOpacity, 0.0);
     CHECK_EQ(gkrellmTheme.assetDir,
              (themesDir() / "gkrellm-sample").lexically_normal().string());
@@ -886,6 +906,9 @@ StyleMeter *.textcolor = white #010203 shadow
     const Theme gkrellmAlt1 = resolveTheme("gkrellm-sample-1");
     CHECK_EQ(gkrellmAlt1.green, std::string("#00ff00"));
     CHECK_EQ(gkrellmAlt1.amber, std::string("#0000ff"));
+    CHECK(gkrellmAlt1.graph.gridTopBottom);
+    CHECK_EQ(gkrellmAlt1.graph.inGridColor, std::string("#00aa00"));
+    CHECK_EQ(gkrellmAlt1.graph.outGridColor, std::string("#bb0000"));
     CHECK(gkrellmAlt1.surfaces.chartIn.has_value());
     if (gkrellmAlt1.surfaces.chartIn)
         CHECK_EQ(gkrellmAlt1.surfaces.chartIn->image, std::string("data_in_1.png"));

@@ -120,9 +120,18 @@ A non-zero `[bar] meter_thickness` still wins over `meter_height`. A panel's
 [graph]
 grid_color = "#667788"
 grid_opacity = 0.18
+in_grid_color = "#aabbcc"   # optional: trace colour where it crosses a grid line
+out_grid_color = "#ddeeff"  # optional: upload/download trace variant
+grid_top_bottom = false     # GKrellM mode 0 draws the first/last grid rows
 line_width = 1
 fill_opacity = 0.35
 ```
+
+`in_grid_color` / `out_grid_color` are only written when set; an empty value
+keeps the single-colour trace. `grid_top_bottom` affects the grid rows drawn by
+`[metrics] chart_grid_lines`: when true the first and last rows are included,
+otherwise only interior divisions are drawn. All three apply through
+`restyle()`, so graph history survives.
 
 ## `[meter]`
 
@@ -282,7 +291,8 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   textures (falling back to GKrellM's base defaults) and the textures are
   imported as tiled chart fills; the bar background sampled from `bg_panel`
   (unless that art is more than half transparent), the graph background from
-  `bg_chart` and the grid colour/opacity from `bg_grid`; the four frame strips
+  `bg_chart` and the grid colour/opacity from `bg_grid`, plus `bg_grid_mode`
+  as `[graph] grid_top_bottom`; the four frame strips
   with their per-edge borders and thickness; the generic panel and chart art;
   per-monitor panel art (chart art from `<kind>/bg_panel`, meter art from
   `<kind>/bg_meter` then `<kind>/bg_panel`); and the meter krell, including its
@@ -294,12 +304,14 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
 - A horizontal bar transposes the frame strips: gkrellm's `frame_left` and
   `frame_right` become the top and bottom rails, and `frame_top` / `frame_bottom`
   become the end caps.
+- `chart_in_color_grid` / `chart_out_color_grid` (or sampled `data_in_grid` /
+  `data_out_grid` art) become `[graph] in_grid_color` / `out_grid_color`, used
+  where a trace crosses a grid line. The grid-crossing textures themselves are
+  not reproduced; the trace still uses the tiled fill or solid colour.
 - Not mapped and reported in the status line: fonts and `font/` directories,
   separators, decals, buttons, spacers, cap images, panel krells, krell
   positioning, per-area frame borders and overlaps, per-monitor label
   placement, `chart_text_no_fill`, plugin monitors, and scaling/layout policy.
-  `data_in_grid` / `data_out_grid` and `bg_grid_mode` crossing behaviour are not
-  reproduced (data textures are imported as tiled fills).
 - `transparency = 2` keeps the art at full opacity, its own alpha showing
   through, as gkrellm draws it. `1` (or any other non-zero value) drops that
   area's art.

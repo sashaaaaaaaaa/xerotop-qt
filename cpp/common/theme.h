@@ -50,6 +50,13 @@ struct ThemeMetrics {
 struct ThemeGraph {
     std::string gridColor = "#667788";
     double gridOpacity = 0.18;
+    /// GKrellM draws data crosses a grid line in these per-series colours.
+    /// Empty keeps the historical single-colour trace. Only written when set.
+    std::string inGridColor;
+    std::string outGridColor;
+    /// GKrellM's `bg_grid_mode = 0` also draws the top and bottom grid lines.
+    /// Off by default so existing packs keep their chart borders.
+    bool gridTopBottom = false;
     int lineWidth = 1;
     double fillOpacity = 0.35;
 

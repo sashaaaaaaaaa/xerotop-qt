@@ -595,6 +595,19 @@ void applyGraphColors(Theme &theme, const RcData &data, const fs::path &source,
     // gkrellm fills the area under the plot solid; xerotop's default 0.35 is a
     // lighter look that would wash out the imported chart colours.
     theme.graph.fillOpacity = 1.0;
+    // GKrellM draws the plot in a second texture where it crosses grid lines.
+    // Use the configured colour, or sample the grid data texture when present.
+    const auto gridColor = [&](const char *key, const char *texture) {
+        if (const auto scalar = scalarColor(data, key))
+            return *scalar;
+        return sampleDataColor(source, texture, variant).value_or(std::string());
+    };
+    if (const std::string gridIn = gridColor("chart_in_color_grid", "data_in_grid");
+        !gridIn.empty())
+        theme.graph.inGridColor = gridIn;
+    if (const std::string gridOut = gridColor("chart_out_color_grid", "data_out_grid");
+        !gridOut.empty())
+        theme.graph.outGridColor = gridOut;
 }
 /// gkrellm monitor directories in mapping order and the xerotop panel kind each
 /// one feeds. `net`/`inet` and `clock`/`host` share a kind; the earlier entry
@@ -857,6 +870,9 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
             theme.metrics.chartGridLines = 4;
             theme.metrics.chartGridWidth = std::clamp(rootGrid->size.height(), 1, 4);
         }
+        // GKrellM's default mode draws top/bottom lines; mode 1 suppresses them.
+        const auto mode = scalarInt(styles.themeData(), "bg_grid_mode");
+        theme.graph.gridTopBottom = !mode || *mode != 1;
     }
 
     // Frames are the one surface with a thickness override: gkrellm lets a
@@ -1289,15 +1305,9 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data,
         })) {
         notes.insert("button borders");
     }
-    if (data.scalars.contains("bg_grid_mode"))
-        notes.insert("grid mode");
     const auto themeScale = scalarInt(data, "theme_scale");
     if (scalarBool(data, "allow_scaling") || (themeScale && *themeScale != 100))
         notes.insert("scaling");
-    if (data.scalars.contains("chart_in_color_grid") ||
-        data.scalars.contains("chart_out_color_grid")) {
-        notes.insert("chart grid colours");
-    }
     if (data.scalars.contains("chart_width_ref") || data.scalars.contains("chart_width_min") ||
         data.scalars.contains("chart_width_max") || data.scalars.contains("chart_text_no_fill")) {
         notes.insert("chart width");

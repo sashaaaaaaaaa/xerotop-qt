@@ -526,6 +526,9 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
         Reader g(*graph, diagnostics, "graph", strict);
         theme.graph.gridColor = g.string("grid_color", theme.graph.gridColor);
         theme.graph.gridOpacity = g.number("grid_opacity", theme.graph.gridOpacity);
+        theme.graph.inGridColor = g.string("in_grid_color", theme.graph.inGridColor);
+        theme.graph.outGridColor = g.string("out_grid_color", theme.graph.outGridColor);
+        theme.graph.gridTopBottom = g.boolean("grid_top_bottom", theme.graph.gridTopBottom);
         theme.graph.lineWidth = g.intValue("line_width", theme.graph.lineWidth);
         theme.graph.fillOpacity = g.number("fill_opacity", theme.graph.fillOpacity);
     }
@@ -782,6 +785,12 @@ toml::table toToml(const Theme &theme) {
         toml::table graph;
         graph.insert("grid_color", theme.graph.gridColor);
         graph.insert("grid_opacity", theme.graph.gridOpacity);
+        if (!theme.graph.inGridColor.empty())
+            graph.insert("in_grid_color", theme.graph.inGridColor);
+        if (!theme.graph.outGridColor.empty())
+            graph.insert("out_grid_color", theme.graph.outGridColor);
+        if (theme.graph.gridTopBottom)
+            graph.insert("grid_top_bottom", true);
         graph.insert("line_width", theme.graph.lineWidth);
         graph.insert("fill_opacity", theme.graph.fillOpacity);
         table.insert("graph", std::move(graph));

@@ -119,6 +119,9 @@ private:
     int m_capacity = 8;
     QColor m_background;
     QColor m_gridColor;
+    std::optional<QColor> m_inGridColor;
+    std::optional<QColor> m_outGridColor;
+    bool m_gridTopBottom = false;
     int m_gridLines = 0;
     double m_gridWidth = 1.0;
     double m_lineWidth = 1.0;

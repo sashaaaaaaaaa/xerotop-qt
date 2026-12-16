@@ -417,6 +417,9 @@ panel_border = 1
 [graph]
 grid_color = "#112233"
 grid_opacity = 0.4
+in_grid_color = "#aabbcc"
+out_grid_color = "#ddeeff"
+grid_top_bottom = true
 line_width = 2
 fill_opacity = 0.5
 [meter]
@@ -441,6 +444,9 @@ indicator = "#aabbcc"
     CHECK_EQ(parsed.metrics.panelBorder, 1);
     CHECK_EQ(parsed.graph.gridColor, std::string("#112233"));
     CHECK(std::abs(parsed.graph.gridOpacity - 0.4) < 1e-9);
+    CHECK_EQ(parsed.graph.inGridColor, std::string("#aabbcc"));
+    CHECK_EQ(parsed.graph.outGridColor, std::string("#ddeeff"));
+    CHECK(parsed.graph.gridTopBottom);
     CHECK_EQ(parsed.graph.lineWidth, 2);
     CHECK(std::abs(parsed.graph.fillOpacity - 0.5) < 1e-9);
     CHECK(parsed.meter.style == MeterStyle::Flat);

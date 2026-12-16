@@ -303,6 +303,17 @@ void testGraphGrid() {
     check(gapPixel.red() < 40 && gapPixel.green() < 40 && gapPixel.blue() < 40,
           "chart background stays black between grid lines");
 
+    // GKrellM's default grid mode also draws the first and last chart rows;
+    // mode 1 (the historical xerotop look) draws only interior divisions.
+    xerotop::Theme normal = theme;
+    normal.graph.gridTopBottom = true;
+    graph.setThemeStyle(normal);
+    const QImage bordered = render(graph);
+    check(pixel(bordered, 60, 0).red() > 200, "normal grid mode draws the top line");
+    check(pixel(bordered, 60, 23).red() > 200, "normal grid mode draws the bottom line");
+    graph.setThemeStyle(theme);
+    check(pixel(render(graph), 60, 0).red() < 40, "restrained mode leaves the top clear");
+
     // A theme without grid lines paints a plain background.
     xerotop::Theme noGrid = theme;
     noGrid.metrics.chartGridLines = 0;

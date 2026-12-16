@@ -88,6 +88,14 @@ void Graph::setSeriesColor(std::size_t index, const Rgba &color) {
 void Graph::setThemeStyle(const Theme &theme) {
     m_background = toColor(rgbaFromHex(theme.graphBackground, theme.graphBackgroundOpacity));
     m_gridColor = toColor(rgbaFromHex(theme.graph.gridColor, theme.graph.gridOpacity));
+    m_inGridColor = theme.graph.inGridColor.empty()
+                        ? std::nullopt
+                        : std::optional<QColor>(toColor(rgbaFromHex(theme.graph.inGridColor, 1.0)));
+    m_outGridColor =
+        theme.graph.outGridColor.empty()
+            ? std::nullopt
+            : std::optional<QColor>(toColor(rgbaFromHex(theme.graph.outGridColor, 1.0)));
+    m_gridTopBottom = theme.graph.gridTopBottom;
     m_gridLines = std::max(0, theme.metrics.chartGridLines);
     m_gridWidth = std::max(1, theme.metrics.chartGridWidth);
     m_lineWidth = std::max(1, theme.graph.lineWidth);
@@ -178,13 +186,23 @@ void Graph::paintEvent(QPaintEvent *) {
     const double chartWidth = this->width();
     const double chartHeight = this->height();
 
+    // GKrellM's normal grid mode includes the top and bottom lines; restrained
+    // mode (and xerotop's historical look) only draws interior divisions.
+    std::vector<double> gridYs;
     if (m_gridLines > 0) {
+        if (m_gridTopBottom) {
+            // GKrellM's normal mode draws the first and last rows, not a line
+            // just outside the chart.
+            for (int i = 0; i <= m_gridLines; ++i)
+                gridYs.push_back((chartHeight - 1.0) * i / m_gridLines);
+        } else {
+            for (int i = 1; i <= m_gridLines; ++i)
+                gridYs.push_back(chartHeight * i / (m_gridLines + 1.0));
+        }
         painter.save();
         painter.setPen(QPen(m_gridColor, m_gridWidth));
-        for (int i = 1; i <= m_gridLines; ++i) {
-            const double y = chartHeight * i / (m_gridLines + 1.0);
+        for (double y : gridYs)
             painter.drawLine(QPointF(0.0, y), QPointF(chartWidth, y));
-        }
         painter.restore();
     }
 
@@ -312,6 +330,25 @@ void Graph::paintEvent(QPaintEvent *) {
         painter.setPen(QPen(color, m_lineWidth));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(line);
+
+        // Where the trace crosses a grid line, GKrellM draws it in the grid
+        // variant of the in/out colour so the line stays readable on dense
+        // charts. Clip a narrow band around each grid line and repaint only
+        // this series' path there.
+        const GraphDataRole role =
+            s < m_dataRoles.size() ? m_dataRoles[s] : GraphDataRole::None;
+        const std::optional<QColor> gridTint =
+            role == GraphDataRole::Out ? m_outGridColor : m_inGridColor;
+        if (gridTint && !gridYs.empty()) {
+            const double band = std::max(2.0, m_gridWidth + 1.0);
+            painter.save();
+            painter.setPen(QPen(*gridTint, m_lineWidth));
+            for (double y : gridYs) {
+                painter.setClipRect(QRectF(0.0, y - band / 2.0, width, band));
+                painter.drawPath(line);
+            }
+            painter.restore();
+        }
     }
     painter.restore();
 }
