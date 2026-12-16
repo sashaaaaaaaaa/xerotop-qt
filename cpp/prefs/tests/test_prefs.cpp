@@ -13,11 +13,13 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QImage>
+#include <QPainter>
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
 
 #include "bar_controller.h"
+#include "bar_window.h"
 #include "bridge.h"
 #include "config.h"
 #include "gkrellm_import.h"
@@ -28,6 +30,7 @@
 #include "theme.h"
 #include "theme_import.h"
 #include "widgets.h"
+#include "widgets/meter_widgets.h"
 
 namespace {
 
@@ -59,6 +62,15 @@ std::string readFile(const std::filesystem::path &path) {
     std::ostringstream buffer;
     buffer << input.rdbuf();
     return buffer.str();
+}
+
+QImage renderBar(QWidget &bar) {
+    QImage image(bar.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    bar.render(&painter);
+    painter.end();
+    return image;
 }
 
 } // namespace
@@ -1489,14 +1501,50 @@ StyleMeter mem.transparency = 3
             CHECK_EQ(sens->second.image, std::string("sensors/krell.png"));
     }
 
-    // ---- opt-in GKrellM corpus import smoke ------------------------------
+    // ---- opt-in GKrellM corpus import/render smoke -----------------------
     // Point XEROTOP_GKRELLM_CORPUS at a directory of GKrellM theme
     // directories (or the GKrellM-Skins.tar.gz contents extracted) to import
-    // every theme, resolve it, and render it in a vertical and horizontal bar.
-    // Skipped silently when unset so normal `make test` stays fast/offline.
+    // every theme, resolve it, render it in a vertical and horizontal bar,
+    // and assert that applying it in turn never rebuilds the panels or drops
+    // graph history. Skipped silently when unset so `make test` stays fast.
+    // XEROTOP_GKRELLM_RENDER_DIR optionally saves both offscreen renders; the
+    // dev-only tools/gkrellm-compare.sh harness uses it for side-by-side shots.
     if (const char *corpusEnv = std::getenv("XEROTOP_GKRELLM_CORPUS"); corpusEnv && *corpusEnv) {
         const std::filesystem::path corpus(corpusEnv);
+        std::filesystem::path renderDir;
+        if (const char *renderEnv = std::getenv("XEROTOP_GKRELLM_RENDER_DIR");
+            renderEnv && *renderEnv)
+            renderDir = renderEnv;
         std::error_code corpusEc;
+        if (!renderDir.empty())
+            std::filesystem::create_directories(renderDir, corpusEc);
+
+        Config verticalConfig = defaultConfig();
+        verticalConfig.panel.clear();
+        for (const char *kind : {"cpu", "memory", "net"}) {
+            PanelConfig panel = defaultPanelConfig();
+            panel.kind = kind;
+            panel.graph = true;
+            panel.showLabel = true;
+            verticalConfig.panel.push_back(panel);
+        }
+        verticalConfig.bar.edge = Edge::Left;
+        verticalConfig.bar.thickness = 100;
+        verticalConfig.bar.length = BarLength::pixels(600);
+        Config horizontalConfig = verticalConfig;
+        horizontalConfig.bar.edge = Edge::Top;
+
+        BarController verticalController(verticalConfig, defaultTheme());
+        BarWindow verticalBar(&verticalController);
+        BarController horizontalController(horizontalConfig, defaultTheme());
+        BarWindow horizontalBar(&horizontalController);
+        verticalBar.show();
+        horizontalBar.show();
+        QApplication::processEvents();
+
+        auto verticalGraphs = verticalBar.findChildren<Graph *>();
+        auto horizontalGraphs = horizontalBar.findChildren<Graph *>();
+        CHECK(!verticalGraphs.empty() && !horizontalGraphs.empty());
         std::size_t imported = 0;
         for (const auto &entry : std::filesystem::directory_iterator(corpus, corpusEc)) {
             if (!entry.is_directory())
@@ -1512,10 +1560,56 @@ StyleMeter mem.transparency = 3
             if (!ir.ok)
                 continue;
             const Theme t = resolveTheme(name);
-            (void)t;
+
+            // Prime both bars, then apply the imported theme in turn. A theme
+            // edit must be a restyle: the graph widgets (and their samples)
+            // are the same objects after the apply.
+            std::vector<std::size_t> verticalCounts;
+            for (Graph *graph : verticalGraphs) {
+                graph->push({40.0});
+                verticalCounts.push_back(graph->sampleCount());
+            }
+            std::vector<std::size_t> horizontalCounts;
+            for (Graph *graph : horizontalGraphs) {
+                graph->push({60.0});
+                horizontalCounts.push_back(graph->sampleCount());
+            }
+
+            Config vApply = verticalConfig;
+            vApply.theme = name;
+            const ApplyResult vResult = verticalController.apply(vApply, t);
+            CHECK(vResult.ok && !vResult.needs.full);
+            Config hApply = horizontalConfig;
+            hApply.theme = name;
+            const ApplyResult hResult = horizontalController.apply(hApply, t);
+            CHECK(hResult.ok && !hResult.needs.full);
+            if (!vResult.ok || vResult.needs.full || !hResult.ok || hResult.needs.full)
+                continue;
+
+            bool historyKept = true;
+            for (qsizetype i = 0; i < verticalGraphs.size(); ++i)
+                historyKept = historyKept && verticalGraphs[i]->sampleCount() == verticalCounts[i];
+            for (qsizetype i = 0; i < horizontalGraphs.size(); ++i)
+                historyKept =
+                    historyKept && horizontalGraphs[i]->sampleCount() == horizontalCounts[i];
+            CHECK(historyKept);
+
+            const QImage verticalImage = renderBar(verticalBar);
+            const QImage horizontalImage = renderBar(horizontalBar);
+            CHECK(verticalImage.width() > 1 && verticalImage.height() > 1);
+            CHECK(horizontalImage.width() > 1 && horizontalImage.height() > 1);
+            if (!renderDir.empty()) {
+                const auto save = [&renderDir, &name](const QImage &image, const char *suffix) {
+                    const std::filesystem::path path = renderDir / (name + suffix);
+                    CHECK(image.save(QString::fromStdString(path.string()), "PNG"));
+                };
+                save(verticalImage, "-vertical.png");
+                save(horizontalImage, "-horizontal.png");
+            }
             ++imported;
         }
-        std::cerr << "gkrellm corpus imported: " << imported << " themes\n";
+        std::cerr << "gkrellm corpus imported, rendered and restyled: " << imported
+                  << " themes\n";
         CHECK(imported > 0);
     }
 
