@@ -599,7 +599,7 @@ std::optional<FoundImage> findArt(const fs::path &source, const std::string &sub
 /// source theme omits it. Returns the pack-relative path on success.
 std::optional<std::string> copyDefaultArt(const fs::path &packDir, const std::string &subdir,
                                           const std::string &name,
-                                          std::set<std::string> &assets) {
+                                          std::set<std::string> & /*assets*/) {
     static constexpr std::array<const char *, 2> exts = {".png", ".xpm"};
     for (const char *ext : exts) {
         const std::string rel = (fs::path(subdir) / (name + ext)).generic_string();
@@ -979,17 +979,30 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
             return;
         std::optional<FoundImage> found;
         std::string scope = monitor.dir;
-        for (const char *dir : {monitor.dir, monitor.fallback}) {
-            if (!dir)
-                continue;
+        auto tryDir = [&](const char *dir) -> bool {
+            if (!dir || found)
+                return false;
             found = findArt(source, dir, "krell", error, variant);
-            if (failed())
-                return;
-            if (found) {
+            if (error && !error->empty())
+                return true;
+            if (found)
                 scope = dir;
-                break;
-            }
-        }
+            return false;
+        };
+        tryDir(monitor.dir);
+        if (failed())
+            return;
+        if (!found && monitor.fallback)
+            tryDir(monitor.fallback);
+        if (failed())
+            return;
+        // Xerotop heuristic (not GKrellM behavior): sensor rows are rendered as
+        // meters like memory. If a theme customizes mem/krell but ships no
+        // sensors/krell, reuse the memory meter krell for sensors.
+        if (!found && std::string_view(monitor.kind) == "sensors")
+            tryDir("mem");
+        if (failed())
+            return;
         if (!found)
             continue;
         hasPerKindKrellArt = true;
@@ -1527,6 +1540,24 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
                 return result;
             }
         }
+        // Preserve the source gkrellmrc in the pack (source of truth / credits
+        // context) when present.
+        for (const std::string &rcName : {std::string("gkrellmrc"),
+                                          v.index > 0 ? ("gkrellmrc_" + std::to_string(v.index))
+                                                      : std::string()}) {
+            if (rcName.empty())
+                continue;
+            const fs::path from = source / rcName;
+            std::error_code rcEc;
+            if (!fs::is_regular_file(from, rcEc))
+                continue;
+            fs::copy_file(from, pack / rcName, fs::copy_options::overwrite_existing, rcEc);
+            if (rcEc) {
+                discardAll();
+                result.error = "cannot copy " + rcName;
+                return result;
+            }
+        }
         theme.assetDir = pack.string();
         {
             std::ofstream file(pack / "theme.toml", std::ios::binary | std::ios::trunc);
@@ -1550,6 +1581,51 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
         result.names.push_back(v.name);
     // Don't report "theme alternatives" as unsupported when we imported them.
     result.notes = joinNotes(notes);
+    return result;
+}
+
+
+ThemeImportResult importBuiltinGkrellmDefaultTheme(const std::string &preferredName) {
+    ThemeImportResult result;
+    const std::string baseName = preferredName.empty() ? "gkrellmdefault" : preferredName;
+    if (baseName == "default" || baseName.size() > 64 || !isValidThemeName(baseName)) {
+        result.error = "invalid theme name '" + baseName + "'";
+        return result;
+    }
+
+    std::error_code ec;
+    const std::filesystem::path tmp =
+        std::filesystem::temp_directory_path() /
+        ("xerotop-gkrellmdefault-" + std::to_string(static_cast<unsigned long>(std::rand())) +
+         "-" + std::to_string(reinterpret_cast<std::uintptr_t>(&result)));
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+    if (ec) {
+        result.error = "cannot create temporary directory";
+        return result;
+    }
+    for (const std::string &rel : gkrellmDefaultResourcePaths()) {
+        const auto bytes = gkrellmDefaultResource(rel);
+        if (!bytes)
+            continue;
+        const std::filesystem::path out = tmp / rel;
+        std::filesystem::create_directories(out.parent_path(), ec);
+        std::ofstream f(out, std::ios::binary | std::ios::trunc);
+        f.write(bytes->constData(), bytes->size());
+        if (!f) {
+            std::filesystem::remove_all(tmp, ec);
+            result.error = "cannot write embedded GKrellM default theme";
+            return result;
+        }
+    }
+    // Ensure the importer sees a gkrellmrc even if resources are missing.
+    if (!std::filesystem::exists(tmp / "gkrellmrc", ec)) {
+        std::ofstream f(tmp / "gkrellmrc", std::ios::binary | std::ios::trunc);
+        f << "\n";
+    }
+
+    result = importGkrellmTheme(tmp.string(), baseName);
+    std::filesystem::remove_all(tmp, ec);
     return result;
 }
 

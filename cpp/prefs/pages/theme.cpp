@@ -688,6 +688,45 @@ void ThemePage::importGkrellm() {
     reload();
 }
 
+void ThemePage::installGkrellmDefault() {
+    ThemeImportResult result = importBuiltinGkrellmDefaultTheme();
+    if (result.nameTaken) {
+        bool ok = false;
+        const QString fallback = QStringLiteral("gkrellmdefault-import");
+        const QString name = QInputDialog::getText(
+            this, tr("Install gkrellm default"),
+            tr("A theme named \"%1\" already exists. Choose another name:")
+                .arg(qs(result.name)),
+            QLineEdit::Normal, fallback, &ok);
+        if (!ok)
+            return;
+        const QString trimmed = name.trimmed();
+        if (trimmed.isEmpty()) {
+            m_window->setStatus(tr("Install cancelled: the theme name is empty"));
+            return;
+        }
+        result = importBuiltinGkrellmDefaultTheme(trimmed.toStdString());
+    }
+    if (!result.ok) {
+        m_window->setStatus(tr("Install failed: %1").arg(qs(result.error)));
+        return;
+    }
+    m_window->selectTheme(qs(result.name));
+    QString status;
+    if (result.names.size() > 1) {
+        QStringList names;
+        for (const auto &n : result.names)
+            names << qs(n);
+        status = tr("Installed GKrellM default theme as %1").arg(names.join(QStringLiteral(", ")));
+    } else {
+        status = tr("Installed GKrellM default theme as \"%1\"").arg(qs(result.name));
+    }
+    if (!result.notes.empty())
+        status += tr(" (not imported: %1)").arg(qs(result.notes));
+    m_window->setStatus(status);
+    reload();
+}
+
 void ThemePage::deleteTheme() {
     const QString name = doc().getString("theme", QStringLiteral("default"));
     const std::string themeName = name.toStdString();

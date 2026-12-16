@@ -1425,6 +1425,60 @@ StyleMeter mem.transparency = 3
         CHECK_EQ(controller.config().bar.length.px, 900);
     }
 
+    // ---- built-in GKrellM default theme import --------------------------
+    {
+        const ThemeImportResult builtin = importBuiltinGkrellmDefaultTheme();
+        CHECK(builtin.ok);
+        CHECK_EQ(builtin.name, std::string("gkrellmdefault"));
+        CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "theme.toml"));
+        CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "gkrellmrc"));
+        CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "frame_top.png"));
+        CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "bg_panel.png"));
+        const Theme t = resolveTheme("gkrellmdefault");
+        CHECK(t.surfaces.hasAny());
+        CHECK(t.surfaces.frameTop.has_value());
+        // alternatives from default gkrellmrc_1.._5
+        CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault-1" / "theme.toml"));
+    }
+
+    // Sensor meter heuristic: when sensors have no own krell, reuse mem/krell.
+    {
+        const std::filesystem::path sensorHeur = gkrellmRoot / "Sensor Heur";
+        std::filesystem::create_directories(sensorHeur / "mem", error);
+        {
+            std::ofstream out(sensorHeur / "gkrellmrc", std::ios::trunc);
+            out << "StyleMeter mem.krell_depth = 7\n";
+        }
+        writeArt(sensorHeur / "mem" / "krell.png", 10, 14, qRgb(0x11, 0x22, 0x33));
+        const ThemeImportResult r = importGkrellmTheme(sensorHeur.string());
+        CHECK(r.ok);
+        const Theme t = resolveTheme("sensor-heur");
+        const auto mem = t.surfaces.meterIndicatorByKind.find("memory");
+        const auto sens = t.surfaces.meterIndicatorByKind.find("sensors");
+        CHECK(mem != t.surfaces.meterIndicatorByKind.end());
+        CHECK(sens != t.surfaces.meterIndicatorByKind.end());
+        if (mem != t.surfaces.meterIndicatorByKind.end() && sens != t.surfaces.meterIndicatorByKind.end()) {
+            CHECK_EQ(mem->second.image, std::string("mem/krell.png"));
+            CHECK_EQ(sens->second.image, std::string("mem/krell.png"));
+            CHECK_EQ(sens->second.frames, 7);
+        }
+    }
+    // Sensors keep their own krell when present.
+    {
+        const std::filesystem::path sensorOwn = gkrellmRoot / "Sensor Own";
+        std::filesystem::create_directories(sensorOwn / "mem", error);
+        std::filesystem::create_directories(sensorOwn / "sensors", error);
+        writeArt(sensorOwn / "mem" / "krell.png", 10, 14, qRgb(0x11, 0x22, 0x33));
+        writeArt(sensorOwn / "sensors" / "krell.png", 10, 10, qRgb(0x44, 0x55, 0x66));
+        const ThemeImportResult r = importGkrellmTheme(sensorOwn.string());
+        CHECK(r.ok);
+        const Theme t = resolveTheme("sensor-own");
+        const auto sens = t.surfaces.meterIndicatorByKind.find("sensors");
+        CHECK(sens != t.surfaces.meterIndicatorByKind.end());
+        if (sens != t.surfaces.meterIndicatorByKind.end())
+            CHECK_EQ(sens->second.image, std::string("sensors/krell.png"));
+    }
+
     // ---- opt-in GKrellM corpus import smoke ------------------------------
     // Point XEROTOP_GKRELLM_CORPUS at a directory of GKrellM theme
     // directories (or the GKrellM-Skins.tar.gz contents extracted) to import

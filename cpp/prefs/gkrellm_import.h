@@ -23,4 +23,8 @@ std::string importedGkrellmThemeName(const std::string &sourceDirectory);
 ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
                                      const std::string &preferredName = {});
 
+/// Install GKrellM's built-in default theme (from embedded resources) as a real
+/// theme pack named "gkrellmdefault" (or preferredName). Includes alternatives.
+ThemeImportResult importBuiltinGkrellmDefaultTheme(const std::string &preferredName = {});
+
 } // namespace xerotop

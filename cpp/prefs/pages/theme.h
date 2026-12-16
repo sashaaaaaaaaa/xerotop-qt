@@ -43,6 +43,7 @@ private:
     void saveTheme(bool withPanels);
     void importKrellix();
     void importGkrellm();
+    void installGkrellmDefault();
     void deleteTheme();
 
     QComboBox *m_selector = nullptr;
