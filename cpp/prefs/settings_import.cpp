@@ -1,11 +1,13 @@
 #include "settings_import.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
+#include <utility>
 
 #include "config.h"
 #include "panel_kinds.h"
@@ -200,18 +202,44 @@ void addIntervalGroup(SettingsImportPreview &p) {
     p.groups.push_back(std::move(g));
 }
 
-void addThresholdGroup(SettingsImportPreview &p) {
+void addThresholdGroup(SettingsImportPreview &p, const std::vector<std::string> &notes = {}) {
     SettingsImportGroup g;
     g.kind = SettingsImportGroupKind::Thresholds;
     g.name = "Thresholds / alerts";
     g.available = p.hasThresholds;
-    g.defaultChecked = false;
+    g.defaultChecked = false; // opt-in, even when values were found
     g.lossy = false;
-    g.summary = g.available ? "Threshold values were found."
-                           : "No threshold settings found.";
-    if (g.available)
-        g.notes.push_back("Threshold runtime is not implemented yet; import is disabled.");
+    if (g.available) {
+        std::ostringstream ss;
+        ss << p.thresholds.size() << " threshold group(s): ";
+        for (std::size_t i = 0; i < p.thresholds.size(); ++i) {
+            if (i) ss << ", ";
+            const auto &t = p.thresholds[i];
+            ss << t.kind << " (";
+            bool first = true;
+            const auto add = [&](const char *label, double value) {
+                if (value <= 0.0) return;
+                if (!first) ss << ' ';
+                ss << label << '=' << value;
+                first = false;
+            };
+            add("warnHigh", t.warnAbove);
+            add("alarmHigh", t.alarmAbove);
+            add("warnLow", t.warnBelow);
+            add("alarmLow", t.alarmBelow);
+            ss << ')';
+        }
+        g.summary = ss.str();
+        g.notes.push_back("Applied to the first matching panel; sensor limits cover every sensor row.");
+        g.notes.insert(g.notes.end(), notes.begin(), notes.end());
+    } else {
+        g.summary = "No threshold settings found.";
+    }
     p.groups.push_back(std::move(g));
+}
+
+bool hasLimit(const ImportedThreshold &t) {
+    return t.warnAbove > 0.0 || t.alarmAbove > 0.0 || t.warnBelow > 0.0 || t.alarmBelow > 0.0;
 }
 
 std::optional<std::string> readLineValue(const std::string &line, const std::string &key) {
@@ -225,6 +253,60 @@ std::optional<std::string> readLineValue(const std::string &line, const std::str
     if (!rest.empty() && rest[0] == '=') rest = trim(rest.substr(1));
     if (rest.empty()) return std::nullopt;
     return rest;
+}
+
+/// GKrellM writes `alert_config` (older configs: `alertconfig`) after the
+/// monitor name and keyword: `cpu alert_config limits ...`. Return the monitor
+/// prefix and the alert command with its arguments.
+std::optional<std::pair<std::string, std::string>> splitAlertLine(const std::string &line) {
+    static const char *keywords[] = {"alert_config", "alertconfig"};
+    for (const char *keyword : keywords) {
+        const std::string kw(keyword);
+        const std::size_t pos = line.find(kw);
+        if (pos == std::string::npos) continue;
+        if (pos > 0 && !std::isspace(static_cast<unsigned char>(line[pos - 1]))) continue;
+        const std::size_t after = pos + kw.size();
+        if (after < line.size() && !std::isspace(static_cast<unsigned char>(line[after])))
+            continue;
+        const std::string prefix = trim(line.substr(0, pos));
+        const std::string args = trim(line.substr(after));
+        if (prefix.empty() || args.empty()) return std::nullopt;
+        return std::make_pair(prefix, args);
+    }
+    return std::nullopt;
+}
+
+std::optional<std::array<double, 4>> parseFourDoubles(const std::string &text) {
+    std::istringstream in(text);
+    std::array<double, 4> out{};
+    for (double &value : out)
+        if (!(in >> value)) return std::nullopt;
+    return out;
+}
+
+struct GkAlert {
+    std::array<double, 4> limits{}; // alarmHigh, warnHigh, warnLow, alarmLow (unscaled)
+    bool checkHigh = true;
+    bool checkLow = true;
+    bool seenLimits = false;
+};
+
+/// Only monitors with a xerotop equivalent are mapped. Swap has no threshold
+/// panel here, so its config is reported instead of being applied to memory.
+std::optional<std::string> gkThresholdKind(const std::string &prefix, bool &swap) {
+    std::string n = lower(prefix);
+    for (char &c : n)
+        if (c == '"' || c == '\'') c = ' ';
+    n = trim(n);
+    if (n == "cpu" || n.rfind("cpu ", 0) == 0) return "cpu";
+    if (n.rfind("meminfo mem", 0) == 0) return "memory";
+    if (n.rfind("meminfo swap", 0) == 0) {
+        swap = true;
+        return std::nullopt;
+    }
+    if (n.rfind("sensor ", 0) == 0 || n.rfind("sensors ", 0) == 0) return "sensors";
+    if (n.rfind("net ", 0) == 0) return "net";
+    return std::nullopt;
 }
 
 } // namespace
@@ -295,22 +377,36 @@ SettingsImportPreview parseKrellixSettings(const std::string &path) {
         }
     }
 
-    for (const auto &[section, kv] : ini) {
-        (void)section;
-        for (const auto &[k, _] : kv) {
-            if (k.find("warn") != std::string::npos || k.find("crit") != std::string::npos ||
-                k.find("alarm") != std::string::npos) {
-                p.hasThresholds = true;
-                break;
+    // Krellix stores only CPU and temperature upper limits. Values come from
+    // QSettings keys `monitors/cpu/warn_percent` etc.; QSettings INI writes the
+    // section with a slash, which parseIni() lowercases along with the keys.
+    std::vector<std::string> thresholdNotes;
+    const auto addKrellixThresholds = [&](const char *section, const char *kind,
+                                          const char *warnKey, const char *alarmKey) {
+        auto it = ini.find(section);
+        if (it == ini.end()) return;
+        ImportedThreshold t;
+        t.kind = kind;
+        for (const auto &[key, value] : it->second) {
+            if (key == warnKey) {
+                if (auto n = parseDouble(value)) t.warnAbove = std::max(0.0, *n);
+            } else if (key == alarmKey) {
+                if (auto n = parseDouble(value)) t.alarmAbove = std::max(0.0, *n);
             }
         }
-        if (p.hasThresholds) break;
-    }
+        if (hasLimit(t))
+            p.thresholds.push_back(std::move(t));
+    };
+    addKrellixThresholds("monitors/cpu", "cpu", "warn_percent", "critical_percent");
+    addKrellixThresholds("monitors/sensors", "sensors", "warn_celsius", "crit_celsius");
+    if (!p.thresholds.empty())
+        thresholdNotes.push_back("Only upper limits are stored by krellix; low limits stay unset.");
+    p.hasThresholds = !p.thresholds.empty();
 
     addPanelGroup(p);
     addPlacementGroup(p);
     addIntervalGroup(p);
-    addThresholdGroup(p);
+    addThresholdGroup(p, thresholdNotes);
     p.ok = true;
     return p;
 }
@@ -322,6 +418,11 @@ SettingsImportPreview parseGkrellmUserConfig(const std::string &path) {
     std::string err;
     const std::string text = readFile(path, err);
     if (!err.empty()) { p.error = err; return p; }
+
+    double factor = 1000.0;       // GKRELLM_FLOAT_FACTOR default
+    double sensorFactor = 1000.0; // overridden by `gkrellm_float_factor` when present
+    std::unordered_map<std::string, GkAlert> alerts;
+    std::vector<std::string> alertOrder;
 
     std::istringstream in(text);
     std::string line;
@@ -375,10 +476,83 @@ SettingsImportPreview parseGkrellmUserConfig(const std::string &path) {
             if (auto n = parseInt(*v)) { p.y = *n; p.floating = true; }
             continue;
         }
-        if (t.find("alertconfig") != std::string::npos || t.find("alert_") != std::string::npos) {
-            p.hasThresholds = true;
+        if (auto v = readLineValue(t, "float_factor")) {
+            if (auto n = parseDouble(*v); n && *n > 0.0)
+                factor = *n;
+            continue;
+        }
+        if (auto v = readLineValue(t, "gkrellm_float_factor")) {
+            if (auto n = parseDouble(*v); n && *n > 0.0)
+                sensorFactor = *n;
+            continue;
+        }
+        if (auto alert = splitAlertLine(t)) {
+            std::istringstream ls(alert->second);
+            std::string command, args;
+            ls >> command;
+            std::getline(ls, args);
+            args = trim(args);
+            if (command == "limits") {
+                if (auto limits = parseFourDoubles(args)) {
+                    GkAlert &a = alerts[alert->first];
+                    if (alertOrder.end() ==
+                        std::find(alertOrder.begin(), alertOrder.end(), alert->first))
+                        alertOrder.push_back(alert->first);
+                    a.limits = *limits;
+                    a.seenLimits = true;
+                }
+            } else if (command == "values") {
+                std::istringstream vs(args);
+                int updates = 0, high = 0, low = 0, hardwired = 0;
+                if (vs >> updates >> high >> low >> hardwired) {
+                    GkAlert &a = alerts[alert->first];
+                    if (alertOrder.end() ==
+                        std::find(alertOrder.begin(), alertOrder.end(), alert->first))
+                        alertOrder.push_back(alert->first);
+                    a.checkHigh = high != 0;
+                    a.checkLow = low != 0;
+                }
+            }
         }
     }
+
+    std::vector<std::string> thresholdNotes;
+    std::vector<std::string> seenKinds;
+    for (const auto &prefix : alertOrder) {
+        const GkAlert &a = alerts.at(prefix);
+        if (!a.seenLimits) continue;
+        bool swap = false;
+        const auto kind = gkThresholdKind(prefix, swap);
+        if (!kind) {
+            if (swap)
+                thresholdNotes.push_back("meminfo swap limits are not imported (no swap panel).");
+            else
+                thresholdNotes.push_back(prefix + " limits have no xerotop panel.");
+            continue;
+        }
+        if (std::find(seenKinds.begin(), seenKinds.end(), *kind) != seenKinds.end()) {
+            thresholdNotes.push_back(prefix + " limits were skipped; " + *kind +
+                                     " already has imported limits.");
+            continue;
+        }
+
+        const double scale = *kind == "sensors" ? sensorFactor : factor;
+        ImportedThreshold t;
+        t.kind = *kind;
+        if (a.checkHigh) {
+            t.alarmAbove = std::max(0.0, a.limits[0] / scale);
+            t.warnAbove = std::max(0.0, a.limits[1] / scale);
+        }
+        if (a.checkLow) {
+            t.warnBelow = std::max(0.0, a.limits[2] / scale);
+            t.alarmBelow = std::max(0.0, a.limits[3] / scale);
+        }
+        if (hasLimit(t)) {
+            seenKinds.push_back(*kind);
+            p.thresholds.push_back(std::move(t));
+        }
+    }
+    p.hasThresholds = !p.thresholds.empty();
 
     std::vector<std::string> uniq;
     for (const auto &k : p.panelKinds) {
@@ -389,7 +563,7 @@ SettingsImportPreview parseGkrellmUserConfig(const std::string &path) {
     addPanelGroup(p);
     addPlacementGroup(p);
     addIntervalGroup(p);
-    addThresholdGroup(p);
+    addThresholdGroup(p, thresholdNotes);
     p.ok = true;
     return p;
 }
@@ -450,8 +624,43 @@ SettingsApplyResult applySettingsImport(Document &doc, const SettingsImportPrevi
         }
     }
 
-    if (applyThresholds)
-        r.skipped.push_back("thresholds (alert runtime not implemented yet)");
+    if (applyThresholds) {
+        if (preview.thresholds.empty()) {
+            r.skipped.push_back("thresholds (nothing to apply)");
+        } else {
+            toml::array *panels = doc.panelArray();
+            const auto writeLimit = [&](std::size_t index, const char *key, double value) {
+                const std::string path = "panel." + std::to_string(index) + "." + key;
+                if (value > 0.0)
+                    doc.setDouble(path, value);
+                else
+                    doc.erase(path);
+            };
+            for (const auto &t : preview.thresholds) {
+                std::optional<std::size_t> target;
+                if (panels) {
+                    for (std::size_t i = 0; i < panels->size(); ++i) {
+                        const auto *panel = (*panels)[i].as_table();
+                        if (!panel) continue;
+                        const auto *type = panel->get("type");
+                        if (type && type->is_string() && type->as_string()->get() == t.kind) {
+                            target = i;
+                            break;
+                        }
+                    }
+                }
+                if (!target) {
+                    r.skipped.push_back("thresholds for " + t.kind + " (no matching panel)");
+                    continue;
+                }
+                writeLimit(*target, "warn_above", t.warnAbove);
+                writeLimit(*target, "alarm_above", t.alarmAbove);
+                writeLimit(*target, "warn_below", t.warnBelow);
+                writeLimit(*target, "alarm_below", t.alarmBelow);
+                r.applied.push_back("thresholds for " + t.kind);
+            }
+        }
+    }
 
     r.ok = true;
     return r;

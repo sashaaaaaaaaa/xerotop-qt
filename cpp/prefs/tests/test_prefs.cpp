@@ -1984,6 +1984,12 @@ StyleMeter mem.transparency = 3
             out << "enabled=true\n";
             out << "[monitor.cpu]\n";
             out << "enabled=true\n";
+            out << "[monitors/cpu]\n";
+            out << "warn_percent=80\n";
+            out << "critical_percent=95\n";
+            out << "[monitors/sensors]\n";
+            out << "warn_celsius=70\n";
+            out << "crit_celsius=85\n";
         }
         const auto preview = parseKrellixSettings(kcfg.string());
         CHECK(preview.ok);
@@ -2002,6 +2008,26 @@ StyleMeter mem.transparency = 3
         bool sawBogus = false;
         for (const auto &sk : preview.skipped) sawBogus = sawBogus || sk.find("bogus") != std::string::npos;
         CHECK(sawBogus);
+
+        // Thresholds are parsed but stay opt-in/unchecked by default.
+        CHECK(preview.hasThresholds);
+        CHECK_EQ(preview.thresholds.size(), std::size_t(2));
+        bool thresholdGroupChecked = false;
+        for (const auto &g : preview.groups) {
+            if (g.kind == SettingsImportGroupKind::Thresholds) {
+                CHECK(g.available);
+                thresholdGroupChecked = g.defaultChecked;
+            }
+        }
+        CHECK(!thresholdGroupChecked);
+        bool krellCpuLimits = false, krellSensorLimits = false;
+        for (const auto &t : preview.thresholds) {
+            if (t.kind == "cpu" && t.warnAbove == 80.0 && t.alarmAbove == 95.0)
+                krellCpuLimits = true;
+            if (t.kind == "sensors" && t.warnAbove == 70.0 && t.alarmAbove == 85.0)
+                krellSensorLimits = true;
+        }
+        CHECK(krellCpuLimits && krellSensorLimits);
 
         // Apply into a document (no write to disk)
         Document doc;
@@ -2025,6 +2051,16 @@ StyleMeter mem.transparency = 3
             }
         }
         CHECK(anyInterval);
+
+        // An existing limit not present in the source is cleared, not left stale.
+        doc.setDouble("panel.1.warn_below", 10.0);
+        const auto tr = applySettingsImport(doc, preview, false, false, false, true);
+        CHECK(tr.ok);
+        CHECK(doc.getDouble("panel.1.warn_above", 0.0) == 80.0);
+        CHECK(doc.getDouble("panel.1.alarm_above", 0.0) == 95.0);
+        CHECK(doc.getDouble("panel.6.warn_above", 0.0) == 70.0);
+        CHECK(doc.getDouble("panel.6.alarm_above", 0.0) == 85.0);
+        CHECK(doc.getDouble("panel.1.warn_below", 0.0) == 0.0);
     }
 
     {
@@ -2040,6 +2076,16 @@ StyleMeter mem.transparency = 3
             out << "chart_width 120\n";
             out << "gkrellm_x_position 55\n";
             out << "gkrellm_y_position 66\n";
+            out << "float_factor 1000\n";
+            out << "cpu alert_config values 1 1 1 0\n";
+            out << "cpu alert_config limits 95000 80000 0 0\n";
+            out << "meminfo mem alert_config values 1 1 0 0\n";
+            out << "meminfo mem alert_config limits 90000 75000 0 0\n";
+            out << "meminfo swap alert_config limits 100 50 0 0\n";
+            out << "sensor \"CPU\" alert_config values 1 1 0 0\n";
+            out << "sensor \"CPU\" alert_config limits 85000 70000 0 0\n";
+            out << "net eth0 alert_config values 1 1 1 1\n";
+            out << "net eth0 alert_config limits 2000000 1000000 5000 1000\n";
         }
         const auto preview = parseGkrellmUserConfig(gcfg.string());
         CHECK(preview.ok);
@@ -2051,6 +2097,39 @@ StyleMeter mem.transparency = 3
         bool sawCpu=false, sawMem=false;
         for (const auto &k: preview.panelKinds) { sawCpu = sawCpu || k=="cpu"; sawMem = sawMem || k=="memory"; }
         CHECK(sawCpu && sawMem);
+
+        CHECK(preview.hasThresholds);
+        CHECK_EQ(preview.thresholds.size(), std::size_t(4));
+        bool gkCpu = false, gkMem = false, gkSensor = false, gkNet = false;
+        for (const auto &t : preview.thresholds) {
+            if (t.kind == "cpu" && t.alarmAbove == 95.0 && t.warnAbove == 80.0)
+                gkCpu = true;
+            if (t.kind == "memory" && t.alarmAbove == 90.0 && t.warnAbove == 75.0)
+                gkMem = true;
+            if (t.kind == "sensors" && t.alarmAbove == 85.0 && t.warnAbove == 70.0)
+                gkSensor = true;
+            if (t.kind == "net" && t.alarmAbove == 2000.0 && t.warnAbove == 1000.0 &&
+                t.warnBelow == 5.0 && t.alarmBelow == 1.0)
+                gkNet = true;
+        }
+        CHECK(gkCpu && gkMem && gkSensor && gkNet);
+        bool sawSwapNote = false;
+        for (const auto &n : preview.groups) {
+            if (n.kind != SettingsImportGroupKind::Thresholds) continue;
+            CHECK(!n.defaultChecked);
+            for (const auto &note : n.notes)
+                sawSwapNote = sawSwapNote || note.find("swap") != std::string::npos;
+        }
+        CHECK(sawSwapNote);
+
+        Document doc;
+        QString perr;
+        CHECK(doc.parse(QString::fromStdString(std::string(defaultConfigToml())), &perr));
+        const auto r = applySettingsImport(doc, preview, false, false, false, true);
+        CHECK(r.ok);
+        CHECK(doc.getDouble("panel.1.alarm_above", 0.0) == 95.0);
+        CHECK(doc.getDouble("panel.5.warn_below", 0.0) == 5.0);
+        CHECK(doc.getDouble("panel.6.alarm_above", 0.0) == 85.0);
     }
 
     if (g_failures != 0) {

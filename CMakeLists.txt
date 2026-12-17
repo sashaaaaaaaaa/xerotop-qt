@@ -45,6 +45,8 @@ file(APPEND "${XEROTOP_EMBEDDED_THEMES_SRC}"
 # ---- shared common library -------------------------------------------------
 
 add_library(xerotop_common STATIC
+    cpp/common/alerts.cpp
+    cpp/common/alerts.h
     cpp/common/chart_scale.cpp
     cpp/common/chart_scale.h
     cpp/common/config.cpp

@@ -193,4 +193,50 @@ void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, int default
     }
 }
 
+void addAlertRows(PrefsWindow *window, QFormLayout *form, int index, const QString &kind) {
+    static const QList<QString> supported = {
+        QStringLiteral("cpu"),      QStringLiteral("cores"),     QStringLiteral("memory"),
+        QStringLiteral("gpu"),      QStringLiteral("disk"),      QStringLiteral("net"),
+        QStringLiteral("sensors"),  QStringLiteral("battery"),   QStringLiteral("volume"),
+        QStringLiteral("brightness"),
+    };
+    if (!supported.contains(kind))
+        return;
+
+    addSection(form, QObject::tr("Alerts (optional)"));
+    const QString suffix = kind == QLatin1String("net") ? QObject::tr(" bytes/s")
+                           : kind == QLatin1String("sensors") || kind == QLatin1String("cores")
+                               ? QString()
+                               : QObject::tr(" %");
+    QString tip = QObject::tr(
+        "Optional threshold. 0 disables the check. High limits fire at or above the value, "
+        "low limits at or below it; warning uses the theme amber, alarm its red. "
+        "Checks run in the panel's normal update, so edits take effect on the next sample "
+        "without a rebuild.");
+    if (kind == QLatin1String("net"))
+        tip += QObject::tr(" The reading is combined rx+tx bytes/s.");
+    else if (kind == QLatin1String("sensors"))
+        tip += QObject::tr(" Each limit is compared with every sensor row in that row's units.");
+    else if (kind == QLatin1String("cores"))
+        tip += QObject::tr(" The reading is the average core percentage.");
+
+    const auto addLimit = [&](const char *key, const QString &label) {
+        const QString path = panelPath(index, QString::fromLatin1(key));
+        auto *spin = addDoubleSpin(form, label, window->doc().getDouble(path.toStdString(), 0.0),
+                                   0.0, 1000000000.0, 1.0, 2, suffix,
+                                   [window, path](double value) {
+                                       if (value > 0.0)
+                                           window->doc().setDouble(path.toStdString(), value);
+                                       else
+                                           window->doc().erase(path.toStdString());
+                                       window->markDirty(QStringLiteral("panel"));
+                                   });
+        spin->setToolTip(tip);
+    };
+    addLimit("warn_above", QObject::tr("Warn above"));
+    addLimit("alarm_above", QObject::tr("Alarm above"));
+    addLimit("warn_below", QObject::tr("Warn below"));
+    addLimit("alarm_below", QObject::tr("Alarm below"));
+}
+
 } // namespace xerotop

@@ -25,6 +25,16 @@ struct SettingsImportGroup {
     std::vector<std::string> notes;
 };
 
+/// One source's limits, mapped to a xerotop panel kind. A zero means the
+/// source did not provide that limit; the bar treats zero as unset too.
+struct ImportedThreshold {
+    std::string kind;
+    double warnAbove = 0.0;
+    double alarmAbove = 0.0;
+    double warnBelow = 0.0;
+    double alarmBelow = 0.0;
+};
+
 struct SettingsImportPreview {
     std::string source;
     std::string backend; // krellix | gkrellm
@@ -40,7 +50,8 @@ struct SettingsImportPreview {
     std::optional<int> y;
     std::optional<int> thickness;
     std::optional<double> panelIntervalSeconds; // global/default interval
-    bool hasThresholds = false;
+    std::vector<ImportedThreshold> thresholds;
+    bool hasThresholds = false; // derived: !thresholds.empty()
 };
 
 SettingsImportPreview parseKrellixSettings(const std::string &path);

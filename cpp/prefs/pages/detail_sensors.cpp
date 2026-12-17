@@ -86,6 +86,7 @@ public:
         addIntervalRow(window, form, index);
         addShowLabelRow(window, form, index);
         addGraphRows(window, form, index, 14);
+        addAlertRows(window, form, index, QStringLiteral("sensors"));
 
         auto *note = new QLabel(
             tr("Add sensors (or an 'average' row) from the dropdown; reorder/label/colour each. "

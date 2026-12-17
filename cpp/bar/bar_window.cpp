@@ -303,9 +303,9 @@ void BarWindow::applyThemeStyles() {
         graph->setThemeStyle(theme);
     }
     for (BarMeter *meter : findChildren<BarMeter *>()) {
-        const QString role = meter->property("colorRole").toString();
-        if (const auto color = colorForRole(role))
-            meter->setColor(*color);
+        // An active alert keeps its warning/alarm colour across theme edits;
+        // otherwise the meter returns to its role or explicit base colour.
+        applyMeterAlert(meter, alertState(meter), theme);
         meter->setThemeAssets(&m_assets);
         meter->setThemeStyle(theme);
         meter->setMeterHeight(meterHeight);

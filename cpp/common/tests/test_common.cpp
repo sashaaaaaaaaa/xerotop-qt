@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include "alerts.h"
 #include "chart_scale.h"
 #include "config.h"
 #include "header.h"
@@ -931,6 +932,35 @@ void testFastBarConfig() {
     CHECK(!defaults.panel[0].barEmaPeriod.has_value());
 }
 
+void testAlerts() {
+    Diagnostics diagnostics;
+    Config config = parseConfigText("[[panel]]\ntype = \"cpu\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK(evaluateAlert(999.0, config.panel[0]) == AlertLevel::None);
+
+    config.panel[0].warnAbove = 80.0;
+    config.panel[0].alarmAbove = 95.0;
+    CHECK(evaluateAlert(79.0, config.panel[0]) == AlertLevel::None);
+    CHECK(evaluateAlert(80.0, config.panel[0]) == AlertLevel::Warning);
+    CHECK(evaluateAlert(94.9, config.panel[0]) == AlertLevel::Warning);
+    CHECK(evaluateAlert(95.0, config.panel[0]) == AlertLevel::Alarm);
+
+    config.panel[0].warnBelow = 20.0;
+    config.panel[0].alarmBelow = 10.0;
+    CHECK(evaluateAlert(20.0, config.panel[0]) == AlertLevel::Warning);
+    CHECK(evaluateAlert(10.0, config.panel[0]) == AlertLevel::Alarm);
+    // Alarm wins over warning when both sides fire.
+    CHECK(evaluateAlert(95.0, config.panel[0]) == AlertLevel::Alarm);
+    CHECK(evaluateAlert(10.0, config.panel[0]) == AlertLevel::Alarm);
+
+    Config lowOnly = config;
+    lowOnly.panel[0].warnAbove.reset();
+    lowOnly.panel[0].alarmAbove.reset();
+    CHECK(evaluateAlert(50.0, lowOnly.panel[0]) == AlertLevel::None);
+    CHECK(evaluateAlert(21.0, lowOnly.panel[0]) == AlertLevel::None);
+    CHECK(evaluateAlert(19.9, lowOnly.panel[0]) == AlertLevel::Warning);
+}
+
 void testCompatibilityConfig() {
     Diagnostics diagnostics;
     const Config config = parseConfigText(
@@ -1609,6 +1639,7 @@ int main() {
     testUptimeIconOption();
     testPanelTextOverlay();
     testFastBarConfig();
+    testAlerts();
     testCompatibilityConfig();
     testStrictAndLenientFailures();
     testEnumAndLengthParsing();

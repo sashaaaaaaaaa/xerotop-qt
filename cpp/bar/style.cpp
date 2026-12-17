@@ -2,7 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <sstream>
+
+#include <QColor>
+#include <QStyle>
+#include <QVariant>
+#include <QWidget>
+
+#include "widgets/meter_widgets.h"
 
 namespace xerotop {
 namespace {
@@ -17,7 +25,87 @@ std::string rgba(std::string_view hex, double alpha) {
 
 int clampFont(int value) { return std::clamp(value, 4, 96); }
 
+QString alertPropertyName(AlertLevel level) {
+    switch (level) {
+    case AlertLevel::Warning: return QStringLiteral("warn");
+    case AlertLevel::Alarm: return QStringLiteral("alarm");
+    case AlertLevel::None: return {};
+    }
+    return {};
+}
+
+Rgba rgbaFromQColor(const QColor &color) {
+    return {color.redF(), color.greenF(), color.blueF(), color.alphaF()};
+}
+
+std::optional<Rgba> roleColor(const QString &role, const Theme &theme) {
+    const Palette palette = theme.palette();
+    if (role == QLatin1String("green"))
+        return palette.green;
+    if (role == QLatin1String("cyan"))
+        return palette.cyan;
+    if (role == QLatin1String("amber"))
+        return palette.amber;
+    if (role == QLatin1String("red"))
+        return palette.red;
+    if (role == QLatin1String("violet"))
+        return palette.violet;
+    return std::nullopt;
+}
+
 } // namespace
+
+Rgba alertColor(AlertLevel level, const Theme &theme) {
+    const Palette palette = theme.palette();
+    switch (level) {
+    case AlertLevel::Warning: return palette.amber;
+    case AlertLevel::Alarm: return palette.red;
+    case AlertLevel::None: break;
+    }
+    return {};
+}
+
+AlertLevel alertState(const QWidget *widget) {
+    if (!widget)
+        return AlertLevel::None;
+    const QString state = widget->property("alert").toString();
+    if (state == QLatin1String("warn"))
+        return AlertLevel::Warning;
+    if (state == QLatin1String("alarm"))
+        return AlertLevel::Alarm;
+    return AlertLevel::None;
+}
+
+void applyAlertState(QWidget *widget, AlertLevel level) {
+    if (!widget)
+        return;
+    const QString next = alertPropertyName(level);
+    if (widget->property("alert").toString() == next)
+        return;
+    widget->setProperty("alert", next.isEmpty() ? QVariant() : QVariant(next));
+    if (QStyle *style = widget->style()) {
+        style->unpolish(widget);
+        style->polish(widget);
+    }
+    widget->update();
+}
+
+void applyMeterAlert(BarMeter *meter, AlertLevel level, const Theme &theme) {
+    if (!meter)
+        return;
+    applyAlertState(meter, level);
+    if (level != AlertLevel::None) {
+        meter->setColor(alertColor(level, theme));
+        return;
+    }
+    const QColor base = meter->property("alertBaseColor").value<QColor>();
+    if (base.isValid()) {
+        meter->setColor(rgbaFromQColor(base));
+        return;
+    }
+    if (const auto color = roleColor(meter->property("colorRole").toString(), theme))
+        meter->setColor(*color);
+}
 
 BarCorners barCorners(const BarConfig &bar) {
     const int radius = std::max(0, bar.cornerRadius);
@@ -255,6 +343,10 @@ QString buildStylesheet(const Theme &theme, const Config &config) {
             << "    border-radius: 2px;\n"
             << "}\n";
     }
+    // Alert rules come last so a threshold wins over the label's ordinary
+    // colour and over a chart-text role on an overlay reading.
+    css << "QLabel[alert=\"warn\"] { color: " << normalizeHex(effective.amber) << "; }\n"
+        << "QLabel[alert=\"alarm\"] { color: " << normalizeHex(effective.red) << "; }\n";
     return QString::fromStdString(css.str());
 }
 

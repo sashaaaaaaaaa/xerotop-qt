@@ -449,13 +449,12 @@ void GeneralPage::runSettingsImport(const SettingsImportPreview &preview) {
     std::vector<GroupRow> rows;
     for (const auto &g : preview.groups) {
         auto *box = new QCheckBox(QString::fromStdString(g.name), &dialog);
-        const bool enabled = g.available && g.kind != SettingsImportGroupKind::Thresholds;
+        const bool enabled = g.available;
         box->setEnabled(enabled);
         box->setChecked(enabled && g.defaultChecked);
         QString tip = QString::fromStdString(g.summary);
         for (const auto &n : g.notes) tip += QStringLiteral("\n- ") + QString::fromStdString(n);
         if (!g.available) tip += tr("\n(unavailable)");
-        if (g.kind == SettingsImportGroupKind::Thresholds) tip += tr("\nDisabled until alert runtime exists.");
         if (g.lossy) tip += tr("\nLossy: may replace/rebuild and drop panel comments.");
         box->setToolTip(tip);
         layout->addWidget(box);
@@ -507,7 +506,7 @@ void GeneralPage::runSettingsImport(const SettingsImportPreview &preview) {
         for (const char *k : {"bar.thickness", "bar.floating", "bar.x", "bar.y"})
             m_window->markDirty(QString::fromLatin1(k));
     }
-    if (applyIntervals || applyPanelList)
+    if (applyIntervals || applyPanelList || applyThresholds)
         m_window->markDirty(QStringLiteral("panel"));
 
     QString status = tr("Imported settings (%1 group(s) applied, %2 skipped). Save/Apply to take effect.")
