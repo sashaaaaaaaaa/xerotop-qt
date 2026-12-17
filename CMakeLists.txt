@@ -59,6 +59,8 @@ add_library(xerotop_common STATIC
     cpp/common/panel_kinds.h
     cpp/common/sensors.cpp
     cpp/common/sensors.h
+    cpp/common/text_format.cpp
+    cpp/common/text_format.h
     cpp/common/theme.cpp
     cpp/common/theme.h
     cpp/common/tier.cpp

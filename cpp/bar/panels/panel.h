@@ -35,6 +35,10 @@ struct Panel {
     /// Retune the central scheduler interval in place. Returning nullopt keeps
     /// the panel off the scheduler cadence (mail/weather/tray/listener panels).
     std::function<std::optional<double>(const PanelConfig &)> refreshInterval;
+    /// Refresh panel-local config used by the update callback (text format,
+    /// thresholds, ...). Applied on the restyle tier so edits take effect
+    /// without rebuilding the panel or dropping graph history.
+    std::function<void(const PanelConfig &)> refreshConfig;
     /// Re-measure width-dependent rows after a font/theme or bar-thickness edit.
     /// Called from the light apply tiers so width-aware panels adapt without a
     /// rebuild (which would drop graph history). Must be idempotent.

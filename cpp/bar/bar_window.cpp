@@ -346,6 +346,8 @@ void BarWindow::applyPanelOptions() {
             panel.setTextOverlay(pc.overlayText.value_or(themeOverlay));
         if (panel.setBarVisible)
             panel.setBarVisible(pc.showBar.value_or(false));
+        if (panel.refreshConfig)
+            panel.refreshConfig(pc);
         applyChartScale(panel, pc, config.bar);
     }
 }

@@ -25,6 +25,7 @@
 #include "panel_util.h"
 #include "platform/power.h"
 #include "sensors.h"
+#include "text_format.h"
 #include "widgets/meter_widgets.h"
 
 namespace xerotop {
@@ -153,6 +154,16 @@ TextOverlay makeTextOverlay(QWidget *root, QLayout *layout, Graph *graph, QLabel
 }
 
 QString percentText(double value) { return QString::number(std::lround(value)) + QLatin1Char('%'); }
+
+void setFormattedValue(QLabel *label, const PanelConfig &config,
+                       const TextFormatValues &values, const QString &fallback) {
+    if (!label)
+        return;
+    if (const auto text = maybeFormatPanelText(config.textFormat, values, config.kind))
+        label->setText(QString::fromStdString(*text));
+    else
+        label->setText(fallback);
+}
 
 /// A row that reacts to mouse wheel / buttons (volume, brightness, battery).
 ///
@@ -326,7 +337,10 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
 
     Panel panel;
     panel.widget = root;
+    auto live = std::make_shared<PanelConfig>(config);
     panel.interval = std::max(0.1, config.interval);
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
+    panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setBarVisible = [bar](bool on) { if (bar) bar->setVisible(on); };
     panel.setTextOverlay = overlay.set;
     panel.relayout = overlay.refresh;
@@ -394,9 +408,12 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     panel.refreshBarCadence = refreshCadence;
     refreshCadence(config);
 
-    panel.update = [cores, value, graph, bar, target, cadence, busyFor] {
+    panel.update = [cores, value, graph, bar, target, cadence, busyFor, live] {
         const double busy = busyFor(cores->sample());
-        value->setText(percentText(busy));
+        TextFormatValues fmt;
+        fmt.label = live->core < 0 ? "CPU" : ("CPU" + std::to_string(live->core));
+        fmt.percent = busy;
+        setFormattedValue(value, *live, fmt, percentText(busy));
         // In fast mode the bar is owned by the fast timer; only the default
         // shared-cadence path drives it from this sample.
         if (bar && cadence->interval <= 0.0)
@@ -541,15 +558,23 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
                                                 config.overlayText.value_or(false), true);
 
     auto disk = std::make_shared<metrics::Disk>();
+    auto live = std::make_shared<PanelConfig>(config);
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
+    panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setTextOverlay = overlay.set;
     panel.relayout = overlay.refresh;
-    panel.update = [value, capacityBar, capacityLabel, totalRow, read, write, disk] {
+    panel.update = [value, capacityBar, capacityLabel, totalRow, read, write, disk, live] {
         if (capacityBar) {
             if (const auto usage = metrics::diskUsage()) {
-                value->setText(percentText(usage->percent));
+                TextFormatValues fmt;
+                fmt.label = "DISK";
+                fmt.percent = usage->percent;
+                fmt.usedGb = usage->usedGb;
+                fmt.totalGb = usage->totalGb;
+                setFormattedValue(value, *live, fmt, percentText(usage->percent));
                 capacityLabel->setText(QStringLiteral("%1G/%2G")
                                            .arg(usage->usedGb, 0, 'f', 0)
                                            .arg(usage->totalGb, 0, 'f', 0));
@@ -558,9 +583,16 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
         }
         const auto [r, w] = disk->sample();
         if (totalRow) {
-            totalRow->setText(QStringLiteral("R:%1 W:%2")
-                                  .arg(QString::fromStdString(metrics::formatRate(r)),
-                                       QString::fromStdString(metrics::formatRate(w))));
+            TextFormatValues fmt;
+            fmt.label = "DISK";
+            fmt.readBytesPerSec = r;
+            fmt.writeBytesPerSec = w;
+            if (const auto text = maybeFormatPanelText(live->textFormat, fmt, "disk"))
+                totalRow->setText(QString::fromStdString(*text));
+            else
+                totalRow->setText(QStringLiteral("R:%1 W:%2")
+                                      .arg(QString::fromStdString(metrics::formatRate(r)),
+                                           QString::fromStdString(metrics::formatRate(w))));
         }
         if (read)
             read->push({r});
@@ -625,18 +657,26 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
 
     auto net = std::make_shared<metrics::Net>();
     const bool human = config.humanReadable.value_or(true);
+    auto live = std::make_shared<PanelConfig>(config);
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
+    panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setTextOverlay = overlay.set;
-    panel.update = [value, down, up, net, human, fitIcon, rxLed, txLed] {
+    panel.update = [value, down, up, net, human, fitIcon, rxLed, txLed, live] {
         fitIcon();
         const auto [rx, tx] = net->sample();
         rxLed->setActive(rx > 0.0);
         txLed->setActive(tx > 0.0);
-        value->setText(QStringLiteral("\u2193%1 \u2191%2")
-                           .arg(QString::fromStdString(metrics::formatKbps(rx, human)),
-                                QString::fromStdString(metrics::formatKbps(tx, human))));
+        TextFormatValues fmt;
+        fmt.label = "NET";
+        fmt.rxBytesPerSec = rx;
+        fmt.txBytesPerSec = tx;
+        const QString fallback = QStringLiteral("\u2193%1 \u2191%2")
+                                     .arg(QString::fromStdString(metrics::formatKbps(rx, human)),
+                                          QString::fromStdString(metrics::formatKbps(tx, human)));
+        setFormattedValue(value, *live, fmt, fallback);
         if (down)
             down->push({rx});
         if (up)
@@ -692,26 +732,42 @@ std::optional<Panel> buildUptime(const PanelConfig &config, const PanelContext &
         layout->addWidget(load);
     }
 
+    auto live = std::make_shared<PanelConfig>(config);
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
-    panel.update = [value, load] {
-        if (const auto seconds = metrics::uptimeSeconds()) {
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> {
+        return std::max(0.1, pc.interval);
+    };
+    panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
+    panel.update = [value, load, live] {
+        const auto seconds = metrics::uptimeSeconds();
+        const auto average = metrics::loadAverage();
+        TextFormatValues fmt;
+        fmt.label = "UP";
+        if (seconds)
+            fmt.uptimeSeconds = static_cast<std::uint64_t>(*seconds);
+        if (average) {
+            fmt.load1 = average->one;
+            fmt.load5 = average->five;
+            fmt.load15 = average->fifteen;
+        }
+        QString fallback = QStringLiteral("--");
+        if (seconds) {
             const auto total = static_cast<unsigned long long>(*seconds);
             const unsigned long long days = total / 86400;
             const unsigned long long hours = (total % 86400) / 3600;
             const unsigned long long minutes = (total % 3600) / 60;
             if (days > 0)
-                value->setText(QStringLiteral("%1d %2h").arg(days).arg(hours));
+                fallback = QStringLiteral("%1d %2h").arg(days).arg(hours);
             else if (hours > 0)
-                value->setText(QStringLiteral("%1h %2m").arg(hours).arg(minutes));
+                fallback = QStringLiteral("%1h %2m").arg(hours).arg(minutes);
             else
-                value->setText(QStringLiteral("%1m").arg(minutes));
-        } else {
-            value->setText(QStringLiteral("--"));
+                fallback = QStringLiteral("%1m").arg(minutes);
         }
+        setFormattedValue(value, *live, fmt, fallback);
         if (load) {
-            if (const auto average = metrics::loadAverage())
+            if (average)
                 load->setText(QStringLiteral("%1 %2 %3")
                                   .arg(average->one, 0, 'f', 2)
                                   .arg(average->five, 0, 'f', 2)
@@ -783,6 +839,7 @@ std::optional<Panel> buildKeyboard(const PanelConfig &config, const PanelContext
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
     panel.update = [leds, states, compact, onStyle, offStyle, onCompact, offCompact] {
         const std::vector<metrics::KeyboardLed> current = metrics::keyboardLeds();
         for (std::size_t i = 0; i < leds.size() && i < current.size(); ++i) {
@@ -824,10 +881,13 @@ std::optional<Panel> buildCores(const PanelConfig &config, const PanelContext &c
     layout->addWidget(cores);
 
     auto sampler = std::make_shared<metrics::CpuCores>();
+    auto live = std::make_shared<PanelConfig>(config);
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
-    panel.update = [sampler, value, cores] {
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
+    panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
+    panel.update = [sampler, value, cores, live] {
         std::vector<double> samples = sampler->sample();
         double average = 0.0;
         if (!samples.empty()) {
@@ -835,7 +895,10 @@ std::optional<Panel> buildCores(const PanelConfig &config, const PanelContext &c
                 average += sample;
             average /= static_cast<double>(samples.size());
         }
-        value->setText(percentText(average));
+        TextFormatValues fmt;
+        fmt.label = "CPU";
+        fmt.percent = average;
+        setFormattedValue(value, *live, fmt, percentText(average));
         cores->setValues(std::move(samples));
     };
     return panel;
@@ -913,6 +976,7 @@ std::optional<Panel> buildTop(const PanelConfig &config, const PanelContext &con
     Panel panel;
     panel.widget = root;
     panel.interval = std::max(0.1, config.interval);
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
     panel.update = [sampler, rows, count] {
         const auto list = sampler->sample(count);
         for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -963,10 +1027,13 @@ MeterRowParts makeMeterRow(const PanelContext &context, const Rgba &color,
 
 std::optional<Panel> buildBattery(const PanelConfig &config, const PanelContext &context) {
     MeterRowParts parts = makeMeterRow(context, context.theme.palette().red, QStringLiteral("red"));
+    auto live = std::make_shared<PanelConfig>(config);
     Panel panel;
     panel.widget = parts.row;
     panel.interval = std::max(0.1, config.interval);
-    panel.update = [icon = parts.icon, bar = parts.bar, value = parts.value] {
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
+    panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
+    panel.update = [icon = parts.icon, bar = parts.bar, value = parts.value, live] {
         if (const auto status = metrics::battery()) {
             const double percent = status->percent;
             QString glyph = QStringLiteral("\uF244");
@@ -981,7 +1048,8 @@ std::optional<Panel> buildBattery(const PanelConfig &config, const PanelContext 
             else if (percent >= 15.0)
                 glyph = QStringLiteral("\uF243");
             icon->setText(glyph);
-            value->setText(percentText(percent));
+            TextFormatValues fmt; fmt.label = "BAT"; fmt.percent = percent;
+            setFormattedValue(value, *live, fmt, percentText(percent));
             bar->setValue(percent);
         } else {
             icon->setText(QStringLiteral("\uF1E6"));
@@ -1000,7 +1068,8 @@ std::optional<Panel> buildVolume(const PanelConfig &config, const PanelContext &
     const double step = std::max(0.5, config.scrollStep.value_or(2.0));
     const QString mixer = QString::fromStdString(context.config.actions.mixer);
 
-    const auto refresh = [icon = parts.icon, bar = parts.bar, value = parts.value] {
+    auto live = std::make_shared<PanelConfig>(config);
+    const auto refresh = [icon = parts.icon, bar = parts.bar, value = parts.value, live] {
         if (const auto status = metrics::volume()) {
             QString glyph = QStringLiteral("\uF028");
             if (status->muted || status->percent <= 0.0)
@@ -1011,7 +1080,11 @@ std::optional<Panel> buildVolume(const PanelConfig &config, const PanelContext &
                 icon->setText(QStringLiteral("<span style=\"color:#ff6666;\">%1</span>").arg(glyph));
             else
                 icon->setText(glyph);
-            value->setText(percentText(status->percent));
+            TextFormatValues fmt;
+            fmt.label = "VOL";
+            fmt.percent = status->percent;
+            const QString fallback = status->muted ? QStringLiteral("M") : percentText(status->percent);
+            setFormattedValue(value, *live, fmt, fallback);
             bar->setValue(status->percent);
         } else {
             icon->setText(QStringLiteral("\uF028"));
@@ -1036,7 +1109,9 @@ std::optional<Panel> buildVolume(const PanelConfig &config, const PanelContext &
     Panel panel;
     panel.widget = parts.row;
     panel.interval = std::max(0.1, config.interval);
-    panel.update = refresh;
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
+    panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
+    panel.update = [refresh] { refresh(); };
     panel.relayout = [row = parts.row, theme = &context.theme] {
         row->setMetrics(iconWidthFor(*theme), theme->metrics.rowSpacing);
     };
@@ -1047,10 +1122,12 @@ std::optional<Panel> buildBrightness(const PanelConfig &config, const PanelConte
     MeterRowParts parts = makeMeterRow(context, context.theme.palette().amber, QStringLiteral("amber"));
     const double step = std::max(0.5, config.scrollStep.value_or(5.0));
 
-    const auto refresh = [icon = parts.icon, bar = parts.bar, value = parts.value] {
+    auto live = std::make_shared<PanelConfig>(config);
+    const auto refresh = [icon = parts.icon, bar = parts.bar, value = parts.value, live] {
         icon->setText(QStringLiteral("\uF185"));
         if (const auto percent = metrics::brightnessPercent()) {
-            value->setText(percentText(*percent));
+            TextFormatValues fmt; fmt.label = "BRI"; fmt.percent = *percent;
+            setFormattedValue(value, *live, fmt, percentText(*percent));
             bar->setValue(*percent);
         } else {
             value->setText(QStringLiteral("--"));
@@ -1066,7 +1143,9 @@ std::optional<Panel> buildBrightness(const PanelConfig &config, const PanelConte
     Panel panel;
     panel.widget = parts.row;
     panel.interval = std::max(0.1, config.interval);
-    panel.update = refresh;
+    panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
+    panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
+    panel.update = [refresh] { refresh(); };
     panel.relayout = [row = parts.row, theme = &context.theme] {
         row->setMetrics(iconWidthFor(*theme), theme->metrics.rowSpacing);
     };

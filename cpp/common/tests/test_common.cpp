@@ -15,6 +15,7 @@
 #include "palette.h"
 #include "panel_kinds.h"
 #include "sensors.h"
+#include "text_format.h"
 #include "theme.h"
 #include "tier.h"
 
@@ -1530,6 +1531,46 @@ void testAdaptivePeak() {
     CHECK(nearTo(updateAdaptivePeak(state, 2000.0), 2200.0));
 }
 
+void testTextFormat() {
+    TextFormatValues v;
+    v.percent = 42.4;
+    v.userPercent = 10.0;
+    v.sysPercent = 5.0;
+    v.nicePercent = 1.0;
+    v.label = "CPU0";
+    v.host = "box";
+    auto r = formatPanelText("$L $T u=$u s=$s n=$n @$H", v, "cpu");
+    CHECK_EQ(r.text, std::string("CPU0 42% u=10% s=5% n=1% @box"));
+    CHECK(r.unknownTokens.empty());
+
+    TextFormatValues net;
+    net.rxBytesPerSec = 2048.0;
+    net.txBytesPerSec = 1024.0;
+    net.label = "NET";
+    auto n = formatPanelText("$L $r/$t $T $$", net, "net");
+    CHECK_EQ(n.text, std::string("NET 2.0K/1.0K 3.0K $"));
+    CHECK(n.unknownTokens.empty());
+
+    auto bad = formatPanelText("x $Q $T", v, "cpu");
+    CHECK_EQ(bad.text, std::string("x $Q 42%"));
+    CHECK_EQ(bad.unknownTokens.size(), std::size_t(1));
+    CHECK_EQ(bad.unknownTokens[0], std::string("$Q"));
+
+    TextFormatValues up;
+    up.uptimeSeconds = 90061;
+    up.load1 = 1.0;
+    up.load5 = 2.0;
+    up.load15 = 3.5;
+    auto u = formatPanelText("$T $1 $5 $15", up, "uptime");
+    CHECK_EQ(u.text, std::string("1d 1h 1.00 2.00 3.50"));
+
+    CHECK(!maybeFormatPanelText(std::optional<std::string>{}, v, "cpu").has_value());
+    CHECK(!maybeFormatPanelText(std::optional<std::string>{""}, v, "cpu").has_value());
+
+    auto unknown = unknownTextFormatTokens("$T $X $Y $X", "cpu");
+    CHECK_EQ(unknown.size(), std::size_t(2));
+}
+
 int main() {
     testDefaults();
     testStarterDocument();
@@ -1554,6 +1595,7 @@ int main() {
     testGridScaleSequence();
     testGridScaleState();
     testAdaptivePeak();
+    testTextFormat();
     testMergeText();
     testPathsAndImport();
     testLoadWritesStarter();
