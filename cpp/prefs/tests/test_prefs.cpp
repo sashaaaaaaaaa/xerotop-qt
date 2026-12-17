@@ -470,6 +470,16 @@ int main(int argc, char **argv) {
     CHECK_EQ(importedThemeName("/tmp/default"), std::string("krellix-theme"));
     CHECK_EQ(importedThemeName(std::string()), std::string("krellix-theme"));
 
+    // A krellix install often names the directory "default"; the theme's own
+    // name is the useful suggestion, not the directory name.
+    const std::filesystem::path namedDefault = krellixRoot / "default";
+    std::filesystem::create_directories(namedDefault, error);
+    {
+        std::ofstream out(namedDefault / "theme.json", std::ios::trunc);
+        out << R"json({"name": "Ocean Sunset"})json";
+    }
+    CHECK_EQ(importedThemeName(namedDefault.string()), std::string("ocean-sunset"));
+
     const ThemeImportResult imported = importKrellixTheme(sourceTheme.string());
     CHECK(imported.ok);
     CHECK_EQ(imported.name, std::string("krellix-sample"));

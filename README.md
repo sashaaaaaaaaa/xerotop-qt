@@ -99,7 +99,8 @@ Working:
   confirmation; the built-in and system themes cannot be deleted.
   **Import krellix theme…** copies a krellix directory (`theme.json` plus
   referenced artwork) into a native pack; it asks for a name prefilled with the
-  krellix directory name, and reports any krellix features it could not map.
+  `name` from `theme.json` (or the directory name as a fallback), and reports
+  any krellix features it could not map.
   **Import gkrellm theme…** does the same for a gkrellm theme directory
   (`gkrellmrc` plus referenced artwork).
   Full schema and resolution order: [`docs/themes.md`](docs/themes.md).

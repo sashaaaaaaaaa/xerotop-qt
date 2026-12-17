@@ -259,10 +259,12 @@ The Theme tab's **Import krellix theme…** button is a one-way, read-only sourc
 import (`cpp/prefs/theme_import.{h,cpp}`): it reads a krellix directory's
 `theme.json` (≤ 256 KiB) plus the artwork it references, maps the supported
 subset to a native pack under `themes/<name>/`, and copies only referenced
-assets. It asks for the destination name, prefilled with the krellix directory
-name. It is not a krellix runtime and does not promise pixel-identical
-results. `colors`, `fonts`, flat `images` (`panel_bg`, `chart_bg`,
-`krell_track`, `krell` with frames, `frame_top/bottom/left/right` and supported
+assets. It asks for the destination name, prefilled with the `name` from
+`theme.json` (sanitized), falling back to the krellix directory name when the
+JSON name is absent or reserved. It is not a krellix runtime and does not
+promise pixel-identical results. `colors`, `fonts`, flat `images`
+(`panel_bg`, `chart_bg`, `krell_track`, `krell` with frames,
+`frame_top/bottom/left/right` and supported
 `panel_icon_<kind>`), `surfaces.panel_bg`, `surfaces.panel_bg_<kind>`
 (host/clock → header, mem → memory, proc → top, …), `surfaces.panel_bg_top`
 (only with a positive `metrics.top_strip_height`), `surfaces.chart_bg` and the

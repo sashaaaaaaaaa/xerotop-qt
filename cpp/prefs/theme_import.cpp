@@ -298,11 +298,10 @@ std::string krellixThemeRoot() {
     return roots.empty() ? std::string() : roots.front().string();
 }
 
-std::string importedThemeName(const std::string &sourceDirectory) {
-    const std::string base = fs::path(sourceDirectory).filename().string();
+std::string sanitizeThemeName(const std::string &raw) {
     std::string out;
-    for (char raw : base) {
-        const unsigned char c = static_cast<unsigned char>(raw);
+    for (char character : raw) {
+        const unsigned char c = static_cast<unsigned char>(character);
         if (std::isalnum(c) || c == '_' || c == '-')
             out.push_back(static_cast<char>(std::tolower(c)));
         else if (out.empty() || out.back() != '-')
@@ -310,14 +309,41 @@ std::string importedThemeName(const std::string &sourceDirectory) {
     }
     while (!out.empty() && out.back() == '-')
         out.pop_back();
+    // "default" is the built-in theme; importing over it would be confusing.
     if (out.empty() || out == "default")
-        out = "krellix-theme";
+        return {};
     if (out.size() > 64) {
         out.resize(64);
         while (!out.empty() && out.back() == '-')
             out.pop_back();
     }
     return out;
+}
+
+std::string importedThemeName(const std::string &sourceDirectory) {
+    if (!sourceDirectory.empty()) {
+        std::error_code ec;
+        const fs::path source = fs::weakly_canonical(fs::path(sourceDirectory), ec);
+        if (!ec && fs::is_directory(source, ec)) {
+            std::string readError;
+            const std::string text = readThemeJson(source / "theme.json", &readError);
+            if (!text.empty()) {
+                QJsonParseError parseError;
+                const QJsonDocument document =
+                    QJsonDocument::fromJson(QByteArray::fromStdString(text), &parseError);
+                if (parseError.error == QJsonParseError::NoError && document.isObject()) {
+                    const std::string fromJson =
+                        sanitizeThemeName(jsonString(document.object(), "name"));
+                    if (!fromJson.empty())
+                        return fromJson;
+                }
+            }
+        }
+    }
+
+    const std::string fromDirectory =
+        sanitizeThemeName(fs::path(sourceDirectory).filename().string());
+    return fromDirectory.empty() ? std::string("krellix-theme") : fromDirectory;
 }
 
 ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,

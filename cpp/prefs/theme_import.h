@@ -37,11 +37,15 @@ struct ThemeImportResult {
 /// The first existing krellix theme directory, used as the picker start.
 std::string krellixThemeRoot();
 
-/// Derive a valid xerotop-qt theme name from a krellix theme directory name.
+/// Sanitize a raw theme name. Returns empty for an empty or reserved name.
+std::string sanitizeThemeName(const std::string &raw);
+
+/// Derive a valid xerotop-qt theme name from `theme.json`'s `name`, falling
+/// back to the krellix theme directory name.
 std::string importedThemeName(const std::string &sourceDirectory);
 
 /// Import `sourceDirectory` as `~/.config/xerotop-qt/themes/<name>/`.
-/// `preferredName` overrides the sanitized source directory name.
+/// `preferredName` overrides the name derived from the source theme.
 ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
                                      const std::string &preferredName = {});
 

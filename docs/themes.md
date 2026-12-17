@@ -346,7 +346,8 @@ The Theme tab has **Import krellix theme…**. It reads a krellix directory's
 `theme.json` (≤ 256 KiB) and copies only the artwork the mapped surfaces
 reference into `~/.config/xerotop-qt/themes/<name>/`, then writes a native
 `theme.toml`. The import asks for the destination name, prefilled with the
-krellix directory name.
+sanitized `name` from `theme.json`, falling back to the krellix directory name
+when the JSON name is absent or reserved.
 
 - The import is one-way and read-only on the source. It is not a krellix
   runtime and does not promise pixel-identical results.

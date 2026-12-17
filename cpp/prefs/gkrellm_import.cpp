@@ -28,6 +28,7 @@
 #include "config.h"
 #include "gkrellm_default_art.h"
 #include "theme.h"
+#include "theme_import.h"
 
 namespace xerotop {
 namespace {
@@ -1637,8 +1638,8 @@ std::string importedGkrellmThemeName(const std::string &sourceDirectory) {
     std::string base = directory.filename().string();
     if (base == "gkrellm2")
         base = directory.parent_path().filename().string();
-    std::string name = importedThemeName(base);
-    if (name == "krellix-theme")
+    std::string name = sanitizeThemeName(base);
+    if (name.empty())
         name = "gkrellm-theme";
     return name;
 }
