@@ -1,0 +1,60 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "document.h"
+
+namespace xerotop {
+
+enum class SettingsImportGroupKind {
+    PanelList,
+    BarPlacement,
+    Intervals,
+    Thresholds,
+};
+
+struct SettingsImportGroup {
+    SettingsImportGroupKind kind = SettingsImportGroupKind::PanelList;
+    std::string name;
+    bool available = false;
+    bool defaultChecked = false;
+    bool lossy = false;
+    std::string summary;
+    std::vector<std::string> notes;
+};
+
+struct SettingsImportPreview {
+    std::string source;
+    std::string backend; // krellix | gkrellm
+    std::vector<SettingsImportGroup> groups;
+    std::vector<std::string> skipped;
+    std::string error;
+    bool ok = false;
+
+    // parsed payload
+    std::vector<std::string> panelKinds; // known kinds in order
+    std::optional<bool> floating;
+    std::optional<int> x;
+    std::optional<int> y;
+    std::optional<int> thickness;
+    std::optional<double> panelIntervalSeconds; // global/default interval
+    bool hasThresholds = false;
+};
+
+SettingsImportPreview parseKrellixSettings(const std::string &path);
+SettingsImportPreview parseGkrellmUserConfig(const std::string &path);
+
+struct SettingsApplyResult {
+    bool ok = false;
+    std::string error;
+    std::vector<std::string> applied;
+    std::vector<std::string> skipped;
+};
+
+SettingsApplyResult applySettingsImport(Document &doc, const SettingsImportPreview &preview,
+                                        bool applyPanelList, bool applyPlacement,
+                                        bool applyIntervals, bool applyThresholds);
+
+} // namespace xerotop

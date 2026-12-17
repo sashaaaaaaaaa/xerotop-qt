@@ -8,6 +8,7 @@ class QDoubleSpinBox;
 class QSpinBox;
 
 namespace xerotop {
+struct SettingsImportPreview;
 
 class SliderRow;
 
@@ -22,6 +23,7 @@ private:
     /// Length/alignment only describe a docked bar; position only exists in
     /// free-floating mode.
     void updateFloatingState();
+    void runSettingsImport(const struct SettingsImportPreview &preview);
 
     QComboBox *m_edge = nullptr;
     QCheckBox *m_floating = nullptr;

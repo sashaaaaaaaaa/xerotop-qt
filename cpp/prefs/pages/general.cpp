@@ -11,12 +11,24 @@
 #include <QPair>
 #include <QScreen>
 #include <QScrollArea>
+#include <QVBoxLayout>
+#include <QLabel>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QScrollArea>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QPushButton>
 
 #include "slider_row.h"
 #include "bridge.h"
 #include "prefs_window.h"
+#include "settings_import.h"
 
 namespace xerotop {
 namespace {
@@ -147,6 +159,33 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
            "Opposite edges: both corners away from the docked edge\n"
            "Edge aware: only corners touching no screen edge"));
     form->addRow(tr("Corner mode"), m_cornerMode);
+
+    {
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 0, 0, 0);
+        auto *importK = new QPushButton(tr("Import krellix settings…"));
+        auto *importG = new QPushButton(tr("Import GKrellM config…"));
+        row->addWidget(importK);
+        row->addWidget(importG);
+        row->addStretch(1);
+        auto *wrap = new QWidget;
+        wrap->setLayout(row);
+        form->addRow(tr("Migrate"), wrap);
+        connect(importK, &QPushButton::clicked, this, [this] {
+            const QString path = QFileDialog::getOpenFileName(
+                this, tr("Import krellix settings"), QString(),
+                tr("Krellix settings (settings.conf);;All files (*)"));
+            if (path.isEmpty()) return;
+            runSettingsImport(parseKrellixSettings(path.toStdString()));
+        });
+        connect(importG, &QPushButton::clicked, this, [this] {
+            const QString path = QFileDialog::getOpenFileName(
+                this, tr("Import GKrellM user-config"), QString(),
+                tr("GKrellM config (user-config*);;All files (*)"));
+            if (path.isEmpty()) return;
+            runSettingsImport(parseGkrellmUserConfig(path.toStdString()));
+        });
+    }
 
     auto *smooth = new QWidget;
     auto *smoothLayout = new QHBoxLayout(smooth);
@@ -390,6 +429,95 @@ void GeneralPage::reload() {
     setLoading(false);
 }
 
+
+void GeneralPage::runSettingsImport(const SettingsImportPreview &preview) {
+    if (!preview.ok) {
+        m_window->setStatus(tr("Import failed: %1").arg(QString::fromStdString(preview.error)));
+        return;
+    }
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Import settings"));
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(tr("Source: %1").arg(QString::fromStdString(preview.source)), &dialog));
+
+    auto *intro = new QLabel(tr("Choose which groups to apply. Nothing is written until Apply."), &dialog);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+
+    struct GroupRow { SettingsImportGroupKind kind; QCheckBox *box = nullptr; bool available = false; };
+    std::vector<GroupRow> rows;
+    for (const auto &g : preview.groups) {
+        auto *box = new QCheckBox(QString::fromStdString(g.name), &dialog);
+        const bool enabled = g.available && g.kind != SettingsImportGroupKind::Thresholds;
+        box->setEnabled(enabled);
+        box->setChecked(enabled && g.defaultChecked);
+        QString tip = QString::fromStdString(g.summary);
+        for (const auto &n : g.notes) tip += QStringLiteral("\n- ") + QString::fromStdString(n);
+        if (!g.available) tip += tr("\n(unavailable)");
+        if (g.kind == SettingsImportGroupKind::Thresholds) tip += tr("\nDisabled until alert runtime exists.");
+        if (g.lossy) tip += tr("\nLossy: may replace/rebuild and drop panel comments.");
+        box->setToolTip(tip);
+        layout->addWidget(box);
+        auto *detail = new QLabel(QString::fromStdString(g.summary), &dialog);
+        detail->setWordWrap(true);
+        detail->setIndent(20);
+        layout->addWidget(detail);
+        rows.push_back({g.kind, box, g.available});
+    }
+
+    if (!preview.skipped.empty()) {
+        QStringList skipped;
+        for (std::size_t i = 0; i < preview.skipped.size() && i < 40; ++i)
+            skipped << QStringLiteral("• %1").arg(QString::fromStdString(preview.skipped[i]));
+        if (preview.skipped.size() > 40)
+            skipped << tr("• ... (%1 more)").arg(int(preview.skipped.size() - 40));
+        auto *skipLabel = new QLabel(tr("Skipped / not imported:\n%1").arg(skipped.join(QLatin1Char('\n'))), &dialog);
+        skipLabel->setWordWrap(true);
+        layout->addWidget(skipLabel);
+    }
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Apply selected"));
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+
+    bool applyPanelList = false, applyPlacement = false, applyIntervals = false, applyThresholds = false;
+    for (const auto &row : rows) {
+        const bool on = row.box && row.box->isChecked();
+        switch (row.kind) {
+        case SettingsImportGroupKind::PanelList: applyPanelList = on; break;
+        case SettingsImportGroupKind::BarPlacement: applyPlacement = on; break;
+        case SettingsImportGroupKind::Intervals: applyIntervals = on; break;
+        case SettingsImportGroupKind::Thresholds: applyThresholds = on; break;
+        }
+    }
+
+    auto r = applySettingsImport(m_window->doc(), preview, applyPanelList, applyPlacement, applyIntervals, applyThresholds);
+    if (!r.ok) {
+        m_window->setStatus(tr("Import failed: %1").arg(QString::fromStdString(r.error)));
+        return;
+    }
+
+    if (applyPlacement) {
+        for (const char *k : {"bar.thickness", "bar.floating", "bar.x", "bar.y"})
+            m_window->markDirty(QString::fromLatin1(k));
+    }
+    if (applyIntervals || applyPanelList)
+        m_window->markDirty(QStringLiteral("panel"));
+
+    QString status = tr("Imported settings (%1 group(s) applied, %2 skipped). Save/Apply to take effect.")
+                         .arg(int(r.applied.size()))
+                         .arg(int(r.skipped.size() + preview.skipped.size()));
+    if (applyPanelList)
+        status += tr(" Panel list replaced (full rebuild on Apply).");
+    m_window->setStatus(status);
+    reload();
+}
 void GeneralPage::updateFloatingState() {
     const bool floating = m_floating->isChecked();
     const bool fixed =

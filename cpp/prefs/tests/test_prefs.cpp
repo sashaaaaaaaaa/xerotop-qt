@@ -31,6 +31,7 @@
 #include "slider_row.h"
 #include "theme.h"
 #include "theme_import.h"
+#include "settings_import.h"
 #include "widgets.h"
 #include "widgets/meter_widgets.h"
 
@@ -1960,6 +1961,97 @@ StyleMeter mem.transparency = 3
     }
 
     std::filesystem::remove_all(root, error);
+
+    // Phase 4: settings import (opt-in / no side effects; pure parser+apply).
+    {
+        const std::filesystem::path kdir = root / "krellix";
+        std::filesystem::create_directories(kdir);
+        const std::filesystem::path kcfg = kdir / "settings.conf";
+        {
+            std::ofstream out(kcfg);
+            out << "[window]\n";
+            out << "pos_x=120\n";
+            out << "pos_y=340\n";
+            out << "[appearance]\n";
+            out << "panel_width=180\n";
+            out << "[update]\n";
+            out << "interval_ms=2000\n";
+            out << "[monitors]\n";
+            out << "order=cpu mem net bogus\n";
+            out << "[monitor.mem]\n";
+            out << "enabled=true\n";
+            out << "[monitor.net]\n";
+            out << "enabled=true\n";
+            out << "[monitor.cpu]\n";
+            out << "enabled=true\n";
+        }
+        const auto preview = parseKrellixSettings(kcfg.string());
+        CHECK(preview.ok);
+        CHECK_EQ(preview.backend, std::string("krellix"));
+        CHECK(preview.floating.has_value() && *preview.floating);
+        CHECK(preview.x.has_value() && *preview.x == 120);
+        CHECK(preview.y.has_value() && *preview.y == 340);
+        CHECK(preview.thickness.has_value() && *preview.thickness == 180);
+        CHECK(preview.panelIntervalSeconds.has_value());
+        CHECK(!preview.panelKinds.empty());
+        // panel order mapped
+        bool sawCpu = false, sawMem = false, sawNet = false;
+        for (const auto &k : preview.panelKinds) { sawCpu = sawCpu || k == "cpu"; sawMem = sawMem || k == "memory"; sawNet = sawNet || k == "net"; }
+        CHECK(sawCpu && sawMem && sawNet);
+        // skipped reports unknown
+        bool sawBogus = false;
+        for (const auto &sk : preview.skipped) sawBogus = sawBogus || sk.find("bogus") != std::string::npos;
+        CHECK(sawBogus);
+
+        // Apply into a document (no write to disk)
+        Document doc;
+        QString perr;
+                CHECK(doc.parse(QString::fromStdString(std::string(defaultConfigToml())), &perr));
+        const auto r = applySettingsImport(doc, preview, false, true, true, false);
+        CHECK(r.ok);
+        CHECK(doc.getInt("bar.thickness", 0) == 180);
+        CHECK(doc.getBool("bar.floating", false) == true);
+        CHECK(doc.getInt("bar.x", 0) == 120);
+        CHECK(doc.getInt("bar.y", 0) == 340);
+        // intervals applied to existing panels
+        const toml::array *panels = doc.panelArray();
+        CHECK(panels != nullptr);
+        bool anyInterval = false;
+        if (panels) {
+            for (const auto &n : *panels) {
+                if (const auto *t = n.as_table()) {
+                    if (t->get("interval")) { anyInterval = true; break; }
+                }
+            }
+        }
+        CHECK(anyInterval);
+    }
+
+    {
+        const std::filesystem::path gdir = root / "gkrellm";
+        std::filesystem::create_directories(gdir);
+        const std::filesystem::path gcfg = gdir / "user-config";
+        {
+            std::ofstream out(gcfg);
+            out << "cpu enable 1\n";
+            out << "mem enable 1\n";
+            out << "net enable 0\n";
+            out << "gkrellm_update_HZ 5\n";
+            out << "chart_width 120\n";
+            out << "gkrellm_x_position 55\n";
+            out << "gkrellm_y_position 66\n";
+        }
+        const auto preview = parseGkrellmUserConfig(gcfg.string());
+        CHECK(preview.ok);
+        CHECK_EQ(preview.backend, std::string("gkrellm"));
+        CHECK(preview.thickness.has_value() && *preview.thickness == 120);
+        CHECK(preview.x.has_value() && *preview.x == 55);
+        CHECK(preview.y.has_value() && *preview.y == 66);
+        CHECK(preview.panelIntervalSeconds.has_value());
+        bool sawCpu=false, sawMem=false;
+        for (const auto &k: preview.panelKinds) { sawCpu = sawCpu || k=="cpu"; sawMem = sawMem || k=="memory"; }
+        CHECK(sawCpu && sawMem);
+    }
 
     if (g_failures != 0) {
         std::cerr << g_failures << " check(s) failed\n";

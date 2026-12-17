@@ -27,6 +27,8 @@ add_library(xerotop_prefs STATIC
     pages/theme.h
     theme_import.cpp
     theme_import.h
+    settings_import.cpp
+    settings_import.h
     gkrellm_import.cpp
     gkrellm_import.h
     gkrellm_default_art.cpp
