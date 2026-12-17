@@ -951,6 +951,11 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK(gkrellmTheme.surfaces.chart);
     if (gkrellmTheme.surfaces.chart)
         CHECK_EQ(gkrellmTheme.surfaces.chart->image, std::string("bg_chart.png"));
+    CHECK(gkrellmTheme.surfaces.grid);
+    if (gkrellmTheme.surfaces.grid) {
+        CHECK_EQ(gkrellmTheme.surfaces.grid->image, std::string("bg_grid.png"));
+        CHECK(gkrellmTheme.surfaces.grid->mode == SurfaceMode::Stretch);
+    }
     CHECK(gkrellmTheme.surfaces.meterIndicator);
     if (gkrellmTheme.surfaces.meterIndicator)
         CHECK_EQ(gkrellmTheme.surfaces.meterIndicator->image, std::string("krell_panel.png"));
@@ -960,8 +965,8 @@ StyleMeter *.textcolor = white #010203 shadow
         CHECK_EQ(sampleCpuPanel->second.image, std::string("bg_panel.png"));
     CHECK_EQ(gkrellmTheme.metrics.panelPadding, 2);
     CHECK_EQ(gkrellmTheme.graph.fillOpacity, 1.0);
-    // GKrellM's bg_grid image sets grid colour/count; mode 1 inhibits the
-    // top/bottom lines.
+    // GKrellM's bg_grid becomes a grid surface with the sampled colour as its
+    // fallback; mode 1 inhibits the top/bottom lines.
     CHECK_EQ(gkrellmTheme.metrics.chartGridLines, 4);
     CHECK_EQ(gkrellmTheme.metrics.chartGridWidth, 1);
     CHECK_EQ(gkrellmTheme.graph.gridColor, std::string("#283c50"));
@@ -1245,7 +1250,13 @@ StyleMeter *.krell_expand = bar-mode
     CHECK_EQ(artTheme.graph.gridOpacity, 1.0);
     CHECK_EQ(artTheme.graph.fillOpacity, 1.0);
     CHECK_EQ(artTheme.metrics.chartGridLines, 4);
-    CHECK_EQ(artTheme.metrics.chartGridWidth, 3);
+    // GKrellM scales the grid strip to at most two rows, even for a 3 px image.
+    CHECK_EQ(artTheme.metrics.chartGridWidth, 2);
+    CHECK(artTheme.surfaces.grid.has_value());
+    if (artTheme.surfaces.grid)
+        CHECK_EQ(artTheme.surfaces.grid->image, std::string("bg_grid.png"));
+    // The strip is now a surface, so a source-owned image is copied too.
+    CHECK(std::filesystem::exists(themesDir() / "painted" / "bg_grid.png"));
     CHECK_EQ(artTheme.metrics.panelPadding, 3);
 
     const auto panelSurface = artTheme.surfaces.panel;
@@ -1701,6 +1712,7 @@ StyleMeter mem.transparency = 3
         const Theme theme = resolveTheme("base-fallback");
         CHECK(theme.surfaces.panel.has_value());
         CHECK(theme.surfaces.chart.has_value());
+        CHECK(theme.surfaces.grid.has_value());
         for (const char *kind : {"cpu", "top", "disk", "net"}) {
             const auto panel = theme.surfaces.panelByKind.find(kind);
             CHECK(panel != theme.surfaces.panelByKind.end());

@@ -163,6 +163,7 @@ private:
     bool m_followThemeHeight = false;
     ThemeAssets *m_assets = nullptr;
     std::optional<ThemeSurface> m_chartSurface;
+    std::optional<ThemeSurface> m_gridSurface;
     std::optional<ThemeSurface> m_chartInSurface;
     std::optional<ThemeSurface> m_chartOutSurface;
     std::vector<GraphDataRole> m_dataRoles;

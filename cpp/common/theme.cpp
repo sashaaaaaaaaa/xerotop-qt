@@ -590,6 +590,7 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
         theme.surfaces.bar = parseSurface("bar");
         theme.surfaces.panel = parseSurface("panel");
         theme.surfaces.chart = parseSurface("chart");
+        theme.surfaces.grid = parseSurface("grid");
         theme.surfaces.chartIn = parseSurface("chart_in");
         theme.surfaces.chartOut = parseSurface("chart_out");
         theme.surfaces.meterTrack = parseSurface("meter_track");
@@ -675,8 +676,8 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
 std::vector<const ThemeSurface *> ThemeSurfaces::all() const {
     std::vector<const ThemeSurface *> out;
     for (const std::optional<ThemeSurface> *surface :
-         {&bar, &panel, &chart, &chartIn, &chartOut, &meterTrack, &meterIndicator, &netLeds,
-          &frameTop, &frameBottom, &frameLeft, &frameRight}) {
+         {&bar, &panel, &chart, &grid, &chartIn, &chartOut, &meterTrack, &meterIndicator,
+          &netLeds, &frameTop, &frameBottom, &frameLeft, &frameRight}) {
         if (*surface)
             out.push_back(&**surface);
     }
@@ -861,6 +862,8 @@ toml::table toToml(const Theme &theme) {
             surfaces.insert("panel", surfaceTable(*theme.surfaces.panel));
         if (theme.surfaces.chart)
             surfaces.insert("chart", surfaceTable(*theme.surfaces.chart));
+        if (theme.surfaces.grid)
+            surfaces.insert("grid", surfaceTable(*theme.surfaces.grid));
         if (theme.surfaces.chartIn)
             surfaces.insert("chart_in", surfaceTable(*theme.surfaces.chartIn));
         if (theme.surfaces.chartOut)

@@ -1048,12 +1048,21 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         }
     }
     if (rootGrid) {
+        // Keep the sampled colour for packs whose artwork is missing, but carry
+        // the strip itself: GKrellM stretches `bg_grid` across the chart and
+        // stamps it at every grid row, which a flat QPen line cannot reproduce.
+        ThemeSurface grid = imageSurface(*rootGrid, std::nullopt);
+        grid.mode = SurfaceMode::Stretch;
+        theme.surfaces.grid = std::move(grid);
+        keep(*rootGrid);
         if (const auto sample = sampleArt(source, packDir, *rootGrid)) {
             theme.graph.gridColor = sample->color.name(QColor::HexRgb).toStdString();
             theme.graph.gridOpacity = std::clamp(sample->alpha, 0.0, 1.0);
             theme.metrics.chartGridLines = 4;
-            theme.metrics.chartGridWidth = std::clamp(rootGrid->size.height(), 1, 4);
         }
+        // GKrellM scales the grid image to at most two rows high, whatever the
+        // source image's natural height.
+        theme.metrics.chartGridWidth = std::clamp(rootGrid->size.height(), 1, 2);
         // GKrellM's default mode draws top/bottom lines; mode 1 suppresses them.
         const auto mode = scalarInt(styles.themeData(), "bg_grid_mode");
         theme.graph.gridTopBottom = !mode || *mode != 1;

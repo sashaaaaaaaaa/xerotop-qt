@@ -129,6 +129,8 @@ struct ThemeSurfaces {
     std::optional<ThemeSurface> bar;
     std::optional<ThemeSurface> panel;
     std::optional<ThemeSurface> chart;
+    /// GKrellM `bg_grid`: stretched horizontal strip stamped at each chart grid row.
+    std::optional<ThemeSurface> grid;
     std::optional<ThemeSurface> chartIn;
     std::optional<ThemeSurface> chartOut;
     std::optional<ThemeSurface> meterTrack;

@@ -323,6 +323,47 @@ void testGraphGrid() {
     const QColor noGridPixel = pixel(bare, 60, 8);
     check(noGridPixel.red() < 40, "disabling grid lines removes them");
 
+    // A GKrellM-style grid surface paints the actual strip across each row;
+    // a missing asset falls back to the solid theme colour.
+    QTemporaryDir gridDir;
+    check(gridDir.isValid(), "temporary grid theme directory");
+    if (gridDir.isValid()) {
+        QImage strip(4, 2, QImage::Format_ARGB32_Premultiplied);
+        {
+            QPainter painter(&strip);
+            painter.fillRect(QRect(0, 0, 2, 2), QColor(0, 255, 0));
+            painter.fillRect(QRect(2, 0, 2, 2), QColor(0, 0, 255));
+        }
+        check(strip.save(gridDir.filePath(QStringLiteral("grid.png")), "PNG"),
+              "save grid strip image");
+
+        xerotop::Theme textured = theme;
+        textured.assetDir = gridDir.path().toStdString();
+        textured.surfaces.grid = xerotop::ThemeSurface{};
+        textured.surfaces.grid->image = "grid.png";
+        textured.surfaces.grid->mode = xerotop::SurfaceMode::Stretch;
+        xerotop::ThemeAssets assets;
+        assets.setTheme(textured);
+        graph.setThemeAssets(&assets);
+        graph.setThemeStyle(textured);
+        const QImage texturedImage = render(graph);
+        const QColor left = pixel(texturedImage, 30, 8);
+        const QColor right = pixel(texturedImage, 90, 8);
+        check(left.green() > 200 && left.red() < 40,
+              "grid surface paints the left half of a grid row");
+        check(right.blue() > 200 && right.red() < 40,
+              "grid surface stretches across the full chart width");
+        check(pixel(texturedImage, 60, 4).red() < 40,
+              "grid surface leaves the space between rows clear");
+
+        xerotop::Theme missing = textured;
+        missing.surfaces.grid->image = "missing.png";
+        graph.setThemeStyle(missing);
+        check(pixel(render(graph), 30, 8).red() > 200,
+              "missing grid image falls back to the solid grid colour");
+        graph.setThemeAssets(nullptr);
+    }
+
     graph.setThemeStyle(theme);
     graph.push({50.0});
     graph.push({60.0});

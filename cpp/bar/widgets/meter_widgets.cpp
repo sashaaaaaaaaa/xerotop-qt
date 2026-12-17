@@ -103,6 +103,7 @@ void Graph::setThemeStyle(const Theme &theme) {
     m_lineWidth = std::max(1, theme.graph.lineWidth);
     m_fillOpacity = std::clamp(theme.graph.fillOpacity, 0.0, 1.0);
     m_chartSurface = theme.surfaces.chart;
+    m_gridSurface = theme.surfaces.grid;
     m_chartInSurface = theme.surfaces.chartIn;
     m_chartOutSurface = theme.surfaces.chartOut;
     if (m_followThemeHeight) {
@@ -285,6 +286,29 @@ void Graph::paintEvent(QPaintEvent *) {
     const double chartWidth = this->width();
     const double chartHeight = this->height();
 
+    // GKrellM's `bg_grid` is a short strip stretched across the chart and
+    // stamped at every grid row. Its natural height is capped at two rows, as
+    // in gkrellm; packs without the artwork keep the solid-colour grid lines.
+    double gridStripHeight = m_gridWidth;
+    bool gridArtAvailable = false;
+    if (m_assets && m_gridSurface) {
+        const auto imageSize = m_assets->imageSize(*m_gridSurface);
+        if (imageSize.height() > 0)
+            gridStripHeight = std::clamp(imageSize.height(), 1, 2);
+        gridArtAvailable = m_assets->has(*m_gridSurface) &&
+                           m_assets->effectiveOpacity(*m_gridSurface) > 0.0;
+    }
+    const auto paintGridRow = [&](double y) {
+        bool painted = false;
+        if (gridArtAvailable)
+            painted = m_assets->paint(painter, QRectF(0.0, y, chartWidth, gridStripHeight),
+                                      *m_gridSurface);
+        if (!painted) {
+            painter.setPen(QPen(m_gridColor, m_gridWidth));
+            painter.drawLine(QPointF(0.0, y), QPointF(chartWidth, y));
+        }
+    };
+
     // GKrellM's normal grid mode includes the top and bottom lines; restrained
     // mode (and xerotop's historical look) only draws interior divisions.
     std::vector<double> gridYs;
@@ -301,11 +325,8 @@ void Graph::paintEvent(QPaintEvent *) {
         }
         if (m_gridTopBottom)
             gridYs.push_back(chartHeight - 1.0);
-        painter.save();
-        painter.setPen(QPen(m_gridColor, m_gridWidth));
         for (double y : gridYs)
-            painter.drawLine(QPointF(0.0, y), QPointF(chartWidth, y));
-        painter.restore();
+            paintGridRow(y);
     } else if (m_gridLines > 0) {
         if (m_gridTopBottom) {
             // GKrellM's normal mode draws the first and last rows, not a line
@@ -316,11 +337,8 @@ void Graph::paintEvent(QPaintEvent *) {
             for (int i = 1; i <= m_gridLines; ++i)
                 gridYs.push_back(chartHeight * i / (m_gridLines + 1.0));
         }
-        painter.save();
-        painter.setPen(QPen(m_gridColor, m_gridWidth));
         for (double y : gridYs)
-            painter.drawLine(QPointF(0.0, y), QPointF(chartWidth, y));
-        painter.restore();
+            paintGridRow(y);
     }
 
     std::size_t n = m_times.size();

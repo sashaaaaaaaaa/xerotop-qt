@@ -640,6 +640,9 @@ tint_opacity = 0.2
 [surfaces.chart]
 image = "assets/chart.png"
 mode = "stretch"
+[surfaces.grid]
+image = "assets/grid.png"
+mode = "stretch"
 [surfaces.meter_track]
 image = "assets/track.png"
 [surfaces.meter_indicator]
@@ -681,6 +684,7 @@ mode = "stretch"
     CHECK(parsed.surfaces.bar.has_value());
     CHECK(parsed.surfaces.panel.has_value());
     CHECK(parsed.surfaces.chart.has_value());
+    CHECK(parsed.surfaces.grid.has_value());
     CHECK(parsed.surfaces.meterTrack.has_value());
     CHECK(parsed.surfaces.meterIndicator.has_value());
     CHECK(parsed.surfaces.netLeds.has_value());
@@ -699,6 +703,10 @@ mode = "stretch"
         CHECK_EQ(parsed.surfaces.bar->image, std::string("assets/bar.png"));
         CHECK(parsed.surfaces.bar->mode == SurfaceMode::Tile);
         CHECK(std::abs(parsed.surfaces.bar->opacity - 0.8) < 1e-9);
+    }
+    if (parsed.surfaces.grid) {
+        CHECK_EQ(parsed.surfaces.grid->image, std::string("assets/grid.png"));
+        CHECK(parsed.surfaces.grid->mode == SurfaceMode::Stretch);
     }
     if (parsed.surfaces.panel) {
         CHECK(parsed.surfaces.panel->mode == SurfaceMode::NineSlice);
@@ -728,6 +736,7 @@ mode = "stretch"
     CHECK_EQ(roundTripped, parsed);
     const std::string serialized = toTomlText(parsed);
     CHECK(serialized.find("[surfaces.bar]") != std::string::npos);
+    CHECK(serialized.find("[surfaces.grid]") != std::string::npos);
     CHECK(serialized.find("[surfaces.meter_indicator]") != std::string::npos);
     CHECK(serialized.find("[surfaces.net_leds]") != std::string::npos);
     CHECK(serialized.find("[surfaces.frame_top]") != std::string::npos);

@@ -259,6 +259,10 @@ image = "assets/panel.png"
 image = "assets/chart.png"
 mode = "tile"
 
+[surfaces.grid]
+image = "assets/grid.png"
+mode = "stretch"          # horizontal strip stamped at each chart grid row
+
 [surfaces.meter_track]
 image = "assets/track.png"
 mode = "tile"
@@ -316,7 +320,10 @@ the slot without artwork; `show_icon = false` hides it. The remaining kinds
 slot and use the image in place of their inline glyph. A bar too narrow for
 both the net rates and an icon drops the icon. `panel_border` paints a themed
 border.
-`[surfaces.chart]` replaces the chart background. `[surfaces.meter_track]` and
+`[surfaces.chart]` replaces the chart background. `[surfaces.grid]` is a short
+strip stretched across the full chart width and stamped at every grid row; GKrellM
+caps its height at two pixels. Without it, grid rows use `[graph] grid_color` and
+`[metrics] chart_grid_width` as solid lines. `[surfaces.meter_track]` and
 `[surfaces.meter_indicator]` back level meters; slider indicators move across the
 track and multi-frame sheets select a frame from the value (`CoresMeter` keeps
 its vertical fill behaviour). `[surfaces.net_leds]` paints RX/TX indicator
@@ -399,8 +406,9 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   textures (falling back to GKrellM's base defaults) and the textures are
   imported as tiled chart fills; the bar background sampled from `bg_panel`
   (unless that art is more than half transparent), the graph background from
-  `bg_chart` and the grid colour/opacity from `bg_grid`, plus `bg_grid_mode`
-  as `[graph] grid_top_bottom`; the four frame strips
+  `bg_chart`, and `bg_grid` as `[surfaces.grid]` with its sampled colour kept as
+  the missing-art fallback, plus `bg_grid_mode` as `[graph] grid_top_bottom`;
+  the four frame strips
   with their per-edge borders and thickness; the generic panel and chart art;
   per-monitor panel art (chart art from `<kind>/bg_panel`, meter art from
   `<kind>/bg_meter` then `<kind>/bg_panel`); and krells with their

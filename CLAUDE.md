@@ -193,6 +193,10 @@ image = "assets/panel.png"
 image = "assets/chart.png"
 mode = "tile"
 
+[surfaces.grid]
+image = "assets/grid.png"
+mode = "stretch"          # horizontal strip stamped at each chart grid row
+
 [surfaces.meter_track]
 image = "assets/track.png"
 mode = "tile"
@@ -208,7 +212,9 @@ and symlinks escaping the pack are rejected, and a missing image falls back to
 the palette-painted look. Packs resolve live through `restyle()`, so editing
 metrics or surfaces keeps graph history. `panel_border`/`[surfaces.panel]` paint
 behind panel contents; per-kind `[surfaces.panel_<kind>]` wins over the generic
-panel. `[surfaces.chart]` replaces the chart background;
+panel. `[surfaces.chart]` replaces the chart background; `[surfaces.grid]` is a
+stretched horizontal strip stamped at each grid row (GKrellM caps it at two
+pixels, and a missing strip falls back to solid `grid_color` lines);
 `[surfaces.meter_track]`/`[surfaces.meter_indicator]` back level meters
 (`CoresMeter` stays palette-painted). `[surfaces.frame_top/bottom/left/right]`
 reserve matching layout margins and transpose on a horizontal bar;
