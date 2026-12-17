@@ -1053,6 +1053,36 @@ void testTierClassification() {
              (Needs{.smooth = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.mail.command += " --new"; }),
              (Needs{.mail = true}));
+
+    // Phase 5: cpu_stack changes series count -> full rebuild. omit_nice is a
+    // light in-place option only when cpu_stack is active.
+    {
+        Config cpu = base;
+        PanelConfig pc;
+        pc.kind = "cpu";
+        pc.interval = 1.0;
+        pc.graph = true;
+        cpu.panel = {pc};
+        CHECK_EQ(needs(cpu, baseTheme, cpu, baseTheme), (Needs{}));
+
+        Config stacked = cpu;
+        stacked.panel[0].cpuStack = true;
+        const Needs stackNeeds = needs(cpu, baseTheme, stacked, baseTheme);
+        CHECK(stackNeeds.full);
+
+        Config stackedOmit = stacked;
+        stackedOmit.panel[0].omitNice = true;
+        const Needs omitNeeds = needs(stacked, baseTheme, stackedOmit, baseTheme);
+        CHECK(omitNeeds.restyle);
+        CHECK(!omitNeeds.full);
+
+        // omit_nice while cpu_stack is off has no runtime effect; it must not
+        // force a rebuild or restyle.
+        Config offOmit = cpu;
+        offOmit.panel[0].omitNice = true;
+        const Needs offNeeds = needs(cpu, baseTheme, offOmit, baseTheme);
+        CHECK(offNeeds.empty());
+    }
     CHECK_EQ(classify([](Config &c, Theme &) { c.power.batteryIntervalMultiplier += 0.5; }),
              (Needs{.full = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.themeSwitch.autoSwitch = true; }),

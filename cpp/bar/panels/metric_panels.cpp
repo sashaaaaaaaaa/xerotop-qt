@@ -298,10 +298,40 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
-    Graph *graph = config.graph
-                       ? createGraph(config, context, graphHeight, GraphScale::DynamicRange,
-                                     context.theme.palette().green, 0.0, QStringLiteral("green"))
-                       : nullptr;
+    const bool cpuStack = config.core < 0 && config.cpuStack.value_or(false);
+    Graph *graph = nullptr;
+    if (config.graph) {
+        if (cpuStack) {
+            std::vector<GraphSeries> series = {
+                {context.theme.palette().amber, true},  // user
+                {context.theme.palette().red, true},    // sys
+                {context.theme.palette().violet, true}, // nice
+            };
+            const bool configHeight = config.graphHeight && *config.graphHeight > 0;
+            const int resolvedHeight = configHeight ? *config.graphHeight
+                                                    : std::max(1, context.theme.metrics.chartHeight);
+            const double window =
+                config.graphWindow && *config.graphWindow > 0.0 ? *config.graphWindow : 0.0;
+            graph = new Graph(resolvedHeight, GraphScale::DynamicRange, 1.0, std::move(series),
+                              std::max(0.1, config.interval), context.smooth,
+                              0.0, window, graphBackground(context.theme), !configHeight);
+            graph->setProperty("colorRole", QStringLiteral("stack_cpu"));
+            const ChartScale chartScale = resolveChartScale(config, context.config.bar, context.theme);
+            if (chartScale.mode != ChartScaleMode::Legacy)
+                graph->setChartScale(chartScale, chartKindFor(config.kind));
+            graph->setThemeStyle(context.theme);
+            graph->setThemeAssets(context.assets);
+            if (context.horizontal) {
+                const int width = config.graphWidth && *config.graphWidth > 0 ? *config.graphWidth
+                                                                              : graphWidthHorizontal;
+                graph->setFixedWidth(width);
+                graph->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+            }
+        } else {
+            graph = createGraph(config, context, graphHeight, GraphScale::DynamicRange,
+                                context.theme.palette().green, 0.0, QStringLiteral("green"));
+        }
+    }
     if (graph)
         layout->addWidget(graph);
     // GKrellM draws the CPU reading on the chart. Keep it in the heading row
@@ -320,7 +350,12 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     layout->addWidget(bar);
     bar->setVisible(config.showBar.value_or(false));
 
-    auto cores = std::make_shared<metrics::CpuCores>();
+    auto cores = std::make_shared<std::optional<metrics::CpuCores>>();
+    auto times = std::make_shared<std::optional<metrics::CpuTimes>>();
+    if (cpuStack)
+        times->emplace();
+    else
+        cores->emplace();
     const int target = config.core;
     const auto busyFor = [target](const std::vector<double> &samples) {
         if (target < 0) {
@@ -357,6 +392,9 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     };
     auto cadence = std::make_shared<BarCadence>();
     auto fastCores = std::make_shared<std::optional<metrics::CpuCores>>();
+    auto fastTimes = std::make_shared<std::optional<metrics::CpuTimes>>();
+    if (cpuStack)
+        fastTimes->emplace();
     auto smoother = std::make_shared<metrics::KrellSmoother>(3);
     auto *barTimer = new QTimer(root);
     barTimer->setTimerType(Qt::CoarseTimer);
@@ -375,9 +413,17 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
                 barTimer->setInterval(ms);
         }
 
-        if (!*fastCores)
-            fastCores->emplace();
-        const double busy = busyFor((*fastCores)->sample());
+        double busy = 0.0;
+        if (cpuStack) {
+            if (!*fastTimes)
+                fastTimes->emplace();
+            const auto bd = (*fastTimes)->sample();
+            busy = bd.user + bd.sys + ((live->omitNice.value_or(false)) ? 0.0 : bd.nice);
+        } else {
+            if (!*fastCores)
+                fastCores->emplace();
+            busy = busyFor((*fastCores)->sample());
+        }
         // gkrellm updates the krell every tick but draws the numeric reading
         // from stored chart data on the second tick, so leave `value` alone.
         if (bar)
@@ -393,11 +439,15 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
         if (cadence->interval <= 0.0) {
             barTimer->stop();
             fastCores->reset(); // don't carry a stale delta across a long pause
+            if (*fastTimes)
+                fastTimes->emplace();
             smoother->reset();
             return;
         }
         if (!barTimer->isActive()) {
             fastCores->reset();
+            if (*fastTimes)
+                fastTimes->emplace();
             smoother->reset();
         }
         const double seconds = cadence->interval * (onBattery() ? powerMultiplier : 1.0);
@@ -408,18 +458,39 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     panel.refreshBarCadence = refreshCadence;
     refreshCadence(config);
 
-    panel.update = [cores, value, graph, bar, target, cadence, busyFor, live] {
-        const double busy = busyFor(cores->sample());
+    panel.update = [cores, times, value, graph, bar, target, cadence, busyFor, live, cpuStack] {
         TextFormatValues fmt;
         fmt.label = live->core < 0 ? "CPU" : ("CPU" + std::to_string(live->core));
+        metrics::CpuBreakdown bd;
+        double busy = 0.0;
+        if (cpuStack) {
+            if (!*times)
+                times->emplace();
+            bd = (*times)->sample();
+            fmt.userPercent = bd.user;
+            fmt.sysPercent = bd.sys;
+            fmt.nicePercent = bd.nice;
+            busy = bd.user + bd.sys + ((live->omitNice.value_or(false)) ? 0.0 : bd.nice);
+        } else {
+            if (!*cores)
+                cores->emplace();
+            busy = busyFor((*cores)->sample());
+        }
         fmt.percent = busy;
         setFormattedValue(value, *live, fmt, percentText(busy));
         // In fast mode the bar is owned by the fast timer; only the default
         // shared-cadence path drives it from this sample.
         if (bar && cadence->interval <= 0.0)
             bar->setValue(busy);
-        if (graph)
-            graph->push({busy});
+        if (graph) {
+            if (cpuStack) {
+                // GKrellM omit_nice affects the krell/reading total; chart hide is
+                // a separate config flag we don't have, so keep the nice series.
+                graph->push({bd.user, bd.sys, bd.nice});
+            } else {
+                graph->push({busy});
+            }
+        }
     };
     if (graph)
         panel.setSmooth = [graph](bool on) { graph->setSmooth(on); };

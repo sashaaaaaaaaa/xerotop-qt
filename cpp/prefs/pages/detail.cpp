@@ -636,6 +636,37 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
         barCheck->setToolTip(QObject::tr(
             "Draw a horizontal CPU usage bar below the graph (GKrellM-style level meter)."));
 
+        const QString stackPath = panelPath(index, QStringLiteral("cpu_stack"));
+        const bool stackOn = window->doc().getBool(stackPath.toStdString(), false);
+        auto *stackCheck = addCheck(form, QObject::tr("Stack CPU chart (user / sys / nice)"),
+                                    stackOn, [window, stackPath](bool on) {
+                                        if (on)
+                                            window->doc().setBool(stackPath.toStdString(), true);
+                                        else
+                                            window->doc().erase(stackPath.toStdString());
+                                        window->markDirty(QStringLiteral("panel"));
+                                    });
+        stackCheck->setToolTip(QObject::tr(
+            "GKrellM-style stacked CPU chart for the aggregate CPU panel. "
+            "Changing this rebuilds the panel and resets its graph history. "
+            "Default off keeps the current single-series CPU chart."));
+
+        const QString omitNicePath = panelPath(index, QStringLiteral("omit_nice"));
+        auto *omitNiceCheck = addCheck(form, QObject::tr("Omit nice from CPU total"),
+                                       window->doc().getBool(omitNicePath.toStdString(), false),
+                                       [window, omitNicePath](bool on) {
+                                           if (on)
+                                               window->doc().setBool(omitNicePath.toStdString(), true);
+                                           else
+                                               window->doc().erase(omitNicePath.toStdString());
+                                           window->markDirty(QStringLiteral("panel"));
+                                       });
+        omitNiceCheck->setToolTip(QObject::tr(
+            "Only used when CPU stacking is enabled. Excludes nice from the reading/bar total "
+            "and bar (the nice series remains on the chart)."));
+        omitNiceCheck->setEnabled(stackOn);
+        QObject::connect(stackCheck, &QCheckBox::toggled, omitNiceCheck, &QWidget::setEnabled);
+
         addSection(form, QObject::tr("GKrellM-style fast bar (optional)"));
         const QString barIntervalPath = panelPath(index, QStringLiteral("bar_interval"));
         const bool fastBarOn = window->doc().getDouble(barIntervalPath.toStdString(), 0.0) > 0.0;

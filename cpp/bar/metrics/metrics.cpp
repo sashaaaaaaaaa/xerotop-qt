@@ -230,6 +230,72 @@ std::vector<double> CpuCores::sample() {
     return out;
 }
 
+CpuTimes::CpuTimes() {
+    const Raw r = raw();
+    m_prevUser = r.user;
+    m_prevNice = r.nice;
+    m_prevSystem = r.system;
+    m_prevIdleAll = r.idleAll;
+    m_prevTotal = r.total;
+}
+
+CpuTimes::Raw CpuTimes::raw() {
+    const std::string text = readFile("/proc/stat");
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.rfind("cpu ", 0) != 0)
+            continue;
+        const std::vector<std::string> tokens = splitWhitespace(line);
+        // cpu user nice system idle iowait irq softirq steal ...
+        Raw out;
+        std::uint64_t total = 0;
+        for (std::size_t i = 1; i < tokens.size(); ++i) {
+            std::uint64_t value = 0;
+            try { value = std::stoull(tokens[i]); } catch (...) {}
+            total += value;
+            if (i == 1) out.user = value;
+            else if (i == 2) out.nice = value;
+            else if (i == 3) out.system = value;
+            else if (i == 4 || i == 5) out.idleAll += value;
+        }
+        out.total = total;
+        return out;
+    }
+    return {};
+}
+
+CpuBreakdown CpuTimes::sample() {
+    const Raw cur = raw();
+    const double dt = static_cast<double>(cur.total >= m_prevTotal ? cur.total - m_prevTotal : 0);
+    const auto delta = [](std::uint64_t curV, std::uint64_t prevV) {
+        return static_cast<double>(curV >= prevV ? curV - prevV : 0);
+    };
+    CpuBreakdown out;
+    if (dt > 0.0) {
+        out.user = std::clamp(delta(cur.user, m_prevUser) / dt * 100.0, 0.0, 100.0);
+        out.nice = std::clamp(delta(cur.nice, m_prevNice) / dt * 100.0, 0.0, 100.0);
+        const double sysRaw = std::clamp(delta(cur.system, m_prevSystem) / dt * 100.0, 0.0, 100.0);
+        const double idleAll = delta(cur.idleAll, m_prevIdleAll);
+        const double busy = std::clamp((dt - idleAll) / dt * 100.0, 0.0, 100.0);
+        // GKrellM-style split: sys absorbs irq/softirq/steal/guest so the
+        // stacked total matches CpuCores aggregate busy (total - idle - iowait).
+        out.total = busy;
+        out.sys = std::clamp(busy - out.user - out.nice, 0.0, 100.0);
+        // Never report less than explicit system time.
+        if (out.sys < sysRaw)
+            out.sys = std::min(sysRaw, std::max(0.0, 100.0 - out.user - out.nice));
+        if (out.user + out.nice + out.sys > 100.0)
+            out.sys = std::max(0.0, 100.0 - out.user - out.nice);
+    }
+    m_prevUser = cur.user;
+    m_prevNice = cur.nice;
+    m_prevSystem = cur.system;
+    m_prevIdleAll = cur.idleAll;
+    m_prevTotal = cur.total;
+    return out;
+}
+
 // ---- keyboard / uptime / load --------------------------------------------
 
 std::vector<KeyboardLed> keyboardLeds() {

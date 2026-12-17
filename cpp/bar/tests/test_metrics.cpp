@@ -71,6 +71,15 @@ int main() {
     for (double value : busy)
         check(value >= 0.0 && value <= 100.0, "cpu sample is within 0..100");
 
+    // Aggregate CPU split (lazy/optional sampler used only by cpu_stack).
+    CpuTimes times;
+    const CpuBreakdown bd = times.sample();
+    check(std::isfinite(bd.user) && bd.user >= 0.0 && bd.user <= 100.0, "cpu times user in range");
+    check(std::isfinite(bd.sys) && bd.sys >= 0.0 && bd.sys <= 100.0, "cpu times sys in range");
+    check(std::isfinite(bd.nice) && bd.nice >= 0.0 && bd.nice <= 100.0, "cpu times nice in range");
+    check(std::isfinite(bd.total) && bd.total >= 0.0 && bd.total <= 100.0, "cpu times total in range");
+    check(bd.total <= bd.user + bd.sys + bd.nice + 0.001, "cpu times total consistent");
+
     // Memory and load are always available on Linux.
     const MemoryDetail memory = memoryDetail();
     check(memory.usedPercent >= 0.0 && memory.usedPercent <= 100.0, "mem used within 0..100");

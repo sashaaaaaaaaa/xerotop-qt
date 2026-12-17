@@ -292,8 +292,13 @@ void BarWindow::applyThemeStyles() {
                                                    : 7);
     for (Graph *graph : findChildren<Graph *>()) {
         const QString role = graph->property("colorRole").toString();
-        if (const auto color = colorForRole(role))
+        if (role == QLatin1String("stack_cpu")) {
+            graph->setSeriesColor(0, palette.amber);
+            graph->setSeriesColor(1, palette.red);
+            graph->setSeriesColor(2, palette.violet);
+        } else if (const auto color = colorForRole(role)) {
             graph->setSeriesColor(0, *color);
+        }
         graph->setThemeAssets(&m_assets);
         graph->setThemeStyle(theme);
     }

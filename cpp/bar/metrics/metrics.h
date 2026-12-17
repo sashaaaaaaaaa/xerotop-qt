@@ -49,6 +49,39 @@ private:
     static std::vector<std::pair<std::uint64_t, std::uint64_t>> raw();
 };
 
+struct CpuBreakdown {
+    double user = 0.0;
+    double sys = 0.0;
+    double nice = 0.0;
+    double total = 0.0; // busy percent (matches CpuCores aggregate definition)
+};
+
+/// Aggregate CPU busy split (user/sys/nice) from the `cpu` line of /proc/stat.
+/// Created only when cpu_stack is enabled.
+class CpuTimes {
+public:
+    CpuTimes();
+
+    /// Percent of total CPU time per class since the previous call.
+    CpuBreakdown sample();
+
+private:
+    std::uint64_t m_prevUser = 0;
+    std::uint64_t m_prevNice = 0;
+    std::uint64_t m_prevSystem = 0;
+    std::uint64_t m_prevIdleAll = 0;
+    std::uint64_t m_prevTotal = 0;
+
+    struct Raw {
+        std::uint64_t user = 0;
+        std::uint64_t nice = 0;
+        std::uint64_t system = 0;
+        std::uint64_t idleAll = 0; // idle + iowait
+        std::uint64_t total = 0;
+    };
+    static Raw raw();
+};
+
 struct KeyboardLed {
     std::string label;
     bool on = false;

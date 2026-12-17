@@ -43,7 +43,11 @@ void clearInPlaceFields(PanelConfig &panel, bool followThemeCharts) {
     panel.showBar.reset();
     panel.graphScale.reset();
     panel.graphScaleMax.reset();
-    panel.omitNice.reset();
+    // omit_nice is light in-place only while cpu_stack is active (series count
+    // unchanged); when cpu_stack is off it has no runtime effect and is kept out
+    // of the in-place path by normalize, but leave it here for the active case.
+    if (enabled(panel.cpuStack))
+        panel.omitNice.reset();
     panel.textFormat.reset();
     panel.warnAbove.reset();
     panel.alarmAbove.reset();
