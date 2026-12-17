@@ -35,6 +35,7 @@ foreach(theme_name IN LISTS XEROTOP_EMBEDDED_THEME_NAMES)
         message(FATAL_ERROR "Missing embedded theme: ${theme_file}")
     endif()
     file(READ "${theme_file}" theme_text)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${theme_file}")
     string(REPLACE ";" "\\;" theme_text "${theme_text}")
     file(APPEND "${XEROTOP_EMBEDDED_THEMES_SRC}"
         "        {\"${theme_name}\", R\"XEROTOP(\n${theme_text})XEROTOP\"},\n")

@@ -1645,11 +1645,13 @@ std::string importedGkrellmThemeName(const std::string &sourceDirectory) {
 }
 
 ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
-                                     const std::string &preferredName) {
+                                     const std::string &preferredName,
+                                     const fs::path &destinationRoot) {
     ThemeImportResult result;
     const std::string baseName = preferredName.empty()
                                      ? importedGkrellmThemeName(sourceDirectory)
                                      : preferredName;
+    const fs::path outputRoot = destinationRoot.empty() ? themesDir() : destinationRoot;
 
     std::error_code ec;
     const fs::path source = fs::weakly_canonical(fs::path(sourceDirectory), ec);
@@ -1701,8 +1703,8 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
             result.error = "invalid theme name '" + v.name + "'";
             return result;
         }
-        const fs::path pack = themesDir() / v.name;
-        const fs::path flat = themesDir() / (v.name + ".toml");
+        const fs::path pack = outputRoot / v.name;
+        const fs::path flat = outputRoot / (v.name + ".toml");
         if (fs::exists(pack, ec) || fs::exists(flat, ec)) {
             result.nameTaken = true;
             result.name = baseName;
@@ -1751,7 +1753,7 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
 
         std::set<std::string> vnotes = collectNotes(source, styles.themeData(), false);
         notes.insert(vnotes.begin(), vnotes.end());
-        const fs::path pack = themesDir() / v.name;
+        const fs::path pack = outputRoot / v.name;
         fs::create_directories(pack, ec);
         if (ec) {
             discardAll();
@@ -1839,7 +1841,8 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
 }
 
 
-ThemeImportResult importBuiltinGkrellmDefaultTheme(const std::string &preferredName) {
+ThemeImportResult importBuiltinGkrellmDefaultTheme(const std::string &preferredName,
+                                                       const fs::path &destinationRoot) {
     ThemeImportResult result;
     const std::string baseName = preferredName.empty() ? "gkrellmdefault" : preferredName;
     if (baseName == "default" || baseName.size() > 64 || !isValidThemeName(baseName)) {
@@ -1878,7 +1881,7 @@ ThemeImportResult importBuiltinGkrellmDefaultTheme(const std::string &preferredN
         f << "\n";
     }
 
-    result = importGkrellmTheme(tmp.string(), baseName);
+    result = importGkrellmTheme(tmp.string(), baseName, destinationRoot);
     std::filesystem::remove_all(tmp, ec);
     return result;
 }

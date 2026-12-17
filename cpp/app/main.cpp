@@ -2,6 +2,8 @@
 // in-process preferences window. Single-instance activation forwards `--prefs`
 // to an already-running process instead of starting a second bar.
 
+#include <cstdlib>
+#include <filesystem>
 #include <iostream>
 
 #include <QApplication>
@@ -12,6 +14,7 @@
 #include "bar_controller.h"
 #include "bar_window.h"
 #include "config.h"
+#include "gkrellm_import.h"
 #include "platform/theme_switch.h"
 #include "prefs_window.h"
 #include "single_instance.h"
@@ -51,6 +54,28 @@ int main(int argc, char **argv) {
 
     if (importLegacyConfig())
         std::cerr << "xerotop-qt: imported ~/.config/xerotop into ~/.config/xerotop-qt\n";
+
+    // The GKrellM 2.5.1 default artwork ships in the application resources.
+    // Materialize it as a regular theme pack on first run so it is available
+    // to the normal filesystem theme loader without a separate install action.
+    // Existing user themes with this name are deliberately left untouched.
+    const std::filesystem::path userTheme = userThemePath("gkrellmdefault");
+    const Theme installedTheme = resolveTheme("gkrellmdefault");
+    if (userTheme.empty() && installedTheme.assetDir.empty()) {
+        std::filesystem::path dataHome;
+        if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
+            dataHome = xdg;
+        else if (const char *home = std::getenv("HOME"); home && *home)
+            dataHome = std::filesystem::path(home) / ".local" / "share";
+        if (!dataHome.empty()) {
+            const ThemeImportResult builtinGkrellm = importBuiltinGkrellmDefaultTheme(
+                {}, dataHome / "xerotop-qt" / "themes");
+            if (!builtinGkrellm.ok && !builtinGkrellm.nameTaken) {
+                std::cerr << "xerotop-qt: could not prepare the built-in GKrellM default theme: "
+                          << builtinGkrellm.error << '\n';
+            }
+        }
+    }
 
     Diagnostics diagnostics;
     Config config = loadConfig(&diagnostics);

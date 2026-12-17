@@ -124,6 +124,9 @@ user's header buttons / sensor colors. That machinery exists only for the prefs
 scalar palette/font fields (plus the optional style tables below) — no
 `[[header]]` or `[[sensors]]` blocks.** (`gkrellm`/`nyz` are correct references;
 strip any header blocks you copy from a theme made via "Save + panel colors".)
+`gkrellmdefault` is the palette-only embedded counterpart of the installable
+GKrellM default pack, using that art's actual palette so it does not duplicate
+the `gkrellm` preset; installing the pack replaces it with the artwork pack.
 
 Required fields (see any theme or `Theme::default()`): `font_family`, `background`,
 `foreground`, `label`, `muted`, `font_small/normal/large`, `green cyan amber red

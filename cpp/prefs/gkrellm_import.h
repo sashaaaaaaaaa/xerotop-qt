@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -24,13 +25,18 @@ std::string gkrellmThemeRoot();
 /// A directory named `gkrellm2` uses its parent (the GTK meta-theme name).
 std::string importedGkrellmThemeName(const std::string &sourceDirectory);
 
-/// Import `sourceDirectory` as `~/.config/xerotop-qt/themes/<name>/`.
-/// `preferredName` overrides the sanitized source directory name.
+/// Import `sourceDirectory` as `<destinationRoot>/<name>/`, defaulting to
+/// `~/.config/xerotop-qt/themes/`. `preferredName` overrides the sanitized
+/// source directory name.
 ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
-                                     const std::string &preferredName = {});
+                                     const std::string &preferredName = {},
+                                     const std::filesystem::path &destinationRoot = {});
 
-/// Install GKrellM's built-in default theme (from embedded resources) as a real
-/// theme pack named "gkrellmdefault" (or preferredName). Includes alternatives.
-ThemeImportResult importBuiltinGkrellmDefaultTheme(const std::string &preferredName = {});
+/// Materialize GKrellM's built-in default theme (from embedded resources) as
+/// a real theme pack named "gkrellmdefault" (or preferredName). Includes
+/// alternatives. Defaults to the user config themes directory.
+ThemeImportResult importBuiltinGkrellmDefaultTheme(
+    const std::string &preferredName = {},
+    const std::filesystem::path &destinationRoot = {});
 
 } // namespace xerotop

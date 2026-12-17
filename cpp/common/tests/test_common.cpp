@@ -325,6 +325,13 @@ void testThemes() {
     const Theme gkrellm = resolveTheme("gkrellm");
     CHECK(!(gkrellm == defaults));
 
+    const Theme gkDefault = resolveTheme("gkrellmdefault");
+    CHECK(!(gkDefault == defaults));
+    CHECK(!(gkDefault == gkrellm));
+    CHECK_EQ(gkDefault.background, std::string("#718082"));
+    CHECK_EQ(gkDefault.label, std::string("#ffffff"));
+    CHECK_EQ(gkDefault.graphBackgroundOpacity, 1.0);
+
     const std::vector<std::string> names = listThemeNames();
     CHECK(!names.empty());
     CHECK_EQ(names.front(), std::string("default"));
@@ -334,6 +341,7 @@ void testThemes() {
     CHECK(contains("breeze"));
     CHECK(contains("breeze-light"));
     CHECK(contains("gkrellm"));
+    CHECK(contains("gkrellmdefault"));
     CHECK(contains("nyz"));
 
     Diagnostics diagnostics;

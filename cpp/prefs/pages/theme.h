@@ -49,7 +49,6 @@ private:
     void saveTheme(bool withPanels);
     void importKrellix();
     void importGkrellm();
-    void installGkrellmDefault();
     void deleteTheme();
     /// Ask about an imported width hint and return the status suffix to show.
     QString offerWidthHint(const ThemeImportResult &result);
