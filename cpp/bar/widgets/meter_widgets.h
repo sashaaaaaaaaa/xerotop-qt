@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include "chart_scale.h"
 #include "palette.h"
 #include "theme.h"
 
@@ -29,6 +30,12 @@ enum class GraphScale {
     DynamicPeak,
     /// Recent min..max range with a little top headroom.
     DynamicRange,
+    /// Opt-in GKrellM profile: zero baseline, grid resolution snapped to a
+    /// table and sticky between draws (see chart_scale.h). Rate charts only.
+    GridSnap,
+    /// Opt-in krellix profile: zero baseline, ceiling follows the current
+    /// sample with headroom and slow decay (see chart_scale.h).
+    AdaptivePeak,
 };
 
 struct GraphSeries {
@@ -96,12 +103,28 @@ public:
     /// to prove that a layout change preserved graph history).
     std::size_t sampleCount() const;
 
+    /// Switch between the construction-time scaling and an opt-in source-app
+    /// profile in place. Sample history is never touched. `Legacy` restores the
+    /// scale and gamma the graph was built with. Calling it again with the same
+    /// arguments is a no-op, so restyle passes never reset scale state.
+    void setChartScale(const ChartScale &scale, ChartKind kind);
+    GraphScale scale() const { return m_scale; }
+    /// Value at the top of the scale for the fixed/profile modes, in the
+    /// graph's own units (percent or KiB/s). Tests use this.
+    double scaleTop() const;
+    /// Grid spacing in graph units while `GridSnap` is active, else 0.
+    double gridSpacing() const;
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
 
 private:
     void layoutOverlay();
+    bool profileActive() const { return m_profileActive; }
+    double windowMax() const;
+    void resetScaleState();
+    void advanceScaleState();
 
     struct Series {
         std::deque<double> values;
@@ -112,6 +135,17 @@ private:
     std::vector<Series> m_series;
     std::deque<std::chrono::steady_clock::time_point> m_times;
     GraphScale m_scale;
+    // Construction-time scaling, restored when a profile is switched off.
+    GraphScale m_legacyScale;
+    double m_legacyGamma = 1.0;
+    bool m_profileActive = false;
+    double m_ceiling = 0.0;
+    ChartKind m_kind = ChartKind::None;
+    double m_unit = 1.0;
+    GridScaleConfig m_gridConfig;
+    GridScaleState m_grid;
+    GridScaleResult m_gridResult;
+    AdaptivePeakState m_adaptive;
     double m_gamma = 1.0;
     double m_minSpan = 0.0;
     double m_window = 60.0;

@@ -87,6 +87,7 @@ private:
     /// Apply per-panel options that can change in place, such as moving a
     /// secondary reading over the graph.
     void applyPanelOptions();
+    void applyChartScale(Panel &panel, const PanelConfig &pc, const BarConfig &bar);
     /// Apply the shell geometry. Returns true when the geometry changed.
     bool configureShell();
     QScreen *targetScreen() const;

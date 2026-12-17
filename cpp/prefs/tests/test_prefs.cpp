@@ -481,6 +481,8 @@ int main(int argc, char **argv) {
     CHECK(imported.notes.find("top banner") == std::string::npos);
     CHECK(imported.caveats.find("top banner collapses") != std::string::npos);
     CHECK_EQ(resolveTheme("krellix-sample").textShadows.at("value").color, std::string("#00000000"));
+    // Source-app chart scaling is written as pack data only.
+    CHECK(resolveTheme("krellix-sample").graph.scaleProfile == ScaleProfile::Krellix);
     CHECK(imported.notes.find("gradient colours approximated") != std::string::npos);
     // Mapped since the accent keys exist, so no longer reported.
     CHECK(imported.notes.find("panel border colour") == std::string::npos);
@@ -887,6 +889,8 @@ StyleMeter *.textcolor = white #010203 shadow
     CHECK_EQ(gkrellmImported.names[0], std::string("gkrellm-sample"));
     CHECK_EQ(gkrellmImported.names[1], std::string("gkrellm-sample-1"));
     CHECK_EQ(gkrellmImported.names[2], std::string("gkrellm-sample-2"));
+    for (const std::string &importedName : gkrellmImported.names)
+        CHECK(resolveTheme(importedName).graph.scaleProfile == ScaleProfile::Gkrellm);
     for (const char *note :
          {"fonts (obsolete since gkrellm 2.2)",
           "data textures", "bg_separator", "decals", "buttons", "spacers", "cap images",

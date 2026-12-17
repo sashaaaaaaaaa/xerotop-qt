@@ -1730,6 +1730,9 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
 
         Theme theme = defaultTheme();
         theme.surfaces = ThemeSurfaces{};
+        // Descriptive data only: the bar ignores it unless the user enables
+        // `[bar] follow_theme_charts` (or sets a panel `graph_scale`).
+        theme.graph.scaleProfile = ScaleProfile::Gkrellm;
         const auto author = scalarString(themeData, "author");
         theme.author = author && !author->empty() ? *author : baseAuthor;
         applyPalette(theme, styles);

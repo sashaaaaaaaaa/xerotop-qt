@@ -19,6 +19,7 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
+#include "chart_scale.h"
 #include "metrics/metrics.h"
 #include "metrics/temp_sampler.h"
 #include "panel_util.h"
@@ -73,6 +74,11 @@ Graph *createGraph(const PanelConfig &config, const PanelContext &context, int h
                             minSpan, window, graphBackground(context.theme), themedHeight);
     if (!colorRole.isEmpty())
         graph->setProperty("colorRole", colorRole);
+    // Opt-in GKrellM/krellix scaling. With no `graph_scale` and no followed
+    // theme profile this resolves to Legacy and the graph keeps `scale`.
+    const ChartScale chartScale = resolveChartScale(config, context.config.bar, context.theme);
+    if (chartScale.mode != ChartScaleMode::Legacy)
+        graph->setChartScale(chartScale, chartKindFor(config.kind));
     graph->setThemeStyle(context.theme);
     graph->setThemeAssets(context.assets);
     if (dataRole != GraphDataRole::None)

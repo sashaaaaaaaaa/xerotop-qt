@@ -19,6 +19,7 @@
 #include <QVBoxLayout>
 #include <QWindow>
 
+#include "chart_scale.h"
 #include "panels/panel.h"
 #include "panels/panel_util.h"
 #include "platform/power.h"
@@ -345,7 +346,22 @@ void BarWindow::applyPanelOptions() {
             panel.setTextOverlay(pc.overlayText.value_or(themeOverlay));
         if (panel.setBarVisible)
             panel.setBarVisible(pc.showBar.value_or(false));
+        applyChartScale(panel, pc, config.bar);
     }
+}
+
+void BarWindow::applyChartScale(Panel &panel, const PanelConfig &pc, const BarConfig &bar) {
+    // Opt-in GKrellM/krellix chart scaling. It is resolved per panel and
+    // applied to the existing graphs in place, so toggling `graph_scale`,
+    // `[bar] follow_theme_charts` or a theme's `[graph] scale_profile` never
+    // drops graph history. `Legacy` restores the construction-time scaling,
+    // and setChartScale() ignores a repeat of the current state.
+    const ChartKind kind = chartKindFor(pc.kind);
+    if (kind == ChartKind::None || !panel.widget)
+        return;
+    const ChartScale scale = resolveChartScale(pc, bar, m_controller->theme());
+    for (Graph *graph : panel.widget->findChildren<Graph *>())
+        graph->setChartScale(scale, kind);
 }
 
 void BarWindow::apply() {

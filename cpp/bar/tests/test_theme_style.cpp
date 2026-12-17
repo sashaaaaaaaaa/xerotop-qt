@@ -4,6 +4,7 @@
 // history. Everything is rendered offscreen.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -1452,12 +1453,173 @@ void testFloatingDrag() {
     std::filesystem::remove_all(root, error);
 }
 
+
+bool nearly(double a, double b, double eps = 1e-6) { return std::fabs(a - b) < eps; }
+
+xerotop::Graph makeRateGraph() {
+    return xerotop::Graph(120, xerotop::GraphScale::DynamicRange, 1.0,
+                          {{xerotop::rgbaFromHex("#ffffff", 1.0), false}}, 1.0, false, 0.0, 0.0,
+                          Qt::black);
+}
+
+void testGraphChartScale() {
+    using xerotop::ChartKind;
+    using xerotop::ChartScale;
+    using xerotop::ChartScaleMode;
+    using xerotop::GraphScale;
+
+    xerotop::Graph graph = makeRateGraph();
+    graph.resize(120, 120);
+    graph.setThemeStyle(themedTheme());
+    graph.push({0.0});
+    graph.push({100.0}); // 100 KiB/s
+    const std::size_t samples = graph.sampleCount();
+    check(graph.scale() == GraphScale::DynamicRange, "a new graph keeps its legacy scale");
+
+    // GKrellM profile: 102400 B/s -> base 20480 -> grid 20000 -> top 120000 B/s.
+    graph.setChartScale({ChartScaleMode::GridSnap, 0.0}, ChartKind::Net);
+    check(graph.scale() == GraphScale::GridSnap, "grid snap profile applies in place");
+    check(graph.sampleCount() == samples, "switching the profile keeps chart history");
+    check(nearly(graph.scaleTop(), 120000.0 / 1024.0), "grid snap top is a multiple of the grid");
+    check(nearly(graph.gridSpacing(), 20000.0 / 1024.0), "grid snap spacing follows the peak");
+
+    // Grid lines sit at multiples of the grid resolution, not at fixed divisions:
+    // five lines on a 120 px chart at y = 100, 80, 60, 40, 20.
+    const QImage snapped = render(graph);
+    for (int y : {20, 40, 60, 80, 100}) {
+        const int red = std::max(pixel(snapped, 60, y - 1).red(), pixel(snapped, 60, y).red());
+        check(red > 200, "grid line at multiple " + std::to_string(y));
+    }
+    check(pixel(snapped, 60, 10).red() < 40, "no grid line between multiples");
+
+    // A repeat of the same profile never resets the sticky scale state.
+    graph.push({3.0});
+    const double top = graph.scaleTop();
+    graph.setChartScale({ChartScaleMode::GridSnap, 0.0}, ChartKind::Net);
+    check(nearly(graph.scaleTop(), top), "restyling with the same profile is a no-op");
+
+    // Back to legacy restores the construction-time scale and keeps history.
+    graph.setChartScale({}, ChartKind::Net);
+    check(graph.scale() == GraphScale::DynamicRange, "legacy mode restores the original scale");
+    check(graph.sampleCount() == samples + 1, "returning to legacy keeps chart history");
+    check(graph.gridSpacing() == 0.0, "legacy mode has no grid spacing");
+
+    // krellix profile replays the held history: 100 KiB/s * 1.10 headroom.
+    xerotop::Graph adaptive = makeRateGraph();
+    adaptive.push({0.0});
+    adaptive.push({100.0});
+    adaptive.setChartScale({ChartScaleMode::AdaptivePeak, 0.0}, ChartKind::Disk);
+    check(adaptive.scale() == GraphScale::AdaptivePeak, "adaptive profile applies in place");
+    check(nearly(adaptive.scaleTop(), 110.0), "adaptive top follows the peak with headroom");
+    adaptive.push({0.0});
+    check(nearly(adaptive.scaleTop(), 108.9), "adaptive top decays 1% per sample");
+
+    // Percent charts are fixed 0..100 and an optional ceiling caps the top.
+    xerotop::Graph percent = makeRateGraph();
+    percent.push({40.0});
+    percent.setChartScale({ChartScaleMode::Fixed, 0.0}, ChartKind::Percent);
+    check(percent.scale() == GraphScale::Fixed && nearly(percent.scaleTop(), 100.0),
+          "fixed profile is 0..100");
+    percent.setChartScale({ChartScaleMode::Fixed, 50.0}, ChartKind::Percent);
+    check(nearly(percent.scaleTop(), 50.0), "graph_scale_max caps the top of the scale");
+    percent.setChartScale({ChartScaleMode::Legacy, 50.0}, ChartKind::Percent);
+    check(percent.scale() == GraphScale::DynamicRange, "a ceiling is ignored without a profile");
+}
+
+void testChartScaleLiveApply() {
+    using xerotop::GraphScale;
+
+    xerotop::Config config = xerotop::defaultConfig();
+    config.panel.clear();
+    for (const char *kind : {"cpu", "memory", "net", "disk", "sensors"}) {
+        xerotop::PanelConfig panel = xerotop::defaultPanelConfig();
+        panel.kind = kind;
+        panel.graph = true;
+        config.panel.push_back(panel);
+    }
+    xerotop::Theme theme = xerotop::defaultTheme();
+    theme.graph.scaleProfile = xerotop::ScaleProfile::Gkrellm;
+
+    xerotop::BarController controller(config, theme);
+    xerotop::BarWindow window(&controller);
+    const auto graphs = window.findChildren<xerotop::Graph *>();
+    check(graphs.size() >= 5, "chart scale test bar built its graphs");
+    if (graphs.size() < 5)
+        return;
+    const auto scales = [&window] {
+        std::vector<GraphScale> result;
+        for (xerotop::Graph *graph : window.findChildren<xerotop::Graph *>())
+            result.push_back(graph->scale());
+        return result;
+    };
+
+    // A theme profile is data: nothing changes until follow_theme_charts is on.
+    const std::vector<GraphScale> legacy = scales();
+    for (GraphScale scale : legacy)
+        check(scale != GraphScale::GridSnap && scale != GraphScale::AdaptivePeak &&
+                  scale != GraphScale::Fixed,
+              "an inert theme profile leaves every chart on its legacy scale");
+
+    for (xerotop::Graph *graph : graphs)
+        graph->push({10.0});
+    std::vector<std::size_t> history;
+    for (xerotop::Graph *graph : graphs)
+        history.push_back(graph->sampleCount());
+
+    // Following the theme switches chart panels in place, history intact.
+    xerotop::Config following = config;
+    following.bar.followThemeCharts = true;
+    xerotop::ApplyResult result = controller.apply(following, theme);
+    check(result.ok && !result.needs.full && result.needs.restyle,
+          "following the theme profile is a restyle, not a rebuild");
+    check(window.findChildren<xerotop::Graph *>() == graphs, "no graph was rebuilt");
+    for (qsizetype i = 0; i < graphs.size(); ++i)
+        check(graphs[i]->sampleCount() == history[static_cast<std::size_t>(i)],
+              "profile switch keeps graph history");
+    bool sawFixed = false, sawSnap = false, sawLegacy = false;
+    for (xerotop::Graph *graph : graphs) {
+        sawFixed = sawFixed || graph->scale() == GraphScale::Fixed;
+        sawSnap = sawSnap || graph->scale() == GraphScale::GridSnap;
+        sawLegacy = sawLegacy || graph->scale() == GraphScale::DynamicRange;
+    }
+    check(sawFixed, "cpu/memory charts are fixed under the gkrellm profile");
+    check(sawSnap, "net/disk charts snap under the gkrellm profile");
+    check(sawLegacy, "other graphs (sensors) keep their own scale");
+
+    // A panel override wins over the followed theme profile.
+    xerotop::Config overridden = following;
+    for (xerotop::PanelConfig &panel : overridden.panel) {
+        if (panel.kind == "net")
+            panel.graphScale = xerotop::ScaleProfile::Krellix;
+        if (panel.kind == "cpu")
+            panel.graphScale = xerotop::ScaleProfile::Current;
+    }
+    result = controller.apply(overridden, theme);
+    check(result.ok && !result.needs.full, "a panel override applies in place");
+    bool netAdaptive = false;
+    for (xerotop::Graph *graph : window.findChildren<xerotop::Graph *>())
+        netAdaptive = netAdaptive || graph->scale() == GraphScale::AdaptivePeak;
+    check(netAdaptive, "a per-panel krellix override reaches the net charts");
+    check(graphs.front()->scale() == GraphScale::DynamicRange,
+          "`current` on a panel restores the legacy scale");
+
+    // Switching everything off returns to the historical scaling.
+    result = controller.apply(config, theme);
+    check(result.ok && !result.needs.full, "turning the profile off is not a rebuild");
+    check(scales() == legacy, "unset keys restore the exact legacy scales");
+    for (qsizetype i = 0; i < graphs.size(); ++i)
+        check(graphs[i]->sampleCount() == history[static_cast<std::size_t>(i)],
+              "turning it off keeps graph history");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
 
     testGraphGrid();
+    testGraphChartScale();
+    testChartScaleLiveApply();
     testMeterStyles();
     testSurfaceWiring();
     testFontWeights();

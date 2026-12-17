@@ -363,6 +363,8 @@ ThemeImportResult importKrellixTheme(const std::string &sourceDirectory,
 
     Theme theme = defaultTheme();
     theme.surfaces = ThemeSurfaces{};
+    // Descriptive data only: inert unless `[bar] follow_theme_charts` is on.
+    theme.graph.scaleProfile = ScaleProfile::Krellix;
     // Krellix level meters are moving-notch sliders rather than filled bars.
     theme.meter.style = MeterStyle::Slider;
     // A sparse krellix theme still renders with krellix's defaults: start from

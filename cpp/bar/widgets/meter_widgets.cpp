@@ -47,6 +47,8 @@ Graph::Graph(int height, GraphScale scale, double gamma, std::vector<GraphSeries
              QColor background, bool followThemeHeight, QWidget *parent)
     : QWidget(parent),
       m_scale(scale),
+      m_legacyScale(scale),
+      m_legacyGamma(gamma > 0.0 ? gamma : 1.0),
       m_gamma(gamma > 0.0 ? gamma : 1.0),
       m_minSpan(std::max(0.0, minSpan)),
       m_window(windowSeconds > 0.0 ? windowSeconds : 60.0),
@@ -145,6 +147,102 @@ void Graph::layoutOverlay() {
     m_overlay->setGeometry(area.left(), area.bottom() - height + 1, area.width(), height);
 }
 
+double Graph::windowMax() const {
+    double peak = 0.0;
+    for (const Series &series : m_series) {
+        for (double value : series.values)
+            peak = std::max(peak, value);
+    }
+    return peak;
+}
+
+void Graph::resetScaleState() {
+    m_grid = GridScaleState{};
+    m_adaptive = AdaptivePeakState{};
+    m_gridConfig = gridScaleConfigFor(m_kind);
+    m_unit = chartUnitFor(m_kind);
+    m_gridResult = updateGridScale(m_grid, 0.0, m_gridConfig);
+    if (m_scale == GraphScale::GridSnap) {
+        m_gridResult = updateGridScale(m_grid, windowMax() * m_unit, m_gridConfig);
+    } else if (m_scale == GraphScale::AdaptivePeak) {
+        // Replay the held history so a switch looks like the chart always
+        // used this profile.
+        std::size_t n = 0;
+        for (const Series &series : m_series)
+            n = std::max(n, series.values.size());
+        for (std::size_t i = 0; i < n; ++i) {
+            double sample = 0.0;
+            for (const Series &series : m_series) {
+                if (i < series.values.size())
+                    sample = std::max(sample, series.values[i]);
+            }
+            updateAdaptivePeak(m_adaptive, sample * m_unit);
+        }
+    }
+}
+
+void Graph::advanceScaleState() {
+    if (m_scale == GraphScale::GridSnap) {
+        m_gridResult = updateGridScale(m_grid, windowMax() * m_unit, m_gridConfig);
+    } else if (m_scale == GraphScale::AdaptivePeak) {
+        double sample = 0.0;
+        for (const Series &series : m_series) {
+            if (!series.values.empty())
+                sample = std::max(sample, series.values.back());
+        }
+        updateAdaptivePeak(m_adaptive, sample * m_unit);
+    }
+}
+
+void Graph::setChartScale(const ChartScale &scale, ChartKind kind) {
+    GraphScale target = m_legacyScale;
+    switch (scale.mode) {
+    case ChartScaleMode::Legacy: target = m_legacyScale; break;
+    case ChartScaleMode::Fixed: target = GraphScale::Fixed; break;
+    case ChartScaleMode::GridSnap: target = GraphScale::GridSnap; break;
+    case ChartScaleMode::AdaptivePeak: target = GraphScale::AdaptivePeak; break;
+    }
+    const bool active = scale.mode != ChartScaleMode::Legacy;
+    const double ceiling = active ? std::max(0.0, scale.ceiling) : 0.0;
+    const ChartKind newKind = active ? kind : ChartKind::None;
+    if (target == m_scale && active == m_profileActive && ceiling == m_ceiling &&
+        newKind == m_kind)
+        return;
+    m_scale = target;
+    m_profileActive = active;
+    m_ceiling = ceiling;
+    m_kind = newKind;
+    // Profiles are linear (GKrellM and krellix charts have no gamma); the
+    // construction-time gamma only returns with the construction-time scale.
+    m_gamma = active ? 1.0 : m_legacyGamma;
+    resetScaleState();
+    update();
+}
+
+double Graph::scaleTop() const {
+    double top = 1.0;
+    switch (m_scale) {
+    case GraphScale::Fixed:
+        top = 100.0;
+        break;
+    case GraphScale::GridSnap:
+        top = m_gridResult.max / m_unit;
+        break;
+    case GraphScale::AdaptivePeak:
+        top = std::max(m_adaptive.max, kAdaptiveFloorBytes) / m_unit;
+        break;
+    default:
+        break;
+    }
+    if (m_ceiling > 0.0)
+        top = std::min(top, m_ceiling);
+    return top;
+}
+
+double Graph::gridSpacing() const {
+    return m_scale == GraphScale::GridSnap ? m_gridResult.res / m_unit : 0.0;
+}
+
 std::size_t Graph::sampleCount() const {
     std::size_t count = 0;
     for (const Series &series : m_series)
@@ -166,6 +264,7 @@ void Graph::push(const std::vector<double> &values) {
         for (Series &series : m_series)
             series.values.pop_front();
     }
+    advanceScaleState();
     update();
 }
 
@@ -189,7 +288,25 @@ void Graph::paintEvent(QPaintEvent *) {
     // GKrellM's normal grid mode includes the top and bottom lines; restrained
     // mode (and xerotop's historical look) only draws interior divisions.
     std::vector<double> gridYs;
-    if (m_gridLines > 0) {
+    if (m_scale == GraphScale::GridSnap && m_gridLines > 0) {
+        // GKrellM draws a line at every multiple of the grid resolution, so
+        // the lines show the scale instead of a fixed number of divisions.
+        const double top = scaleTop();
+        const double spacing = gridSpacing();
+        if (m_gridTopBottom)
+            gridYs.push_back(0.0);
+        if (spacing > 0.0 && top > 0.0) {
+            for (int k = 1; k <= 64 && k * spacing < top - 1e-9; ++k)
+                gridYs.push_back(chartHeight * (1.0 - k * spacing / top));
+        }
+        if (m_gridTopBottom)
+            gridYs.push_back(chartHeight - 1.0);
+        painter.save();
+        painter.setPen(QPen(m_gridColor, m_gridWidth));
+        for (double y : gridYs)
+            painter.drawLine(QPointF(0.0, y), QPointF(chartWidth, y));
+        painter.restore();
+    } else if (m_gridLines > 0) {
         if (m_gridTopBottom) {
             // GKrellM's normal mode draws the first and last rows, not a line
             // just outside the chart.
@@ -219,9 +336,16 @@ void Graph::paintEvent(QPaintEvent *) {
     double hi = 1.0;
     switch (m_scale) {
     case GraphScale::Fixed: {
-        // Reserved for absolute 0..100 percentage graphs.
+        // Absolute 0..100 percentage graphs (optionally capped by a profile
+        // ceiling).
         lo = 0.0;
-        hi = 100.0;
+        hi = scaleTop();
+        break;
+    }
+    case GraphScale::GridSnap:
+    case GraphScale::AdaptivePeak: {
+        lo = 0.0;
+        hi = scaleTop();
         break;
     }
     case GraphScale::DynamicPeak: {
@@ -250,7 +374,7 @@ void Graph::paintEvent(QPaintEvent *) {
     }
     }
 
-    if (m_minSpan > 0.0 && hi - lo < m_minSpan) {
+    if (m_minSpan > 0.0 && !m_profileActive && hi - lo < m_minSpan) {
         const double middle = (lo + hi) / 2.0;
         lo = middle - m_minSpan / 2.0;
         hi = middle + m_minSpan / 2.0;

@@ -141,6 +141,45 @@ keeps the single-colour trace. `grid_top_bottom` affects the grid rows drawn by
 otherwise only interior divisions are drawn. All three apply through
 `restyle()`, so graph history survives.
 
+### Chart scale profiles (opt-in)
+
+```toml
+[graph]
+scale_profile = "gkrellm"   # "gkrellm" | "krellix"; omitted = no profile
+```
+
+`scale_profile` records how the source app scaled its charts. The krellix and
+gkrellm importers write it; it is **data, not a switch**. A theme carrying it
+changes nothing until the user opts in, either globally or per panel:
+
+```toml
+# config.toml
+[bar]
+follow_theme_charts = true      # use the active theme's scale_profile
+
+[[panel]]
+type = "net"
+graph_scale = "krellix"         # current | gkrellm | krellix; wins over the theme
+graph_scale_max = 0             # optional cap on the top of the scale (% or KiB/s)
+```
+
+Precedence is the panel's `graph_scale`, then the theme profile (only when
+`follow_theme_charts` is true), then today's scaling. `graph_scale = "current"`
+pins a panel to today's scaling even when the theme is followed. With none of
+these set, every chart scales exactly as before.
+
+| Panel kinds | `gkrellm` | `krellix` |
+| --- | --- | --- |
+| `cpu`, `memory`, `gpu` | fixed 0–100 | fixed 0–100 |
+| `net`, `disk` | zero baseline, grid snapped to a 1-2-3-5-7 table (5-grid base, sticky, recalibrates after 10 low draws), grid lines at each multiple | zero baseline, ceiling = max(1 KiB/s, 0.99 × previous, 1.10 × current sample) |
+| everything else | unchanged | unchanged |
+
+Profiles are linear (`graph_gamma` only applies to today's scaling). GKrellM's
+memory chart plots swap I/O and its percentage monitors are fixed-scale, which
+is why percent panels are fixed under both profiles. Switching profile, or
+toggling `follow_theme_charts`, applies through `restyle()` on the existing
+graphs, so history survives; a repeated apply never resets the scale state.
+
 ## `[meter]`
 
 ```toml

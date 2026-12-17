@@ -838,7 +838,7 @@ graph = true
 # graph_window = 60  # seconds of history shown (optional)
 # graph_width  = 80  # px, horizontal bars only (fixed so values can't resize it)
 # graph_scale = "gkrellm"   # current | gkrellm | krellix (per-panel override)
-# graph_scale_max = 0      # optional numeric ceiling; 0 = no ceiling
+# graph_scale_max = 0      # optional cap on the scale top (% or KiB/s); 0 = none
 # cpu_stack = false        # stacked user/sys/nice CPU chart (rebuilds the panel)
 # omit_nice = false        # only used with cpu_stack
 # text_format = "$T"       # GKrellM-style reading tokens (unset = current text)

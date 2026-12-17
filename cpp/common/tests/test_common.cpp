@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include "chart_scale.h"
 #include "config.h"
 #include "header.h"
 #include "merge.h"
@@ -1371,6 +1372,164 @@ void testSaveBarPlacement() {
 
 } // namespace
 
+double nearTo(double a, double b) { return std::fabs(a - b) < 1e-6; }
+
+PanelConfig chartPanel(std::string_view kind) {
+    PanelConfig panel;
+    panel.kind = std::string(kind);
+    return panel;
+}
+
+void testChartScaleResolution() {
+    CHECK(chartKindFor("cpu") == ChartKind::Percent);
+    CHECK(chartKindFor("memory") == ChartKind::Percent);
+    CHECK(chartKindFor("gpu") == ChartKind::Percent);
+    CHECK(chartKindFor("net") == ChartKind::Net);
+    CHECK(chartKindFor("disk") == ChartKind::Disk);
+    CHECK(chartKindFor("sensors") == ChartKind::None);
+    CHECK(chartKindFor("weather") == ChartKind::None);
+
+    // Unset configuration never leaves the historical scaling.
+    BarConfig bar;
+    Theme theme;
+    for (std::string_view kind : {"cpu", "memory", "gpu", "net", "disk", "sensors"})
+        CHECK(resolveChartScale(chartPanel(kind), bar, theme) == ChartScale{});
+
+    // A panel override applies on its own and picks the per-kind rule.
+    PanelConfig cpu = chartPanel("cpu");
+    PanelConfig net = chartPanel("net");
+    PanelConfig disk = chartPanel("disk");
+    PanelConfig sensors = chartPanel("sensors");
+    for (PanelConfig *panel : {&cpu, &net, &disk, &sensors})
+        panel->graphScale = ScaleProfile::Gkrellm;
+    CHECK(resolveChartScale(cpu, bar, theme).mode == ChartScaleMode::Fixed);
+    CHECK(resolveChartScale(net, bar, theme).mode == ChartScaleMode::GridSnap);
+    CHECK(resolveChartScale(disk, bar, theme).mode == ChartScaleMode::GridSnap);
+    CHECK(resolveChartScale(sensors, bar, theme).mode == ChartScaleMode::Legacy);
+    for (PanelConfig *panel : {&cpu, &net, &disk, &sensors})
+        panel->graphScale = ScaleProfile::Krellix;
+    CHECK(resolveChartScale(cpu, bar, theme).mode == ChartScaleMode::Fixed);
+    CHECK(resolveChartScale(net, bar, theme).mode == ChartScaleMode::AdaptivePeak);
+    CHECK(resolveChartScale(disk, bar, theme).mode == ChartScaleMode::AdaptivePeak);
+    CHECK(resolveChartScale(sensors, bar, theme).mode == ChartScaleMode::Legacy);
+
+    // The theme's profile is data until follow_theme_charts is on.
+    PanelConfig plain = chartPanel("net");
+    theme.graph.scaleProfile = ScaleProfile::Gkrellm;
+    CHECK(resolveChartScale(plain, bar, theme) == ChartScale{});
+    bar.followThemeCharts = false;
+    CHECK(resolveChartScale(plain, bar, theme) == ChartScale{});
+    bar.followThemeCharts = true;
+    CHECK(resolveChartScale(plain, bar, theme).mode == ChartScaleMode::GridSnap);
+    CHECK(effectiveScaleProfile(plain, bar, theme) == ScaleProfile::Gkrellm);
+
+    // `current` on a panel beats the theme; another profile beats it too.
+    plain.graphScale = ScaleProfile::Current;
+    CHECK(resolveChartScale(plain, bar, theme) == ChartScale{});
+    plain.graphScale = ScaleProfile::Krellix;
+    CHECK(resolveChartScale(plain, bar, theme).mode == ChartScaleMode::AdaptivePeak);
+
+    // A theme without a profile stays inert even when following.
+    Theme flat;
+    PanelConfig other = chartPanel("cpu");
+    CHECK(resolveChartScale(other, bar, flat) == ChartScale{});
+
+    // The ceiling only exists when a profile is active.
+    PanelConfig capped = chartPanel("cpu");
+    capped.graphScaleMax = 50.0;
+    BarConfig off;
+    CHECK(resolveChartScale(capped, off, flat) == ChartScale{});
+    capped.graphScale = ScaleProfile::Gkrellm;
+    CHECK(nearTo(resolveChartScale(capped, off, flat).ceiling, 50.0));
+    capped.graphScale = ScaleProfile::Current;
+    CHECK(resolveChartScale(capped, off, flat) == ChartScale{});
+    capped.graphScale = ScaleProfile::Gkrellm;
+    capped.graphScaleMax = 0.0;
+    CHECK(nearTo(resolveChartScale(capped, off, flat).ceiling, 0.0));
+}
+
+void testGridScaleSequence() {
+    // Default GKrellM table is 1-2-3-5-7 with 1.5 per decade.
+    CHECK(nearTo(gridSequence(600, false, 5, 5e8, false), 500));
+    CHECK(nearTo(gridSequence(140, false, 5, 5e8, false), 100));
+    CHECK(nearTo(gridSequence(140, false, 5, 5e8, true), 150));
+    CHECK(nearTo(gridSequence(4, false, 1, 5e8, false), 3));
+    CHECK(nearTo(gridSequence(26000, false, 5, 5e8, false), 20000));
+    CHECK(nearTo(gridSequence(3, false, 5, 5e8, false), 5));       // clamped to low
+    CHECK(nearTo(gridSequence(9e9, false, 5, 5e8, true), 5e8));    // clamped to high
+    CHECK(nearTo(gridSequence(400, true, 1, 5e8, false), 200));    // 1-2-5 table
+    CHECK(nearTo(gridSequence(400, true, 1, 5e8, true), 500));
+}
+
+void testGridScaleState() {
+    const GridScaleConfig net = gridScaleConfigFor(ChartKind::Net);
+    GridScaleState state;
+
+    // Idle chart keeps the monitor's default resolution.
+    GridScaleResult r = updateGridScale(state, 0.0, net);
+    CHECK(nearTo(r.res, 20000));
+    CHECK(nearTo(r.max, 20000));
+
+    // First traffic: base = peak / 5, snapped down; scale max is a multiple.
+    r = updateGridScale(state, 3000.0, net);
+    CHECK(nearTo(r.res, 500));
+    CHECK(nearTo(r.max, 3000));
+    r = updateGridScale(state, 3100.0, net);
+    CHECK(nearTo(r.res, 500));
+    CHECK(nearTo(r.max, 3500));
+
+    // A burst grows the grid immediately.
+    r = updateGridScale(state, 130000.0, net);
+    CHECK(nearTo(r.res, 20000));
+    CHECK(nearTo(r.max, 140000));
+
+    // Traffic collapses: the grid is sticky for nine draws, then recalibrates.
+    r = updateGridScale(state, 3000.0, net);
+    CHECK(nearTo(r.res, 20000));
+    for (int i = 1; i <= 9; ++i) {
+        r = updateGridScale(state, 3000.0, net);
+        CHECK(nearTo(r.res, 20000));
+    }
+    r = updateGridScale(state, 3000.0, net);
+    CHECK(nearTo(r.res, 500));
+    CHECK(nearTo(r.max, 3000));
+
+    // "Stick" mode never recalibrates downward.
+    GridScaleConfig stuck = net;
+    stuck.stick = true;
+    GridScaleState sticky;
+    updateGridScale(sticky, 130000.0, stuck);
+    for (int i = 0; i < 40; ++i)
+        r = updateGridScale(sticky, 10.0, stuck);
+    CHECK(nearTo(r.res, 20000));
+
+    // Disk has its own defaults and limits.
+    const GridScaleConfig disk = gridScaleConfigFor(ChartKind::Disk);
+    CHECK(nearTo(disk.initialRes, 2000));
+    CHECK(nearTo(disk.minRes, 10));
+    GridScaleState diskState;
+    CHECK(nearTo(updateGridScale(diskState, 0.0, disk).max, 2000));
+
+    // Net/disk graphs carry KiB/s; the scale works in bytes.
+    CHECK(nearTo(chartUnitFor(ChartKind::Net), 1024.0));
+    CHECK(nearTo(chartUnitFor(ChartKind::Disk), 1024.0));
+    CHECK(nearTo(chartUnitFor(ChartKind::Percent), 1.0));
+}
+
+void testAdaptivePeak() {
+    AdaptivePeakState state;
+    CHECK(nearTo(updateAdaptivePeak(state, 0.0), kAdaptiveFloorBytes));
+    CHECK(nearTo(updateAdaptivePeak(state, 100000.0), 110000.0));
+    CHECK(nearTo(updateAdaptivePeak(state, 0.0), 108900.0));
+    CHECK(nearTo(updateAdaptivePeak(state, 50000.0), 107811.0));
+    // Decay never drops below the 1 KB/s floor.
+    for (int i = 0; i < 2000; ++i)
+        updateAdaptivePeak(state, 0.0);
+    CHECK(nearTo(state.max, kAdaptiveFloorBytes));
+    // The ceiling follows a larger sample immediately.
+    CHECK(nearTo(updateAdaptivePeak(state, 2000.0), 2200.0));
+}
+
 int main() {
     testDefaults();
     testStarterDocument();
@@ -1391,6 +1550,10 @@ int main() {
     testPanelKindsAndHeader();
     testSensors();
     testTierClassification();
+    testChartScaleResolution();
+    testGridScaleSequence();
+    testGridScaleState();
+    testAdaptivePeak();
     testMergeText();
     testPathsAndImport();
     testLoadWritesStarter();
