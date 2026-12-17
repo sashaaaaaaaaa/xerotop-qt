@@ -180,6 +180,52 @@ is why percent panels are fixed under both profiles. Switching profile, or
 toggling `follow_theme_charts`, applies through `restyle()` on the existing
 graphs, so history survives; a repeated apply never resets the scale state.
 
+## GKrellM-style behavior (`config.toml`, all optional)
+
+These keys live in the user's config, not in a theme. With none of them set,
+every panel reads and renders exactly as before.
+
+```toml
+[bar]
+follow_theme_charts = false   # opt into a theme's [graph] scale_profile
+
+[[panel]]
+type = "cpu"
+text_format = "$T $u/$s/$n"   # GKrellM-style reading; unset = current text
+bar_interval = 0.1            # update the krell independently of the chart
+bar_ema_period = 3            # 2/(period+1) smoothing; 0/1 = raw
+cpu_stack = true              # three-series user/sys/nice aggregate chart
+omit_nice = true              # exclude nice from the reading/bar total
+warn_above = 80               # optional alert limits
+alarm_above = 95
+warn_below = 10
+alarm_below = 5
+```
+
+`text_format` expands `$L` (label), `$H` (host) and, per kind, `$T` (percent,
+total rate or uptime), `$u/$s/$n` (CPU user/sys/nice; memory/GPU `$u` is used
+GB), `$m/$M` (used/total GB), `$r/$t` (net rx/tx bytes/s), `$r/$w` (disk
+read/write bytes/s) and `$1/$5/$15` (uptime loads). Unknown tokens are kept
+literally; `$$` emits a literal dollar.
+
+`bar_interval`/`bar_ema_period` drive the GKrellM-style fast krell; without
+`bar_interval` no extra timer exists. `cpu_stack` only changes the aggregate
+CPU panel (`core < 0`) and turns on lazy user/sys/nice sampling; toggling it is
+a full rebuild and resets that chart's history. `omit_nice` only affects that
+stacked reading/bar and applies in place.
+
+Thresholds are panel-wide. High limits fire at or above the value, low limits
+at or below it; alarm wins over warning, and warning/alarm use the theme's
+`amber`/`red`. `0` means unset (no check), so set a row back to `0` to erase
+its key. Supported kinds are `cpu`, `cores`, `memory`, `gpu`, `disk`, `net`
+(combined rx+tx bytes/s), `sensors` (each row in its own units), `battery`,
+`volume` and `brightness`. Checks run from each panel's existing reading — no
+new timer, sampler, config read or network client is started; an edit reaches
+the next sample without rebuilding the panel.
+
+All these keys except a `cpu_stack` toggle apply on the light tiers; interval
+edits retune the existing scheduler instead of rebuilding.
+
 ## `[meter]`
 
 ```toml
@@ -395,6 +441,31 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   through, as gkrellm draws it. `1` (or any other non-zero value) drops that
   area's art.
 
+## Importing settings
+
+The General tab's settings-import buttons read a krellix settings file or a
+GKrellM `user-config` without modifying either. The dialog shows one checkbox
+per group; nothing is written until **Apply selected**, and edits go through
+the prefs document so surrounding config comments survive.
+
+| Group | Source | Destination |
+| --- | --- | --- |
+| Panel list and order | krellix `monitors/order` / per-monitor sections; GKrellM monitor enables | Only known 1:1 kinds; per-device and plugin monitors are reported as skipped |
+| Bar size and placement | krellix `window`/`appearance`; GKrellM position and `chart_width` | `bar.x`/`y`/`floating` and `bar.thickness`; the edge policy is untouched |
+| Per-panel intervals | krellix `update/interval_ms`; GKrellM `update_HZ` | Existing panels' `interval` via the light scheduler refresh |
+| Thresholds / alerts | krellix `monitors/cpu` and `monitors/sensors`; GKrellM `alert_config limits` | First panel of each supported kind, with panel-wide limits |
+
+Panel order is unchecked by default because it replaces panel blocks (and
+their comments) and forces a full rebuild. Thresholds are also unchecked by
+default; placement and intervals are checked when values are found. GKrellM
+limits are divided by `float_factor` (default `1000`; sensor lines may use
+`gkrellm_float_factor`), and `alert_config values` high/low flags decide which
+of the four limits are imported. Legacy `alertconfig` lines are accepted.
+`meminfo swap` has no threshold panel and is reported as skipped; extra
+per-interface/per-sensor limits collapse to the first panel of that kind.
+Krellix stores only CPU percent and sensor temperature upper limits, so its
+low limits stay unset. Skipped items are listed in the dialog and status line.
+
 ## Prefs controls
 
 The Theme tab edits the active theme document live: font family and sizes,
@@ -406,6 +477,11 @@ fill opacity, and meter style (including slider), track colour/opacity and indic
 colours and header buttons. A theme's `author` credit, when present, is shown
 above the font controls.
 
+The Panels detail page exposes the optional config-side behavior above: chart
+scale override, stacked CPU and `omit_nice`, `text_format`, the fast krell
+interval/EMA, and alert thresholds on supported kinds. Threshold fields show
+`0` for unset and erase their keys when set back to `0`; they take effect on
+the panel's next update without a rebuild.
 
 ### Text shadows
 

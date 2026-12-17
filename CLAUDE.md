@@ -70,6 +70,14 @@ edit. Use the lightest tier that does the job:
   placement `x`/`y`). No rebuild.
 - `apply_mail()` / `apply_header()` — mail + header-command edits, applied live
   (the click handlers read their command live) without a rebuild.
+- Threshold edits (`warn_above`, `alarm_above`, `warn_below`, `alarm_below`),
+  `text_format`, `omit_nice` (while `cpu_stack` is on), theme scale/profile
+  edits and `[bar] follow_theme_charts` use `restyle()`: the live config reaches
+  panel update callbacks through `Panel::refreshConfig`, so no rebuild happens.
+  Threshold checks run inside existing `panel.update` paths, with no new timer
+  or sampler; the next sample recolours the reading/meter. Interval edits use
+  the light scheduler refresh; toggling `cpu_stack` changes the series count
+  and is the one compatibility key that takes the full tier.
 - `apply()` — **full rebuild**: drops and recreates every panel, resetting all
   graph history. Only for structural changes (add/remove/reorder panels, edge
   flip, panel-content toggles).
@@ -259,7 +267,16 @@ Overlays, unsupported surfaces/images/frame edges, plugin-only panel kinds and
 icons, network-only krell colours, accent/chart_overlay shadows and
 `animation.json` are reported in the status line as not imported. Asset paths
 must canonicalize inside the source directory; collisions ask for another name,
-and a failed import removes the partial pack. There is no gkrellm importer.
+and a failed import removes the partial pack. GKrellM theme directories are a
+separate read-only importer in the same tab (see `docs/themes.md`).
+
+General page settings import accepts a krellix settings file or GKrellM
+`user-config` and shows one preview checkbox per group. Panel order and
+thresholds default off; placement and intervals default on when values are
+found. Nothing is written until Apply, and thresholds land on the first panel
+of each mapped kind (panel-wide limits). GKrellM `alert_config limits` values
+are divided by `float_factor` (default 1000), and `alert_config values`
+high/low flags decide which limits are imported.
 
 ## Packaging
 
