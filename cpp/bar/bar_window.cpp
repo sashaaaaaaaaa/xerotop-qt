@@ -172,8 +172,14 @@ BarWindow::BarWindow(BarController *controller, QWidget *parent)
     if (QWindow *handle = windowHandle()) {
         connect(handle, &QWindow::screenChanged, this, &BarWindow::relayout);
     }
-    connect(qGuiApp, &QGuiApplication::screenAdded, this, &BarWindow::relayout);
-    connect(qGuiApp, &QGuiApplication::screenRemoved, this, &BarWindow::relayout);
+    for (QScreen *screen : QGuiApplication::screens())
+        watchScreen(screen);
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, [this](QScreen *screen) {
+        watchScreen(screen);
+        onScreenTopologyChanged();
+    });
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this,
+            [this](QScreen *) { onScreenTopologyChanged(); });
 
     apply();
 }
@@ -441,6 +447,45 @@ QScreen *BarWindow::targetScreen() const {
     return screens.isEmpty() ? nullptr : screens.front();
 }
 
+void BarWindow::watchScreen(QScreen *screen) {
+    if (!screen || m_watchedScreens.contains(screen))
+        return;
+    m_watchedScreens.insert(screen);
+
+    // A geometry-only change (DPMS wake, mode switch) does not alter the
+    // desired size of a fixed-length bar, so the normal geometry comparison
+    // would skip the commit. Mark the shell for a fresh surface instead.
+    const auto changed = [this, screen] {
+        if (screen == targetScreen()) {
+            m_forceShellReattach = true;
+            relayout();
+        }
+    };
+    connect(screen, &QScreen::geometryChanged, this, changed);
+    connect(screen, &QScreen::refreshRateChanged, this, changed);
+    connect(screen, &QObject::destroyed, this, [this, screen] {
+        m_watchedScreens.remove(screen);
+    });
+}
+
+void BarWindow::onScreenTopologyChanged() {
+    ++m_screenGeneration;
+    m_forceShellReattach = true;
+    relayout();
+}
+
+void BarWindow::reattachShell() {
+    m_reattachPending = false;
+    if (!isVisible())
+        return;
+    // Layer-shell-qt binds the output when it creates the shell surface and
+    // does not react to later screenChanged signals. The compositor has already
+    // closed the old surface when its output went away; a hide/show cycle maps
+    // a new one on the current target screen without rebuilding any panels.
+    hide();
+    show();
+}
+
 QPoint BarWindow::clampFloatingPosition(const QPoint &pos, const QSize &size) const {
     QScreen *screen = targetScreen();
     if (!screen)
@@ -586,11 +631,14 @@ bool BarWindow::configureShell() {
         margins = QMargins(pos.x(), pos.y(), 0, 0);
     }
 
-    const bool unchanged = m_shellValid &&
+    // An output reset invalidates the compositor-side surface even when all
+    // cached numbers still match. Force a recommit and a fresh layer surface.
+    const bool reattach = m_forceShellReattach || screen != m_shellScreen ||
+                          m_shellScreenGeneration != m_screenGeneration;
+    const bool unchanged = m_shellValid && !reattach &&
                            static_cast<int>(anchors.toInt()) == m_shellAnchors &&
                            static_cast<int>(layer) == m_shellLayer && zone == m_shellZone &&
-                           desired == m_shellSize && margins == m_shellMargins &&
-                           screen == m_shellScreen;
+                           desired == m_shellSize && margins == m_shellMargins;
     if (!unchanged) {
         shell->setScope(QStringLiteral("xerotop-qt"));
         shell->setCloseOnDismissed(false);
@@ -613,8 +661,19 @@ bool BarWindow::configureShell() {
         m_shellSize = desired;
         m_shellMargins = margins;
         m_shellScreen = screen;
+        m_shellScreenGeneration = m_screenGeneration;
+        m_forceShellReattach = false;
         if (m_dragging)
             m_dragCommitted = m_dragPosition;
+
+        // The output is chosen at surface creation, so a topology/geometry
+        // change must remap the window, not just resend layer-shell state.
+        // Queue it outside this call: relayout() also runs from paint/resize
+        // paths, where hiding the widget in place would be unsafe.
+        if (reattach && isVisible() && !m_reattachPending) {
+            m_reattachPending = true;
+            QMetaObject::invokeMethod(this, [this] { reattachShell(); }, Qt::QueuedConnection);
+        }
 
         // Layer-shell state is double buffered and only takes effect on a
         // surface commit. A placement-only change leaves the contents looking

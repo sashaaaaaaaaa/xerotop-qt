@@ -25,7 +25,11 @@ interface. GPL-3.0-or-later.
   request (`QWindow::requestUpdate`), not by widget paints, which can run several
   times per compositor frame; one target is derived per frame from the newest
   pointer sample. The release commits the last motion target, because Wayland
-  button events repeat a stale surface-local position.
+  button events repeat a stale surface-local position. Layer-shell-qt binds the
+  output only when it creates the surface, and the compositor closes that surface
+  when an output disappears (DPMS/hotplug). An output change therefore queues a
+  hide/show cycle to remap a fresh layer surface on the current target screen;
+  this preserves panels and graph history, unlike `apply()`.
 - `cpp/bar/panels/` — panel builders. Panel kinds: `header clock cpu cores
   memory gpu disk net sensors battery volume brightness keyboard wx mail top
   uptime tasks tray`.

@@ -9,6 +9,7 @@
 
 #include <QMargins>
 #include <QPoint>
+#include <QSet>
 #include <QSize>
 #include <QWidget>
 
@@ -98,6 +99,15 @@ private:
     QPoint clampFloatingPosition(const QPoint &pos, const QSize &size) const;
     /// Persist `bar.floating`/`bar.x`/`bar.y` after a drag or menu toggle.
     void savePlacement();
+    /// Layer-shell-qt chooses the output only when the surface is created. A
+    /// compositor closes a layer surface when its output disappears, so an
+    /// output change needs a fresh surface; hiding and showing the widget keeps
+    /// the panels (and their graph history) intact.
+    void reattachShell();
+    /// Track screen geometry/refresh changes and force a shell reattach when
+    /// the screen hosting the bar changes underneath us (DPMS, replug).
+    void watchScreen(QScreen *screen);
+    void onScreenTopologyChanged();
 
     BarController *m_controller = nullptr;
     QBoxLayout *m_layout = nullptr;
@@ -121,6 +131,11 @@ private:
     QSize m_shellSize;
     QMargins m_shellMargins;
     QScreen *m_shellScreen = nullptr;
+    quint64 m_screenGeneration = 0;
+    quint64 m_shellScreenGeneration = 0;
+    bool m_forceShellReattach = false;
+    bool m_reattachPending = false;
+    QSet<QScreen *> m_watchedScreens;
 
     // Free-floating drag state. The position is local until the release so a
     // drag does not bump the controller revision on every mouse move. The grab
