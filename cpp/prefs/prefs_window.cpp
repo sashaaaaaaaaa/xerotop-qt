@@ -257,6 +257,7 @@ void PrefsWindow::handleState() {
 void PrefsWindow::markDirty(const QString &path) {
     m_dirty.insert(path);
     scheduleApply();
+    emit configChanged(path);
 }
 
 void PrefsWindow::themeEdited() {

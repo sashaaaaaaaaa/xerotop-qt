@@ -42,7 +42,7 @@ QComboBox *addCombo(QFormLayout *form, const QString &label,
 /// The rows every polled panel shares.
 void addIntervalRow(PrefsWindow *window, QFormLayout *form, int index);
 void addShowLabelRow(PrefsWindow *window, QFormLayout *form, int index);
-void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, int defaultHeight);
+void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, bool compact = false);
 
 /// Optional warning/alarm limits for panels with an alert runtime. `0` means
 /// unset, and setting a row back to `0` erases its TOML key. Unsupported kinds

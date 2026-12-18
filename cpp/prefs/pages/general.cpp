@@ -8,6 +8,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QFont>
 #include <QPair>
 #include <QScreen>
 #include <QScrollArea>
@@ -141,9 +142,45 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
     m_gamma->setToolTip(tr("Graph spikiness: 1.0 matches ewwii, higher sharpens peaks"));
     form->addRow(tr("Graph gamma"), m_gamma);
 
+    auto *monitoringTitle = new QLabel(tr("Monitoring defaults"));
+    QFont monitoringFont = monitoringTitle->font();
+    monitoringFont.setBold(true);
+    monitoringTitle->setFont(monitoringFont);
+    form->addRow(monitoringTitle);
+
+    m_defaultGraphHeight = new QSpinBox;
+    m_defaultGraphHeight->setRange(0, 200);
+    m_defaultGraphHeight->setSpecialValueText(tr("Default (theme chart height)"));
+    m_defaultGraphHeight->setSuffix(tr(" px"));
+    m_defaultGraphHeight->setToolTip(tr("Default follows the active theme’s chart height. Set a value to override all standard charts."));
+    form->addRow(tr("Default graph height"), m_defaultGraphHeight);
+
+    m_defaultGraphWindow = new QDoubleSpinBox;
+    m_defaultGraphWindow->setRange(0.0, 600.0);
+    m_defaultGraphWindow->setSpecialValueText(tr("Default (automatic)"));
+    m_defaultGraphWindow->setSingleStep(5.0);
+    m_defaultGraphWindow->setDecimals(0);
+    m_defaultGraphWindow->setSuffix(tr(" s"));
+    m_defaultGraphWindow->setToolTip(tr("Default lets each graph choose its own history window."));
+    form->addRow(tr("Default graph history"), m_defaultGraphWindow);
+
+    m_defaultGraphWidth = new QSpinBox;
+    m_defaultGraphWidth->setRange(16, 400);
+    m_defaultGraphWidth->setSuffix(tr(" px"));
+    m_defaultGraphWidth->setToolTip(tr("Default graph width for horizontal bars; a panel can override it."));
+    form->addRow(tr("Default graph width (horizontal bars)"), m_defaultGraphWidth);
+
+    m_followThemeCharts = new QCheckBox(tr("Follow the active theme's graph scaling profile"));
+    m_followThemeCharts->setObjectName(QStringLiteral("bar.follow_theme_charts"));
+    m_followThemeCharts->setToolTip(
+        tr("When enabled, themes that provide a graph scaling profile can use it. "
+           "Otherwise Xerotop's own graph scaling is used."));
+    form->addRow(QString(), m_followThemeCharts);
+
     m_meter = new QSpinBox;
     m_meter->setRange(2, 40);
     m_meter->setSuffix(tr(" px"));
+        m_meter->setToolTip(tr("Overrides the theme's meter height when set."));
     form->addRow(tr("Meter bar thickness"), m_meter);
 
     m_corner = new QSpinBox;
@@ -327,6 +364,31 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
         doc().setDouble("bar.graph_gamma", value);
         changed(QStringLiteral("bar.graph_gamma"));
     });
+    connect(m_defaultGraphHeight, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
+        if (loading()) return;
+        if (value <= 0) doc().erase("graph_defaults.graph_height");
+        else doc().setInt("graph_defaults.graph_height", value);
+        changed(QStringLiteral("graph_defaults.graph_height"));
+    });
+    connect(m_defaultGraphWindow, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double value) {
+        if (loading()) return;
+        if (value <= 0.0) doc().erase("graph_defaults.graph_window");
+        else doc().setDouble("graph_defaults.graph_window", value);
+        changed(QStringLiteral("graph_defaults.graph_window"));
+    });
+    connect(m_defaultGraphWidth, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
+        if (loading()) return;
+        if (value == 80) doc().erase("graph_defaults.graph_width");
+        else doc().setInt("graph_defaults.graph_width", value);
+        changed(QStringLiteral("graph_defaults.graph_width"));
+    });
+
+    connect(m_followThemeCharts, &QCheckBox::toggled, this, [this](bool on) {
+        if (loading())
+            return;
+        doc().setBool("bar.follow_theme_charts", on);
+        changed(QStringLiteral("bar.follow_theme_charts"));
+    });
     connect(m_meter, &QSpinBox::valueChanged, this, [this](int value) {
         if (loading())
             return;
@@ -411,6 +473,10 @@ void GeneralPage::reload() {
     selectData(m_layer, document.getString("bar.layer", QStringLiteral("top")));
     m_opacity->setValue(document.getDouble("bar.opacity", 0.88));
     m_gamma->setValue(document.getDouble("bar.graph_gamma", 1.0));
+    m_defaultGraphHeight->setValue(static_cast<int>(document.getInt("graph_defaults.graph_height", 0)));
+    m_defaultGraphWindow->setValue(document.getDouble("graph_defaults.graph_window", 0.0));
+    m_defaultGraphWidth->setValue(static_cast<int>(document.getInt("graph_defaults.graph_width", 80)));
+    m_followThemeCharts->setChecked(document.getBool("bar.follow_theme_charts", false));
     m_meter->setValue(static_cast<int>(document.getInt("bar.meter_thickness", 7)));
     m_corner->setValue(static_cast<int>(document.getInt("bar.corner_radius", 0)));
     selectData(m_cornerMode, document.getString("bar.corner_mode", QStringLiteral("uniform")));

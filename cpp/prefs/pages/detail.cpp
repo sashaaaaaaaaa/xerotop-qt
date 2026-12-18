@@ -569,8 +569,11 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
     addIntervalRow(window, form, index);
     if (kindHasLabelToggle(kind))
         addShowLabelRow(window, form, index);
-    if (kindHasGraph(kind))
-        addGraphRows(window, form, index, 24);
+    if (kindHasGraph(kind)) {
+        const bool compact = kind == QLatin1String("net") || kind == QLatin1String("disk") ||
+                             kind == QLatin1String("sensors");
+        addGraphRows(window, form, index, compact);
+    }
 
     if (kind == QLatin1String("net")) {
         const QString path = panelPath(index, QStringLiteral("human_readable"));

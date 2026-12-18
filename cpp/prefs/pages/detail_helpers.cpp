@@ -156,7 +156,7 @@ void addShowLabelRow(PrefsWindow *window, QFormLayout *form, int index) {
         QObject::tr("Off: just the graphic, no label/value header (e.g. cores under cpu)"));
 }
 
-void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, int defaultHeight) {
+void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, bool compact) {
     const QString graphPath = panelPath(index, QStringLiteral("graph"));
     auto *graph = addCheck(form, QObject::tr("Show history graph"),
                            window->doc().getBool(graphPath.toStdString(), true),
@@ -166,30 +166,76 @@ void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, int default
                            });
     graph->setToolTip(QObject::tr("The history graph below the label row"));
 
+    const int globalHeight = static_cast<int>(window->doc().getInt("graph_defaults.graph_height", 0));
+    const int globalWindow = static_cast<int>(window->doc().getInt("graph_defaults.graph_window", 0));
+    const int globalWidth = static_cast<int>(window->doc().getInt("graph_defaults.graph_width", 80));
+    const int themeHeight = std::max(1, static_cast<int>(window->themeDoc().getInt("metrics.chart_height", 24)));
+    const int inheritedHeight = (!compact && globalHeight > 0) ? globalHeight : (compact ? 14 : themeHeight);
+
     const QString heightPath = panelPath(index, QStringLiteral("graph_height"));
-    addSpin(form, QObject::tr("Graph height"), static_cast<int>(
-                 window->doc().getInt(heightPath.toStdString(), defaultHeight)),
-            6, 200, QObject::tr(" px"), [window, heightPath](int v) {
-                window->doc().setInt(heightPath.toStdString(), v);
-                window->markDirty(QStringLiteral("panel"));
-            });
+    auto *height = new QSpinBox;
+    height->setObjectName(QStringLiteral("panel.graph_height"));
+    height->setRange(0, 200);
+    height->setSuffix(QObject::tr(" px"));
+    height->setSpecialValueText(QObject::tr("Default (%1 px)").arg(inheritedHeight));
+    const int heightValue = window->doc().getInt(heightPath.toStdString(), 0) > 0
+                                ? static_cast<int>(window->doc().getInt(heightPath.toStdString(), 0))
+                                : 0;
+    height->setValue(heightValue);
+    height->setToolTip(compact
+                           ? QObject::tr("Default uses this panel's compact size. Set a value to override it.")
+                           : QObject::tr("Default uses graph_defaults.graph_height, or the theme chart height when that is 0."));
+    QObject::connect(height, &QSpinBox::valueChanged, window, [window, heightPath](int v) {
+        if (v <= 0)
+            window->doc().erase(heightPath.toStdString());
+        else
+            window->doc().setInt(heightPath.toStdString(), v);
+        window->markDirty(QStringLiteral("panel"));
+    });
+    form->addRow(QObject::tr("Graph height"), height);
 
     const QString windowPath = panelPath(index, QStringLiteral("graph_window"));
-    addSpin(form, QObject::tr("Graph window"),
-            static_cast<int>(window->doc().getInt(windowPath.toStdString(), 60)), 10, 600,
-            QObject::tr(" s"), [window, windowPath](int v) {
-                window->doc().setInt(windowPath.toStdString(), v);
-                window->markDirty(QStringLiteral("panel"));
-            }, 5);
+    auto *history = new QSpinBox;
+    history->setObjectName(QStringLiteral("panel.graph_window"));
+    history->setRange(0, 600);
+    history->setSingleStep(5);
+    history->setSuffix(QObject::tr(" s"));
+    history->setSpecialValueText(globalWindow > 0 ? QObject::tr("Default (%1 s)").arg(globalWindow)
+                                                   : QObject::tr("Default (automatic)"));
+    history->setValue(window->doc().getInt(windowPath.toStdString(), 0) > 0
+                          ? static_cast<int>(window->doc().getInt(windowPath.toStdString(), 0))
+                          : 0);
+    history->setToolTip(QObject::tr("Default uses graph_defaults.graph_window (automatic when 0)."));
+    QObject::connect(history, &QSpinBox::valueChanged, window, [window, windowPath](int v) {
+        if (v <= 0)
+            window->doc().erase(windowPath.toStdString());
+        else
+            window->doc().setInt(windowPath.toStdString(), v);
+        window->markDirty(QStringLiteral("panel"));
+    });
+    form->addRow(QObject::tr("Graph window"), history);
 
     if (barIsHorizontal(window)) {
         const QString widthPath = panelPath(index, QStringLiteral("graph_width"));
-        addSpin(form, QObject::tr("Graph width"),
-                static_cast<int>(window->doc().getInt(widthPath.toStdString(), 80)), 16, 400,
-                QObject::tr(" px"), [window, widthPath](int v) {
-                    window->doc().setInt(widthPath.toStdString(), v);
-                    window->markDirty(QStringLiteral("panel"));
-                }, 4);
+        auto *width = new QSpinBox;
+        width->setObjectName(QStringLiteral("panel.graph_width"));
+        width->setRange(0, 400);
+        width->setSingleStep(4);
+        width->setSuffix(QObject::tr(" px"));
+        width->setSpecialValueText(QObject::tr("Default (%1 px)").arg(globalWidth));
+        const int widthValue = window->doc().getInt(widthPath.toStdString(), 0) > 0
+                                   ? static_cast<int>(window->doc().getInt(widthPath.toStdString(), 0))
+                                   : 0;
+        width->setValue(widthValue);
+        width->setToolTip(QObject::tr("Default uses graph_defaults.graph_width for horizontal bars."));
+        QObject::connect(width, &QSpinBox::valueChanged, window, [window, widthPath](int v) {
+            if (v <= 0)
+                window->doc().erase(widthPath.toStdString());
+            else
+                window->doc().setInt(widthPath.toStdString(), v);
+            window->markDirty(QStringLiteral("panel"));
+        });
+        form->addRow(QObject::tr("Graph width"), width);
     }
 }
 

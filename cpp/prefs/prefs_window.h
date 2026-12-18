@@ -62,6 +62,8 @@ signals:
     void reloadRequested();
     /// Only bar-owned keys were patched while the user has unsaved edits.
     void barKeysChanged();
+    /// A config key changed locally (path is the edited key/prefix).
+    void configChanged(const QString &path);
 
 private:
     void load();

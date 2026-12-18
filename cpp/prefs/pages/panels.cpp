@@ -61,6 +61,12 @@ PanelsPage::PanelsPage(PrefsWindow *window, QWidget *parent) : PrefsPage(window,
 
     connect(m_list, &QListWidget::currentRowChanged, this, [this](int) { rebuildDetail(); });
     connect(m_window, &PrefsWindow::reloadRequested, this, [this] { reload(); });
+    connect(m_window, &PrefsWindow::configChanged, this, [this](const QString &path) {
+        // Graph defaults/theme affect inherited "Default (...)" labels.
+        if (path.startsWith(QStringLiteral("graph_defaults")) || path == QLatin1String("theme"))
+            rebuildDetail();
+    });
+    connect(m_window, &PrefsWindow::barKeysChanged, this, [this] { rebuildDetail(); });
 
     reload();
 }
