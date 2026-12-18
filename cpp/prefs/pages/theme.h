@@ -70,6 +70,11 @@ private:
     QGridLayout *m_grid = nullptr;
     std::vector<ColorSwatch *> m_swatches;
     SliderRow *m_graphOpacity = nullptr;
+    QCheckBox *m_chartTextOverlay = nullptr;
+    ColorSwatch *m_chartText = nullptr;
+    ColorSwatch *m_chartTextAlt = nullptr;
+    QSpinBox *m_headingPosition = nullptr;
+    QSpinBox *m_headingYoff = nullptr;
     std::vector<MetricSpin> m_metricSpins;
     ColorSwatch *m_gridColor = nullptr;
     SliderRow *m_gridOpacity = nullptr;

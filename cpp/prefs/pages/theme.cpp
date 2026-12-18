@@ -53,6 +53,20 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     form->setContentsMargins(12, 12, 12, 12);
     const Theme defaults;
 
+    // ---- appearance metrics, chart and meter -----------------------------
+    const auto addSection = [form](const QString &title) {
+        auto *separator = new QFrame;
+        separator->setFrameShape(QFrame::HLine);
+        separator->setFrameShadow(QFrame::Sunken);
+        form->addRow(separator);
+        auto *heading = new QLabel(title);
+        QFont font = heading->font();
+        font.setBold(true);
+        heading->setFont(font);
+        form->addRow(heading);
+    };
+
+
     m_selector = new QComboBox;
     m_selector->setToolTip(
         tr("Themes are palette + fonts; a theme made with \"Save + panel colours\"\n"
@@ -172,18 +186,71 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     m_graphOpacity = new SliderRow(0.0, 1.0, 0.01, 2);
     form->addRow(tr("Graph background opacity"), m_graphOpacity);
 
-    // ---- appearance metrics, chart and meter -----------------------------
-    const auto addSection = [form](const QString &title) {
-        auto *separator = new QFrame;
-        separator->setFrameShape(QFrame::HLine);
-        separator->setFrameShadow(QFrame::Sunken);
-        form->addRow(separator);
-        auto *heading = new QLabel(title);
-        QFont font = heading->font();
-        font.setBold(true);
-        heading->setFont(font);
-        form->addRow(heading);
-    };
+    addSection(tr("Chart readings and headings"));
+    m_chartTextOverlay = new QCheckBox(tr("Draw readings over the graph by default"));
+    m_chartTextOverlay->setObjectName(QStringLiteral("theme.chart_text_overlay"));
+    m_chartTextOverlay->setToolTip(
+        tr("Theme-wide default for supported charts. A panel-specific setting overrides it."));
+    form->addRow(QString(), m_chartTextOverlay);
+
+    m_chartText = new ColorSwatch(parseColor(qs(defaults.chartText.empty()
+                                                    ? defaults.muted
+                                                    : defaults.chartText)));
+    m_chartText->setObjectName(QStringLiteral("theme.chart_text"));
+    {
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 0, 0, 0);
+        row->addWidget(m_chartText);
+        auto *reset = new QPushButton(tr("Default"));
+        reset->setToolTip(tr("Use the theme muted colour."));
+        connect(reset, &QPushButton::clicked, this, [this] {
+            if (loading()) return;
+            m_window->themeDoc().erase("chart_text");
+            m_window->themeEdited();
+            reload();
+        });
+        row->addWidget(reset);
+        row->addStretch(1);
+        auto *wrap = new QWidget; wrap->setLayout(row);
+        form->addRow(tr("Chart reading colour"), wrap);
+    }
+    m_chartTextAlt = new ColorSwatch(parseColor(qs(defaults.chartTextAlt.empty()
+                                                       ? (defaults.chartText.empty()
+                                                              ? defaults.muted
+                                                              : defaults.chartText)
+                                                       : defaults.chartTextAlt)));
+    m_chartTextAlt->setObjectName(QStringLiteral("theme.chart_text_alt"));
+    {
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 0, 0, 0);
+        row->addWidget(m_chartTextAlt);
+        auto *reset = new QPushButton(tr("Default"));
+        reset->setToolTip(tr("Use the chart reading colour."));
+        connect(reset, &QPushButton::clicked, this, [this] {
+            if (loading()) return;
+            m_window->themeDoc().erase("chart_text_alt");
+            m_window->themeEdited();
+            reload();
+        });
+        row->addWidget(reset);
+        row->addStretch(1);
+        auto *wrap = new QWidget; wrap->setLayout(row);
+        form->addRow(tr("Secondary chart reading colour"), wrap);
+    }
+
+    m_headingPosition = new QSpinBox;
+    m_headingPosition->setRange(0, 100);
+    m_headingPosition->setSuffix(tr("%"));
+    m_headingPosition->setObjectName(QStringLiteral("theme.heading_position"));
+    m_headingPosition->setToolTip(tr("0 = left aligned, 50 = centred, 100 = right aligned."));
+    form->addRow(tr("Heading horizontal position"), m_headingPosition);
+
+    m_headingYoff = new QSpinBox;
+    m_headingYoff->setRange(0, 64);
+    m_headingYoff->setSuffix(tr(" px"));
+    m_headingYoff->setObjectName(QStringLiteral("theme.heading_yoff"));
+    form->addRow(tr("Heading vertical offset"), m_headingYoff);
+
     const auto addMetric = [this, form](const QString &label, const char *path, int minimum,
                                         int maximum, int fallback, bool pixels,
                                         const QString &special = QString(),
@@ -348,6 +415,37 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
         m_window->themeDoc().setDouble("graph_background_opacity", value);
         m_window->themeEdited();
     });
+    connect(m_chartTextOverlay, &QCheckBox::toggled, this, [this](bool on) {
+        if (loading())
+            return;
+        m_window->themeDoc().setBool("chart_text_overlay", on);
+        m_window->themeEdited();
+    });
+    const auto bindThemeColor = [this](ColorSwatch *swatch, const char *path) {
+        connect(swatch, &ColorSwatch::picked, this, [this, path](const QColor &current) {
+            if (loading())
+                return;
+            const QColor chosen = QColorDialog::getColor(current, this, tr("Choose chart text colour"));
+            if (!chosen.isValid())
+                return;
+            m_window->themeDoc().setString(path, chosen.name());
+            m_window->themeEdited();
+        });
+    };
+    bindThemeColor(m_chartText, "chart_text");
+    bindThemeColor(m_chartTextAlt, "chart_text_alt");
+    connect(m_headingPosition, &QSpinBox::valueChanged, this, [this](int value) {
+        if (loading())
+            return;
+        m_window->themeDoc().setInt("heading_position", value);
+        m_window->themeEdited();
+    });
+    connect(m_headingYoff, &QSpinBox::valueChanged, this, [this](int value) {
+        if (loading())
+            return;
+        m_window->themeDoc().setInt("heading_yoff", value);
+        m_window->themeEdited();
+    });
     const auto bindThemeSwatch = [this](ColorSwatch *swatch, const char *path) {
         connect(swatch, &ColorSwatch::picked, this, [this, path](const QColor &current) {
             if (loading())
@@ -504,6 +602,19 @@ void ThemePage::reload() {
     }
 
     m_graphOpacity->setValue(theme.getDouble("graph_background_opacity", 0.25));
+    m_chartTextOverlay->setChecked(theme.getBool("chart_text_overlay", false));
+    QString chartText = theme.getString("chart_text");
+    if (chartText.isEmpty())
+        chartText = theme.getString("muted", qs(defaults.muted));
+    QString chartTextAlt = theme.getString("chart_text_alt");
+    if (chartTextAlt.isEmpty())
+        chartTextAlt = chartText;
+    m_chartText->setColor(parseColor(chartText));
+    m_chartTextAlt->setColor(parseColor(chartTextAlt));
+    m_headingPosition->setValue(static_cast<int>(
+        theme.getInt("heading_position", defaults.headingPosition)));
+    m_headingYoff->setValue(static_cast<int>(
+        theme.getInt("heading_yoff", defaults.headingYoff)));
 
     for (const MetricSpin &metric : m_metricSpins) {
         metric.spin->setValue(
