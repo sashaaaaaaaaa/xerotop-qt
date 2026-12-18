@@ -827,7 +827,8 @@ StylePanel missing-dot
             executable, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
                             std::filesystem::perms::owner_exec);
     }
-    // Alternative 1 provides its own data_in texture and rc; missing assets/rc fall back.
+    // Alternative 1 provides only overrides; unspecified values must inherit
+    // the base gkrellmrc (GKrellM applies base then alternative on top).
     {
         std::ofstream rc(gkrellmSource / "gkrellmrc_1");
         rc << R"rc(chart_in_color = #00ff00
@@ -835,8 +836,7 @@ chart_out_color = #0000ff
 bg_grid_mode = 0
 chart_in_color_grid = #00aa00
 chart_out_color_grid = #bb0000
-StylePanel *.textcolor = #aabbcc #000000 shadow
-StyleMeter *.textcolor = white #010203 shadow
+StylePanel *.textcolor = #00aa55 #000000 shadow
 )rc";
     }
     {
@@ -1011,12 +1011,20 @@ StyleMeter *.textcolor = white #010203 shadow
     const Theme gkrellmAlt1 = resolveTheme("gkrellm-sample-1");
     CHECK_EQ(gkrellmAlt1.green, std::string("#00ff00"));
     CHECK_EQ(gkrellmAlt1.amber, std::string("#0000ff"));
+    // Unspecified alternative values inherit the base gkrellmrc.
+    CHECK_EQ(gkrellmAlt1.label, std::string("#00aa55"));      // overridden in alt
+    CHECK_EQ(gkrellmAlt1.foreground, std::string("#ffffff"));  // base StyleMeter
+    CHECK_EQ(gkrellmAlt1.clock, std::string("#fedcba"));       // base clock
+    CHECK_EQ(gkrellmAlt1.metrics.panelPadding, 2);            // base margins
+    CHECK_EQ(gkrellmAlt1.metrics.rxLedX, 2);                   // base led pos
+    CHECK_EQ(gkrellmAlt1.metrics.rxLedY, 7);
     CHECK(gkrellmAlt1.graph.gridTopBottom);
     CHECK_EQ(gkrellmAlt1.graph.inGridColor, std::string("#00aa00"));
     CHECK_EQ(gkrellmAlt1.graph.outGridColor, std::string("#bb0000"));
     CHECK(gkrellmAlt1.surfaces.chartIn.has_value());
     if (gkrellmAlt1.surfaces.chartIn)
         CHECK_EQ(gkrellmAlt1.surfaces.chartIn->image, std::string("data_in_1.png"));
+    CHECK(gkrellmAlt1.surfaces.grid.has_value()); // base grid image inherited
     CHECK_EQ(gkrellmAlt1.assetDir,
              (themesDir() / "gkrellm-sample-1").lexically_normal().string());
     CHECK_EQ(gkrellmAlt1.author, std::string("Tester <t@example.com>"));

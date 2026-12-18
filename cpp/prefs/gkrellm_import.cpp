@@ -1558,16 +1558,15 @@ std::string joinNotes(const std::set<std::string> &notes) {
     return out;
 }
 
-bool readGkrellmrc(const fs::path &source, std::string *text, std::string *error,
-                   int variant = 0) {
+static bool readOneGkrellmrc(const fs::path &source, const std::string &name,
+                             std::string *text, std::string *error, bool missingOk) {
     std::error_code ec;
-    const std::string name = variant > 0 ? "gkrellmrc_" + std::to_string(variant)
-                                         : "gkrellmrc";
     const fs::path path = source / name;
     if (!fs::exists(path, ec)) {
-        if (variant > 0)
-            return readGkrellmrc(source, text, error, 0);
-        return true;
+        if (missingOk)
+            return true;
+        *error = "cannot inspect " + name;
+        return false;
     }
     if (ec) {
         *error = "cannot inspect " + name;
@@ -1599,6 +1598,32 @@ bool readGkrellmrc(const fs::path &source, std::string *text, std::string *error
     std::ostringstream buffer;
     buffer << input.rdbuf();
     *text = buffer.str();
+    return true;
+}
+
+bool readGkrellmrc(const fs::path &source, std::string *text, std::string *error,
+                   int variant = 0) {
+    text->clear();
+    // GKrellM applies the base gkrellmrc first, then the selected alternative on
+    // top (config.c: parse_gkrellmrc(0) then parse_gkrellmrc(alt)). Keep that
+    // overlay semantics so alternatives inherit unspecified base values.
+    std::string base;
+    if (!readOneGkrellmrc(source, "gkrellmrc", &base, error, true))
+        return false;
+    *text += base;
+    if (variant <= 0)
+        return true;
+    if (!base.empty())
+        text->push_back('\n');
+    std::string overlay;
+    const std::string name = "gkrellmrc_" + std::to_string(variant);
+    if (!readOneGkrellmrc(source, name, &overlay, error, true))
+        return false;
+    if (overlay.empty()) {
+        // Missing alternative falls back to the base rc only.
+        return true;
+    }
+    *text += overlay;
     return true;
 }
 
