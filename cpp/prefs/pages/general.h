@@ -38,7 +38,7 @@ private:
     QComboBox *m_layer = nullptr;
     SliderRow *m_opacity = nullptr;
     SliderRow *m_gamma = nullptr;
-    QCheckBox *m_followThemeCharts = nullptr;
+    QComboBox *m_followThemeCharts = nullptr;
     QSpinBox *m_defaultGraphHeight = nullptr;
     QSpinBox *m_defaultGraphWidth = nullptr;
     QDoubleSpinBox *m_defaultGraphWindow = nullptr;

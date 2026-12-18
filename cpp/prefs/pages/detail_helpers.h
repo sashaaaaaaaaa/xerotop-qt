@@ -47,6 +47,8 @@ void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, bool compac
 /// Optional warning/alarm limits for panels with an alert runtime. `0` means
 /// unset, and setting a row back to `0` erases its TOML key. Unsupported kinds
 /// get no rows, so opening prefs never materialises a threshold key.
+void addGraphScaleRows(PrefsWindow *window, QFormLayout *form, int index, const QString &kind);
+void addTextFormatRow(PrefsWindow *window, QFormLayout *form, int index, const QString &kind);
 void addAlertRows(PrefsWindow *window, QFormLayout *form, int index, const QString &kind);
 
 QString panelPath(int index, const QString &key);

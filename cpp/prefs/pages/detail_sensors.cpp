@@ -86,6 +86,8 @@ public:
         addIntervalRow(window, form, index);
         addShowLabelRow(window, form, index);
         addGraphRows(window, form, index, true);
+        addGraphScaleRows(window, form, index, QStringLiteral("sensors"));
+        addTextFormatRow(window, form, index, QStringLiteral("sensors"));
         addAlertRows(window, form, index, QStringLiteral("sensors"));
 
         auto *note = new QLabel(

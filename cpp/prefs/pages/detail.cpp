@@ -764,8 +764,6 @@ QWidget *buildPanelDetail(PrefsWindow *window, int index, QWidget *parent) {
     else
         content = genericDetail(window, index, kind);
 
-    if (auto *form = qobject_cast<QFormLayout *>(content->layout()))
-        addAlertRows(window, form, index, kind);
 
     if (parent && content->parent() != parent)
         content->setParent(parent);

@@ -16,6 +16,7 @@
 #include "slider_row.h"
 #include "bridge.h"
 #include "prefs_window.h"
+#include "text_format.h"
 
 namespace xerotop {
 
@@ -237,6 +238,95 @@ void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, bool compac
         });
         form->addRow(QObject::tr("Graph width"), width);
     }
+}
+
+void addGraphScaleRows(PrefsWindow *window, QFormLayout *form, int index, const QString &kind) {
+    static const QList<QString> supported = {
+        QStringLiteral("cpu"), QStringLiteral("memory"), QStringLiteral("gpu"),
+        QStringLiteral("disk"), QStringLiteral("net"), QStringLiteral("sensors"),
+    };
+    if (!supported.contains(kind))
+        return;
+
+    addSection(form, QObject::tr("Graph scaling (optional)"));
+    const QString scalePath = panelPath(index, QStringLiteral("graph_scale"));
+    auto *scale = new QComboBox;
+    scale->addItem(QObject::tr("Default"), QString());
+    scale->addItem(QObject::tr("Xerotop (current)"), QStringLiteral("current"));
+    scale->addItem(QObject::tr("GKrellM"), QStringLiteral("gkrellm"));
+    scale->addItem(QObject::tr("krellix"), QStringLiteral("krellix"));
+    const QString current = window->doc().getString(scalePath.toStdString());
+    const int idx = scale->findData(current);
+    scale->setCurrentIndex(idx >= 0 ? idx : 0);
+    scale->setToolTip(QObject::tr("Default follows the bar's graph scaling setting."));
+    QObject::connect(scale, &QComboBox::currentIndexChanged, window, [window, scale, scalePath](int) {
+        const QString value = scale->currentData().toString();
+        if (value.isEmpty())
+            window->doc().erase(scalePath.toStdString());
+        else
+            window->doc().setString(scalePath.toStdString(), value);
+        window->markDirty(QStringLiteral("panel"));
+    });
+    form->addRow(QObject::tr("Graph scale"), scale);
+
+    const QString maxPath = panelPath(index, QStringLiteral("graph_scale_max"));
+    auto *cap = new QDoubleSpinBox;
+    cap->setRange(0.0, 1000000000.0);
+    cap->setDecimals(1);
+    cap->setSpecialValueText(QObject::tr("Off"));
+    cap->setToolTip(QObject::tr("Optional fixed ceiling. 0 disables the cap."));
+    cap->setValue(window->doc().getDouble(maxPath.toStdString(), 0.0));
+    QObject::connect(cap, &QDoubleSpinBox::valueChanged, window, [window, maxPath](double v) {
+        if (v <= 0.0)
+            window->doc().erase(maxPath.toStdString());
+        else
+            window->doc().setDouble(maxPath.toStdString(), v);
+        window->markDirty(QStringLiteral("panel"));
+    });
+    form->addRow(QObject::tr("Scale cap"), cap);
+}
+
+void addTextFormatRow(PrefsWindow *window, QFormLayout *form, int index, const QString &kind) {
+    static const QList<QString> supported = {
+        QStringLiteral("cpu"), QStringLiteral("memory"), QStringLiteral("gpu"),
+        QStringLiteral("disk"), QStringLiteral("net"), QStringLiteral("uptime"),
+        QStringLiteral("battery"), QStringLiteral("volume"), QStringLiteral("brightness"),
+        QStringLiteral("sensors"),
+    };
+    if (!supported.contains(kind))
+        return;
+    const QString path = panelPath(index, QStringLiteral("text_format"));
+    auto *edit = new QLineEdit(window->doc().getString(path.toStdString()));
+    edit->setPlaceholderText(QObject::tr("Leave empty for default text"));
+    QString hint = QObject::tr("Tokens: $L label, $T value/total, $H host. ");
+    if (kind == QLatin1String("cpu"))
+        hint += QObject::tr("CPU: $u user, $s sys, $n nice.");
+    else if (kind == QLatin1String("net"))
+        hint += QObject::tr("Net: $r rx, $t tx.");
+    else if (kind == QLatin1String("disk"))
+        hint += QObject::tr("Disk: $r read, $w write (total needs show_disk_total).");
+    else if (kind == QLatin1String("memory") || kind == QLatin1String("gpu"))
+        hint += QObject::tr("Memory/GPU: $u used, $M total.");
+    else if (kind == QLatin1String("uptime"))
+        hint += QObject::tr("Uptime: $1/$5/$15 load averages.");
+    edit->setToolTip(hint);
+    QObject::connect(edit, &QLineEdit::editingFinished, window, [window, edit, path, kind] {
+        const QString value = edit->text();
+        if (value.isEmpty()) {
+            window->doc().erase(path.toStdString());
+            window->markDirty(QStringLiteral("panel"));
+            return;
+        }
+        const auto unknown = unknownTextFormatTokens(value.toStdString(), kind.toStdString());
+        if (!unknown.empty()) {
+            QStringList bad;
+            for (const auto &u : unknown) bad << QString::fromStdString(u);
+            window->setStatus(QObject::tr("Unknown text_format token(s): %1").arg(bad.join(", ")));
+        }
+        window->doc().setString(path.toStdString(), value);
+        window->markDirty(QStringLiteral("panel"));
+    });
+    form->addRow(QObject::tr("Text format"), edit);
 }
 
 void addAlertRows(PrefsWindow *window, QFormLayout *form, int index, const QString &kind) {

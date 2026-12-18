@@ -170,12 +170,19 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
     m_defaultGraphWidth->setToolTip(tr("Default graph width for horizontal bars; a panel can override it."));
     form->addRow(tr("Default graph width (horizontal bars)"), m_defaultGraphWidth);
 
-    m_followThemeCharts = new QCheckBox(tr("Follow the active theme's graph scaling profile"));
+    auto *gkrellmTitle = new QLabel(tr("GKrellM-style behavior (all off by default)"));
+    QFont gkrellmFont = gkrellmTitle->font();
+    gkrellmFont.setBold(true);
+    gkrellmTitle->setFont(gkrellmFont);
+    form->addRow(gkrellmTitle);
+
+    m_followThemeCharts = makeCombo({{tr("Xerotop scaling"), QStringLiteral("off")},
+                                     {tr("Follow theme profile"), QStringLiteral("on")}});
     m_followThemeCharts->setObjectName(QStringLiteral("bar.follow_theme_charts"));
     m_followThemeCharts->setToolTip(
-        tr("When enabled, themes that provide a graph scaling profile can use it. "
-           "Otherwise Xerotop's own graph scaling is used."));
-    form->addRow(QString(), m_followThemeCharts);
+        tr("When following a theme profile, themes that provide a graph scaling\n"
+           "profile (GKrellM/krellix imports) can use it. Default uses Xerotop scaling."));
+    form->addRow(tr("Graph scaling"), m_followThemeCharts);
 
     m_meter = new QSpinBox;
     m_meter->setRange(2, 40);
@@ -383,12 +390,17 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
         changed(QStringLiteral("graph_defaults.graph_width"));
     });
 
-    connect(m_followThemeCharts, &QCheckBox::toggled, this, [this](bool on) {
+    connect(m_followThemeCharts, &QComboBox::currentIndexChanged, this, [this](int) {
         if (loading())
             return;
-        doc().setBool("bar.follow_theme_charts", on);
+        const bool on = m_followThemeCharts->currentData().toString() == QLatin1String("on");
+        if (on)
+            doc().setBool("bar.follow_theme_charts", true);
+        else
+            doc().erase("bar.follow_theme_charts");
         changed(QStringLiteral("bar.follow_theme_charts"));
     });
+
     connect(m_meter, &QSpinBox::valueChanged, this, [this](int value) {
         if (loading())
             return;
@@ -476,7 +488,12 @@ void GeneralPage::reload() {
     m_defaultGraphHeight->setValue(static_cast<int>(document.getInt("graph_defaults.graph_height", 0)));
     m_defaultGraphWindow->setValue(document.getDouble("graph_defaults.graph_window", 0.0));
     m_defaultGraphWidth->setValue(static_cast<int>(document.getInt("graph_defaults.graph_width", 80)));
-    m_followThemeCharts->setChecked(document.getBool("bar.follow_theme_charts", false));
+    {
+        const int idx = m_followThemeCharts->findData(document.getBool("bar.follow_theme_charts", false)
+                                                          ? QStringLiteral("on")
+                                                          : QStringLiteral("off"));
+        m_followThemeCharts->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
     m_meter->setValue(static_cast<int>(document.getInt("bar.meter_thickness", 7)));
     m_corner->setValue(static_cast<int>(document.getInt("bar.corner_radius", 0)));
     selectData(m_cornerMode, document.getString("bar.corner_mode", QStringLiteral("uniform")));
