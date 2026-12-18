@@ -145,6 +145,17 @@ keeps the single-colour trace. `grid_top_bottom` affects the grid rows drawn by
 otherwise only interior divisions are drawn. All three apply through
 `restyle()`, so graph history survives.
 
+GKrellM alternatives (imported packs) may also carry variant metadata:
+
+```toml
+variant_of = "gkrellmdefault"   # base theme name
+variant_label = "Warm text"      # shown in the prefs variant picker
+```
+
+These keys are descriptive only (written only when set). Preferences lists base
+themes and shows a Variant selector for a base that has variants; selecting a
+variant applies that theme name normally.
+
 ### Chart scale profiles (opt-in)
 
 ```toml
@@ -449,8 +460,11 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   `[surfaces.net_leds]` with four vertical frames and `rx_led_x/y` /
   `tx_led_x/y` become the matching `[metrics]` keys.
   `theme_alternatives` are imported as separate selectable packs
-  (`<name>`, `<name>-1..N`) with per-variant `gkrellmrc_<N>` / `*_<N>` asset
-  fallback to the base files.
+  (`<name>`, `<name>-1..N`). Each alternative applies `gkrellmrc_<N>` as an
+  overlay on top of the base `gkrellmrc` (matching GKrellM's base+alt parse
+  order), and uses `*_<N>` assets when present, otherwise the base asset.
+  Alternatives carry `variant_of`/`variant_label` metadata so the prefs show
+  one base theme with a Variant picker.
 - Fallbacks follow GKrellM's own split. Base art with a compiled-in XPM (the
   frames, `bg_chart`, `bg_grid`, `bg_panel`, `bg_meter`, `krell_panel`,
   `krell_meter`, `krell_slider`, `mail/krell_mail` and the net LED decal) is

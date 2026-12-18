@@ -1,6 +1,7 @@
 # gkrellmdefault — GKrellM 2.5.1 default theme palette: blue-grey chassis,
-# cyan/orange charts and warm text. The full artwork pack is installed from the
-# Theme tab; this embedded preset keeps the picker distinct without assets.
+# cyan/orange charts and warm text. The full artwork pack is materialized from
+# the embedded GKrellM assets at startup; this embedded preset keeps the picker
+# distinct without assets.
 font_family = "FiraCode Nerd Font Mono"
 background = "#718082"
 foreground = "#c8e4e2"

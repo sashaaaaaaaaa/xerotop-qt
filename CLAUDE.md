@@ -124,9 +124,11 @@ user's header buttons / sensor colors. That machinery exists only for the prefs
 scalar palette/font fields (plus the optional style tables below) — no
 `[[header]]` or `[[sensors]]` blocks.** (`gkrellm`/`nyz` are correct references;
 strip any header blocks you copy from a theme made via "Save + panel colors".)
-`gkrellmdefault` is the palette-only embedded counterpart of the installable
-GKrellM default pack, using that art's actual palette so it does not duplicate
-the `gkrellm` preset; installing the pack replaces it with the artwork pack.
+`gkrellmdefault` is the embedded palette counterpart of the built-in GKrellM
+default artwork pack. The app materializes/refreshes the built-in GKrellM packs
+in its data themes directory at startup (version-stamped); a user copy in
+`~/.config/xerotop-qt/themes` still wins by normal theme resolution and is never
+overwritten.
 
 Required fields (see any theme or `Theme::default()`): `font_family`, `background`,
 `foreground`, `label`, `muted`, `font_small/normal/large`, `green cyan amber red
