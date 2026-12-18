@@ -224,6 +224,16 @@ struct ThemeSwitcher {
     bool operator==(const ThemeSwitcher &) const = default;
 };
 
+/// Shared fallback geometry for history graphs. A panel's optional graph_*
+/// values override these defaults without changing legacy per-panel values.
+struct MonitoringDefaults {
+    int graphHeight = 0; // 0 follows the active theme
+    double graphWindow = 0.0; // 0 lets the graph choose its history window
+    int graphWidth = 80;
+
+    bool operator==(const MonitoringDefaults &) const = default;
+};
+
 struct Config {
     std::string theme = "default";
     BarConfig bar;
@@ -236,6 +246,7 @@ struct Config {
     std::vector<HeaderButton> header; // TOML key is `header_button`
     Actions actions;
     ThemeSwitcher themeSwitch;
+    MonitoringDefaults graphDefaults;
     std::vector<PanelConfig> panel;
 
     bool operator==(const Config &) const = default;

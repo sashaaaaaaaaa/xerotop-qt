@@ -38,7 +38,6 @@ constexpr int graphHeight = 24;
 constexpr int miniHeight = 14;
 constexpr int defaultIconWidth = 24;
 constexpr int meterLengthHorizontal = 56;
-constexpr int graphWidthHorizontal = 80;
 
 /// Content width (inside the bar's 6 px margins and the panel's 4 px padding)
 /// below which rows switch to their compact metrics. 136 px thickness gives
@@ -63,14 +62,19 @@ Graph *createGraph(const PanelConfig &config, const PanelContext &context, int h
                    const QString &colorRole = {},
                    GraphDataRole dataRole = GraphDataRole::None) {
     const bool configHeight = config.graphHeight && *config.graphHeight > 0;
-    // Standard charts follow the theme height; compact (mini) charts keep the
-    // smaller fallback the panel chose, and an explicit graph_height always
-    // wins.
-    const bool themedHeight = !configHeight && height == graphHeight;
-    const int fallback = themedHeight ? std::max(1, context.theme.metrics.chartHeight) : height;
-    const int resolvedHeight = configHeight ? *config.graphHeight : fallback;
-    const double window =
-        config.graphWindow && *config.graphWindow > 0.0 ? *config.graphWindow : 0.0;
+    const bool standard = height == graphHeight;
+    const int globalHeight = context.config.graphDefaults.graphHeight;
+    // Standard charts: panel > global default > theme chart height.
+    // Mini charts stay compact; only an explicit per-panel height overrides them.
+    const bool themedHeight = standard && !configHeight && globalHeight <= 0;
+    const int resolvedHeight =
+        configHeight ? *config.graphHeight
+                     : (standard && globalHeight > 0 ? globalHeight
+                                                     : (themedHeight
+                                                            ? std::max(1, context.theme.metrics.chartHeight)
+                                                            : height));
+    const double window = config.graphWindow && *config.graphWindow > 0.0
+                              ? *config.graphWindow : context.config.graphDefaults.graphWindow;
     const double gamma =
         scale == GraphScale::Fixed ? 1.0 : context.config.bar.graphGamma;
     auto *graph = new Graph(resolvedHeight, scale, gamma,
@@ -89,7 +93,7 @@ Graph *createGraph(const PanelConfig &config, const PanelContext &context, int h
         graph->setDataRoles({dataRole});
     if (context.horizontal) {
         const int width =
-            config.graphWidth && *config.graphWidth > 0 ? *config.graphWidth : graphWidthHorizontal;
+            config.graphWidth && *config.graphWidth > 0 ? *config.graphWidth : context.config.graphDefaults.graphWidth;
         graph->setFixedWidth(width);
         graph->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     }
@@ -325,13 +329,17 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
                 {context.theme.palette().violet, true}, // nice
             };
             const bool configHeight = config.graphHeight && *config.graphHeight > 0;
-            const int resolvedHeight = configHeight ? *config.graphHeight
-                                                    : std::max(1, context.theme.metrics.chartHeight);
-            const double window =
-                config.graphWindow && *config.graphWindow > 0.0 ? *config.graphWindow : 0.0;
+            const int globalHeight = context.config.graphDefaults.graphHeight;
+            const bool themedHeight = !configHeight && globalHeight <= 0;
+            const int resolvedHeight =
+                configHeight ? *config.graphHeight
+                             : (globalHeight > 0 ? globalHeight
+                                                : std::max(1, context.theme.metrics.chartHeight));
+            const double window = config.graphWindow && *config.graphWindow > 0.0
+                                      ? *config.graphWindow : context.config.graphDefaults.graphWindow;
             graph = new Graph(resolvedHeight, GraphScale::DynamicRange, 1.0, std::move(series),
                               std::max(0.1, config.interval), context.smooth,
-                              0.0, window, graphBackground(context.theme), !configHeight);
+                              0.0, window, graphBackground(context.theme), themedHeight);
             graph->setProperty("colorRole", QStringLiteral("stack_cpu"));
             const ChartScale chartScale = resolveChartScale(config, context.config.bar, context.theme);
             if (chartScale.mode != ChartScaleMode::Legacy)
@@ -340,7 +348,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
             graph->setThemeAssets(context.assets);
             if (context.horizontal) {
                 const int width = config.graphWidth && *config.graphWidth > 0 ? *config.graphWidth
-                                                                              : graphWidthHorizontal;
+                                                                              : context.config.graphDefaults.graphWidth;
                 graph->setFixedWidth(width);
                 graph->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
             }
@@ -1564,10 +1572,11 @@ std::optional<Panel> buildSensors(const PanelConfig &config, const PanelContext 
         }
 
         if (kind != SensorRowKind::Fan && config.graph) {
+            // Mini sensor graphs keep their compact size unless the panel sets one.
             const int height =
                 config.graphHeight && *config.graphHeight > 0 ? *config.graphHeight : miniHeight;
             const double window =
-                config.graphWindow && *config.graphWindow > 0.0 ? *config.graphWindow : 0.0;
+                config.graphWindow && *config.graphWindow > 0.0 ? *config.graphWindow : context.config.graphDefaults.graphWindow;
             const double minSpan = kind == SensorRowKind::Voltage ? 0.1 : 6.0;
             entry.graph = new Graph(height, GraphScale::DynamicRange,
                                     context.config.bar.graphGamma, {{color, true}},
@@ -1575,6 +1584,12 @@ std::optional<Panel> buildSensors(const PanelConfig &config, const PanelContext 
                                     window, graphBackground(context.theme));
             entry.graph->setThemeStyle(context.theme);
             entry.graph->setThemeAssets(context.assets);
+            if (context.horizontal) {
+                const int width = config.graphWidth && *config.graphWidth > 0
+                                      ? *config.graphWidth
+                                      : context.config.graphDefaults.graphWidth;
+                entry.graph->setFixedWidth(width);
+            }
             entry.graph->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         }
 

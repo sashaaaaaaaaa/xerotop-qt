@@ -524,6 +524,13 @@ Config parseConfig(const toml::table &root, Diagnostics *diagnostics, bool stric
         config.themeSwitch.dark = s.string("dark", config.themeSwitch.dark);
     }
 
+    if (const toml::table *defaults = section(root, "graph_defaults", diagnostics, strict)) {
+        Reader d(*defaults, diagnostics, "graph_defaults", strict);
+        config.graphDefaults.graphHeight = d.intValue("graph_height", config.graphDefaults.graphHeight);
+        config.graphDefaults.graphWindow = d.number("graph_window", config.graphDefaults.graphWindow);
+        config.graphDefaults.graphWidth = d.intValue("graph_width", config.graphDefaults.graphWidth);
+    }
+
     parsePanels(root, config, diagnostics, strict);
     return config;
 }
@@ -723,6 +730,18 @@ toml::table toToml(const Config &config) {
     switcher.insert("light", config.themeSwitch.light);
     switcher.insert("dark", config.themeSwitch.dark);
     root.insert("theme_switch", std::move(switcher));
+
+    const MonitoringDefaults defaultGraphDefaults;
+    if (!(config.graphDefaults == defaultGraphDefaults)) {
+        toml::table defaults;
+        if (config.graphDefaults.graphHeight != defaultGraphDefaults.graphHeight)
+            defaults.insert("graph_height", config.graphDefaults.graphHeight);
+        if (config.graphDefaults.graphWindow != defaultGraphDefaults.graphWindow)
+            defaults.insert("graph_window", config.graphDefaults.graphWindow);
+        if (config.graphDefaults.graphWidth != defaultGraphDefaults.graphWidth)
+            defaults.insert("graph_width", config.graphDefaults.graphWidth);
+        root.insert("graph_defaults", std::move(defaults));
+    }
 
     toml::array panels;
     for (const PanelConfig &panel : config.panel)

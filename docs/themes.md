@@ -85,9 +85,12 @@ The heading and chart-text keys reproduce GKrellM-style text layout. At the
 defaults headings stay left-aligned and readings stay in their rows, so old
 themes render unchanged. `heading_position = 50` centres the heading; the
 reading usually moves onto the chart through `chart_text_overlay = true`.
-A panel's own `overlay_text` always wins, so it can opt out of a theme-wide
-overlay default. CPU, memory, net, GPU and disk readings support the overlay;
-cores has no history chart and keeps its reading in the row. All of these keys
+These settings are editable in Preferences → Theme → Chart readings and
+headings: the overlay default, primary and secondary reading colours, heading
+horizontal position (0–100%), and vertical offset (0–64 px). A panel's own
+`overlay_text` always wins, so it can opt out of a theme-wide overlay default.
+CPU, memory, net, GPU and disk readings support the overlay; cores has no
+history chart and keeps its reading in the row. All of these keys
 apply through `restyle()`, so graph history survives a theme edit.
 
 A theme written with **Save + panel colours** may also carry `[[header]]` and
@@ -119,8 +122,9 @@ tx_led_y = 6
 The `*_led_*` keys only matter when `[surfaces.net_leds]` supplies the decal;
 they use GKrellM's defaults and need not be written otherwise.
 
-A non-zero `[bar] meter_thickness` still wins over `meter_height`. A panel's
-`graph_height` / `graph_width` still wins over `chart_height`.
+A non-zero `[bar] meter_thickness` still wins over `meter_height`. A per-panel `graph_height` wins over `[graph_defaults].graph_height`; if neither is set,
+`chart_height` supplies the standard chart size. Per-panel `graph_width` likewise
+wins over `[graph_defaults].graph_width`.
 
 ## `[graph]`
 
@@ -164,7 +168,9 @@ graph_scale_max = 0             # optional cap on the top of the scale (% or KiB
 ```
 
 Precedence is the panel's `graph_scale`, then the theme profile (only when
-`follow_theme_charts` is true), then today's scaling. `graph_scale = "current"`
+`follow_theme_charts` is true), then today's scaling. The General preferences
+page exposes this opt-in as “Follow the active theme's graph scaling profile”.
+`graph_scale = "current"`
 pins a panel to today's scaling even when the theme is followed. With none of
 these set, every chart scales exactly as before.
 
@@ -179,6 +185,27 @@ memory chart plots swap I/O and its percentage monitors are fixed-scale, which
 is why percent panels are fixed under both profiles. Switching profile, or
 toggling `follow_theme_charts`, applies through `restyle()` on the existing
 graphs, so history survives; a repeated apply never resets the scale state.
+
+## Shared graph defaults
+
+`config.toml` supports a `[graph_defaults]` section for graph geometry shared by
+monitors. Per-panel `graph_height`, `graph_window`, and `graph_width` values
+remain optional overrides. Existing panel values are preserved when loading
+older configurations; removing an override makes that panel inherit the shared
+default again. A height of `0` follows the active theme's chart height, and a
+window of `0` leaves history-window selection automatic.
+
+```toml
+[graph_defaults]
+graph_height = 0
+graph_window = 0
+graph_width = 80
+```
+
+Update intervals remain per-panel because CPU, sensors, battery, and other
+monitors have different sampling costs and sensible cadences. Graph visibility
+and label-row visibility also remain per-panel because they are layout choices,
+not shared geometry defaults.
 
 ## GKrellM-style behavior (`config.toml`, all optional)
 

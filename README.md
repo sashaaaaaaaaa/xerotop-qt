@@ -170,6 +170,12 @@ floating = false    # true = free-floating bar; drag it anywhere (edge = orienta
 x = 0               # top-left within the monitor while floating
 y = 0
 
+[graph_defaults]
+# Shared graph defaults; individual [[panel]] values override these.
+graph_height = 0       # px; 0 follows the active theme's chart height
+graph_window = 0       # seconds; 0 lets each graph choose automatically
+graph_width = 80       # px; used for horizontal bars
+
 [power]
 battery_interval_multiplier = 2.0   # on battery, multiply every interval by this
 
@@ -206,8 +212,9 @@ interval = 2                        # chart seconds; may be fractional (0.5 = 2/
 # bar_ema_period = 3                # krell EMA weight 2/(period+1); 0/1 = raw
 graph = true
 show_label = true                   # false = drop the "CPU" header row
-# graph_height = 24                 # optional per-panel graph height (px)
-# graph_window = 60                 # optional per-panel graph window (seconds)
+# graph_height = 30                 # optional per-panel override of graph_defaults.graph_height
+# graph_window = 60                 # optional per-panel override of graph_defaults.graph_window
+# graph_width = 100                 # optional per-panel override of graph_defaults.graph_width
 # ... cores, memory, gpu, disk, net, sensors, weather, mail, uptime, keyboard,
 #     battery, volume, brightness, top, tasks, tray
 # uptime: show_icon = true          # false = hide the glyph, centre the reading

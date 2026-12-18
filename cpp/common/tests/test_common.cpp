@@ -106,6 +106,35 @@ void testStarterDocument() {
     CHECK_EQ(panelInterval(starter, "top"), 3.0);
 }
 
+void testGlobalGraphDefaults() {
+    Diagnostics diagnostics;
+    const Config config = parseConfigText(
+        "[graph_defaults]\ngraph_height = 42\ngraph_window = 90.0\ngraph_width = 120\n"
+        "[[panel]]\ntype = \"cpu\"\ngraph_height = 55\n",
+        &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.graphDefaults.graphHeight, 42);
+    CHECK_EQ(config.graphDefaults.graphWindow, 90.0);
+    CHECK_EQ(config.graphDefaults.graphWidth, 120);
+    CHECK_EQ(config.panel.front().graphHeight.value(), 55);
+
+    Diagnostics roundTripDiagnostics;
+    const Config roundTrip = parseConfigText(toTomlText(config), &roundTripDiagnostics, true);
+    CHECK(roundTripDiagnostics.ok());
+    CHECK_EQ(roundTrip.graphDefaults, config.graphDefaults);
+    CHECK_EQ(roundTrip.panel.front().graphHeight, config.panel.front().graphHeight);
+
+    // Legacy panel overrides remain intact, while panels without overrides
+    // inherit the shared values at runtime.
+    const Config legacy = parseConfigText(
+        "[[panel]]\ntype = \"cpu\"\ngraph_height = 31\n", &diagnostics, true);
+    CHECK_EQ(legacy.panel.front().graphHeight.value(), 31);
+    CHECK_EQ(legacy.graphDefaults.graphHeight, 0);
+
+    // Unset defaults stay absent in the serialized config.
+    CHECK(toTomlText(defaultConfig()).find("[graph_defaults]") == std::string::npos);
+}
+
 void testFloatingBarConfig() {
     Config config = defaultConfig();
     config.bar.floating = true;
@@ -1100,6 +1129,8 @@ void testTierClassification() {
              (Needs{.smooth = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.mail.command += " --new"; }),
              (Needs{.mail = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.graphDefaults.graphHeight = 36; }),
+             (Needs{.full = true}));
 
     // Phase 5: cpu_stack changes series count -> full rebuild. omit_nice is a
     // light in-place option only when cpu_stack is active.
@@ -1651,6 +1682,7 @@ void testTextFormat() {
 int main() {
     testDefaults();
     testStarterDocument();
+    testGlobalGraphDefaults();
     testFloatingBarConfig();
     testTolerantParsing();
     testUptimeIconOption();

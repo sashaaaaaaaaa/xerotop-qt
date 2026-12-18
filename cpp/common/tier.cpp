@@ -149,6 +149,11 @@ Needs needs(const Config &oldConfig, const Theme &oldTheme, const Config &newCon
     if (!(oldConfig.font == newConfig.font))
         result.restyle = true;
 
+    // Shared graph geometry changes affect every panel that inherits a value.
+    // Rebuild those graphs so their dimensions and history windows are applied.
+    if (!(oldConfig.graphDefaults == newConfig.graphDefaults))
+        result.full = true;
+
     if (oldConfig.bar.opacity != newConfig.bar.opacity ||
         oldConfig.bar.cornerRadius != newConfig.bar.cornerRadius ||
         oldConfig.bar.cornerMode != newConfig.bar.cornerMode ||
