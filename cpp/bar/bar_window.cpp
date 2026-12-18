@@ -998,9 +998,10 @@ void BarWindow::contextMenuEvent(QContextMenuEvent *event) {
     } else if (chosen == floating) {
         Config next = m_controller->config();
         next.bar.floating = floating->isChecked();
-        if (next.bar.floating) {
-            // Start the free bar where the user opened the menu, clamped to
-            // the monitor by configureShell().
+        if (next.bar.floating && next.bar.x == 0 && next.bar.y == 0) {
+            // First enable with no saved position: start at the menu cursor
+            // instead of the top-left corner. Re-enables keep the last dragged
+            // position that was saved in config.
             QPoint cursor = event->globalPos();
             if (QScreen *screen = targetScreen())
                 cursor -= screen->geometry().topLeft();
