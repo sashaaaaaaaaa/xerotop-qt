@@ -635,11 +635,21 @@ bool BarWindow::configureShell() {
     // cached numbers still match. Force a recommit and a fresh layer surface.
     const bool reattach = m_forceShellReattach || screen != m_shellScreen ||
                           m_shellScreenGeneration != m_screenGeneration;
-    const bool unchanged = m_shellValid && !reattach &&
-                           static_cast<int>(anchors.toInt()) == m_shellAnchors &&
-                           static_cast<int>(layer) == m_shellLayer && zone == m_shellZone &&
-                           desired == m_shellSize && margins == m_shellMargins;
-    if (!unchanged) {
+    const bool geometryUnchanged = static_cast<int>(anchors.toInt()) == m_shellAnchors &&
+                                   static_cast<int>(layer) == m_shellLayer &&
+                                   zone == m_shellZone && desired == m_shellSize;
+    const bool unchanged = m_shellValid && !reattach && geometryUnchanged &&
+                           margins == m_shellMargins;
+    if (m_shellValid && !reattach && geometryUnchanged && margins != m_shellMargins) {
+        // Dragging/free-positioning only changes margins. Avoid reapplying the
+        // full layer-shell property set on every frame (expensive on themed
+        // bars) while still committing the new position.
+        shell->setMargins(margins);
+        m_shellMargins = margins;
+        if (m_dragging)
+            m_dragCommitted = m_dragPosition;
+        update();
+    } else if (!unchanged) {
         shell->setScope(QStringLiteral("xerotop-qt"));
         shell->setCloseOnDismissed(false);
         shell->setActivateOnShow(false);
@@ -683,13 +693,17 @@ bool BarWindow::configureShell() {
         update();
     }
 
-    setFixedSize(desired);
-    if (m_dragging)
-        setCursor(Qt::ClosedHandCursor);
-    else if (bar.floating)
-        setCursor(Qt::OpenHandCursor);
-    else
-        unsetCursor();
+    if (size() != desired)
+        setFixedSize(desired);
+    const Qt::CursorShape wantedCursor = m_dragging ? Qt::ClosedHandCursor
+                                          : bar.floating ? Qt::OpenHandCursor
+                                                         : Qt::ArrowCursor;
+    if (wantedCursor == Qt::ArrowCursor) {
+        if (cursor().shape() != Qt::ArrowCursor)
+            unsetCursor();
+    } else if (cursor().shape() != wantedCursor) {
+        setCursor(wantedCursor);
+    }
     return !unchanged;
 }
 
