@@ -1644,6 +1644,8 @@ StyleMeter mem.transparency = 3
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "gkrellmrc"));
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "frame_top.png"));
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / "bg_panel.png"));
+        CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault" / ".xerotop-builtin-version"));
+        CHECK_EQ(readBuiltinGkrellmPackVersion(themesDir() / "gkrellmdefault"), kBuiltinGkrellmPackVersion);
         const Theme t = resolveTheme("gkrellmdefault");
         CHECK_EQ(t.author, std::string("Bill Wilson - Default theme reference example"));
         CHECK(t.surfaces.hasAny());
@@ -1655,6 +1657,35 @@ StyleMeter mem.transparency = 3
         CHECK_EQ(t.metrics.txLedX, -2);
         // alternatives from default gkrellmrc_1.._5
         CHECK(std::filesystem::exists(themesDir() / "gkrellmdefault-1" / "theme.toml"));
+
+        // Stale built-in packs are refreshed by ensure; user config themes win.
+        const std::filesystem::path stale = root / "data" / "xerotop-qt" / "themes";
+        std::filesystem::create_directories(stale, error);
+        {
+            const ThemeImportResult first = ensureBuiltinGkrellmDefaultTheme(stale);
+            CHECK(first.ok);
+        }
+        {
+            std::ofstream stamp(stale / "gkrellmdefault" / ".xerotop-builtin-version", std::ios::trunc);
+            stamp << "1\n";
+        }
+        {
+            const ThemeImportResult refreshed = ensureBuiltinGkrellmDefaultTheme(stale);
+            CHECK(refreshed.ok);
+            CHECK_EQ(readBuiltinGkrellmPackVersion(stale / "gkrellmdefault"), kBuiltinGkrellmPackVersion);
+        }
+        {
+            std::filesystem::path configPack = themesDir() / "gkrellmdefault";
+            std::filesystem::create_directories(configPack, error);
+            {
+                std::ofstream stamp(configPack / ".xerotop-builtin-version", std::ios::trunc);
+                stamp << "1\n";
+            }
+            const ThemeImportResult untouched = ensureBuiltinGkrellmDefaultTheme(stale);
+            CHECK(untouched.ok);
+            // Data-dir refresh must not touch a user's config-dir theme.
+            CHECK_EQ(readBuiltinGkrellmPackVersion(configPack), 1);
+        }
     }
 
     // Sensor meter heuristic: when sensors have no own krell, reuse mem/krell.

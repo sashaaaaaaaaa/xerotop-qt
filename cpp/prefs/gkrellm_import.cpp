@@ -18,6 +18,8 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+#include <chrono>
+#include <random>
 
 #include <QColor>
 #include <QImage>
@@ -1866,8 +1868,42 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
 }
 
 
+static std::string builtinStampName() {
+    return std::string(kBuiltinGkrellmPackStampFile);
+}
+
+static bool writeBuiltinStamp(const fs::path &packDir, std::string *error) {
+    const fs::path path = packDir / builtinStampName();
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) {
+        if (error) *error = "cannot write builtin theme stamp";
+        return false;
+    }
+    file << kBuiltinGkrellmPackVersion << "\n";
+    if (!file) {
+        if (error) *error = "cannot write builtin theme stamp";
+        return false;
+    }
+    return true;
+}
+
+int readBuiltinGkrellmPackVersion(const fs::path &packDir) {
+    std::error_code ec;
+    const fs::path path = packDir / builtinStampName();
+    if (!fs::is_regular_file(path, ec))
+        return 0;
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+        return 0;
+    int version = 0;
+    file >> version;
+    if (!file || version <= 0)
+        return 0;
+    return version;
+}
+
 ThemeImportResult importBuiltinGkrellmDefaultTheme(const std::string &preferredName,
-                                                       const fs::path &destinationRoot) {
+                                                   const fs::path &destinationRoot) {
     ThemeImportResult result;
     const std::string baseName = preferredName.empty() ? "gkrellmdefault" : preferredName;
     if (baseName == "default" || baseName.size() > 64 || !isValidThemeName(baseName)) {
@@ -1908,6 +1944,105 @@ ThemeImportResult importBuiltinGkrellmDefaultTheme(const std::string &preferredN
 
     result = importGkrellmTheme(tmp.string(), baseName, destinationRoot);
     std::filesystem::remove_all(tmp, ec);
+    if (result.ok) {
+        for (const std::string &name : result.names) {
+            std::string stampError;
+            const fs::path pack = (destinationRoot.empty() ? themesDir() : destinationRoot) / name;
+            if (!writeBuiltinStamp(pack, &stampError)) {
+                // A missing stamp only makes the next launch regenerate; not fatal.
+                if (result.notes.empty())
+                    result.notes = stampError;
+            }
+        }
+    }
+    return result;
+}
+
+ThemeImportResult ensureBuiltinGkrellmDefaultTheme(const fs::path &destinationRoot) {
+    ThemeImportResult result;
+    const fs::path outputRoot = destinationRoot.empty() ? themesDir() : destinationRoot;
+    const std::string baseName = "gkrellmdefault";
+
+    // A user's own config theme wins for resolution; but this function only
+    // manages the data-dir install location passed as destinationRoot.
+
+    std::error_code ec;
+    const fs::path basePack = outputRoot / baseName;
+    const bool baseExists = fs::is_regular_file(basePack / "theme.toml", ec);
+    if (baseExists && readBuiltinGkrellmPackVersion(basePack) >= kBuiltinGkrellmPackVersion) {
+        result.ok = true;
+        result.name = baseName;
+        result.names = {baseName};
+        return result;
+    }
+
+    fs::create_directories(outputRoot, ec);
+    if (ec) {
+        result.error = "cannot create theme directory";
+        return result;
+    }
+
+    // Build in a staging directory under outputRoot so renames are atomic.
+    const auto nonce = std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count());
+    const fs::path staging = outputRoot / (".tmp-builtin-gkrellm-" + nonce);
+    fs::remove_all(staging, ec);
+    fs::create_directories(staging, ec);
+    if (ec) {
+        result.error = "cannot create temporary theme directory";
+        return result;
+    }
+
+    result = importBuiltinGkrellmDefaultTheme(baseName, staging);
+    if (!result.ok) {
+        fs::remove_all(staging, ec);
+        return result;
+    }
+
+    // Move each built pack into place. Install alternatives before the base so a
+    // crash mid-way leaves the base missing/stale (triggering regeneration) rather
+    // than marking a partial install current.
+    std::vector<std::string> installOrder = result.names;
+    if (installOrder.size() > 1)
+        std::rotate(installOrder.begin(), installOrder.begin() + 1, installOrder.end());
+    for (const std::string &name : installOrder) {
+        const fs::path from = staging / name;
+        const fs::path to = outputRoot / name;
+        const fs::path backup = outputRoot / (name + ".old-builtin");
+        fs::remove_all(backup, ec);
+        ec.clear();
+        if (fs::exists(to, ec)) {
+            fs::rename(to, backup, ec);
+            if (ec) {
+                // Fallback: remove directly (loses atomicity but avoids stale dir).
+                ec.clear();
+                fs::remove_all(to, ec);
+            }
+        }
+        ec.clear();
+        fs::rename(from, to, ec);
+        if (ec) {
+            // Try copy as cross-filesystem fallback.
+            ec.clear();
+            fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+            fs::remove_all(from, ec);
+            if (ec) {
+                // Restore backup when possible.
+                std::error_code restoreEc;
+                if (fs::exists(backup, restoreEc) && !fs::exists(to, restoreEc))
+                    fs::rename(backup, to, restoreEc);
+                fs::remove_all(staging, restoreEc);
+                result.ok = false;
+                result.error = "cannot install built-in theme '" + name + "'";
+                return result;
+            }
+        }
+        fs::remove_all(backup, ec);
+    }
+    fs::remove_all(staging, ec);
+
+    result.ok = true;
+    result.name = baseName;
     return result;
 }
 

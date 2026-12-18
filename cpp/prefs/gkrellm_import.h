@@ -32,11 +32,25 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
                                      const std::string &preferredName = {},
                                      const std::filesystem::path &destinationRoot = {});
 
+/// Version stamp for materialized built-in GKrellM packs. Bump when the
+/// importer mapping or embedded GKrellM default art changes.
+inline constexpr int kBuiltinGkrellmPackVersion = 2;
+inline constexpr const char *kBuiltinGkrellmPackStampFile = ".xerotop-builtin-version";
+
+int readBuiltinGkrellmPackVersion(const std::filesystem::path &packDir);
+
 /// Materialize GKrellM's built-in default theme (from embedded resources) as
 /// a real theme pack named "gkrellmdefault" (or preferredName). Includes
 /// alternatives. Defaults to the user config themes directory.
 ThemeImportResult importBuiltinGkrellmDefaultTheme(
     const std::string &preferredName = {},
+    const std::filesystem::path &destinationRoot = {});
+
+/// Ensure the built-in GKrellM default pack (and alternatives) exists in
+/// `destinationRoot` at the current version. Stale/missing packs are rebuilt
+/// atomically (temp dir then rename). Never touches config-directory themes;
+/// pass an application data themes directory.
+ThemeImportResult ensureBuiltinGkrellmDefaultTheme(
     const std::filesystem::path &destinationRoot = {});
 
 } // namespace xerotop

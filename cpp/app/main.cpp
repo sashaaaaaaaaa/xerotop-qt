@@ -56,21 +56,19 @@ int main(int argc, char **argv) {
         std::cerr << "xerotop-qt: imported ~/.config/xerotop into ~/.config/xerotop-qt\n";
 
     // The GKrellM 2.5.1 default artwork ships in the application resources.
-    // Materialize it as a regular theme pack on first run so it is available
-    // to the normal filesystem theme loader without a separate install action.
-    // Existing user themes with this name are deliberately left untouched.
-    const std::filesystem::path userTheme = userThemePath("gkrellmdefault");
-    const Theme installedTheme = resolveTheme("gkrellmdefault");
-    if (userTheme.empty() && installedTheme.assetDir.empty()) {
+    // Materialize/refresh it as a regular theme pack in the data themes dir so it
+    // is available to the normal filesystem theme loader. User config themes with
+    // the same name win and are never touched.
+    {
         std::filesystem::path dataHome;
         if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
             dataHome = xdg;
         else if (const char *home = std::getenv("HOME"); home && *home)
             dataHome = std::filesystem::path(home) / ".local" / "share";
         if (!dataHome.empty()) {
-            const ThemeImportResult builtinGkrellm = importBuiltinGkrellmDefaultTheme(
-                {}, dataHome / "xerotop-qt" / "themes");
-            if (!builtinGkrellm.ok && !builtinGkrellm.nameTaken) {
+            const ThemeImportResult builtinGkrellm = ensureBuiltinGkrellmDefaultTheme(
+                dataHome / "xerotop-qt" / "themes");
+            if (!builtinGkrellm.ok) {
                 std::cerr << "xerotop-qt: could not prepare the built-in GKrellM default theme: "
                           << builtinGkrellm.error << '\n';
             }
