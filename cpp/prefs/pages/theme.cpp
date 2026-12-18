@@ -37,6 +37,52 @@
 namespace xerotop {
 namespace {
 
+struct VariantEntry {
+    QString name;
+    QString label;
+};
+
+QString variantLabelFor(const Theme &theme, const QString &name) {
+    if (!theme.variantLabel.empty())
+        return qs(theme.variantLabel);
+    return name;
+}
+
+struct VariantInfo {
+    QString base;
+    QString label;
+    bool isVariant = false;
+};
+
+VariantInfo variantInfoFor(const QString &name, const Theme &theme) {
+    VariantInfo info;
+    if (!theme.variantOf.empty()) {
+        info.isVariant = true;
+        info.base = qs(theme.variantOf);
+        info.label = variantLabelFor(theme, name);
+        return info;
+    }
+    // Backward compat for already-installed GKrellM alternatives that predate
+    // variant metadata: gkrellmdefault-<n>.
+    const QString prefix = QStringLiteral("gkrellmdefault-");
+    if (name.startsWith(prefix)) {
+        bool ok = false;
+        const int idx = name.mid(prefix.size()).toInt(&ok);
+        if (ok && idx > 0) {
+            info.isVariant = true;
+            info.base = QStringLiteral("gkrellmdefault");
+            static const char *labels[] = {
+                "Warm text", "Rose text", "Transparent charts",
+                "Warm + transparent", "Rose + transparent"};
+            const int li = idx - 1;
+            info.label = (li >= 0 && li < 5) ? QString::fromUtf8(labels[li])
+                                             : QObject::tr("Alternative %1").arg(idx);
+            return info;
+        }
+    }
+    return info;
+}
+
 QColor parseColor(const QString &value) {
     const QColor color(value.trimmed());
     return color.isValid() ? color : QColor(0x80, 0x80, 0x80);
@@ -79,6 +125,12 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     selectorLayout->addWidget(m_selector, 1);
     selectorLayout->addWidget(m_deleteButton);
     form->addRow(tr("Theme"), selectorRow);
+
+    m_variantLabel = new QLabel(tr("Variant"));
+    m_variantSelector = new QComboBox;
+    m_variantSelector->setObjectName(QStringLiteral("theme.variant"));
+    m_variantSelector->setToolTip(tr("Variants are alternative versions of the selected theme."));
+    form->addRow(m_variantLabel, m_variantSelector);
 
     m_surfaceNote = new QLabel(
         tr("This theme pack includes artwork (backgrounds, meters, frames or icons). "
@@ -388,7 +440,15 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     connect(m_selector, &QComboBox::activated, this, [this](int index) {
         if (loading() || index < 0)
             return;
-        m_window->selectTheme(m_selector->itemData(index).toString());
+        const QString base = m_selector->itemData(index).toString();
+        // Keep the current variant when switching bases only makes no sense;
+        // selecting a base switches to that base's default/base theme.
+        m_window->selectTheme(base);
+    });
+    connect(m_variantSelector, &QComboBox::activated, this, [this](int index) {
+        if (loading() || index < 0)
+            return;
+        m_window->selectTheme(m_variantSelector->itemData(index).toString());
     });
     connect(m_fontButton, &QPushButton::clicked, this, &ThemePage::chooseFont);
     connect(m_small, &QSpinBox::valueChanged, this, [this](int value) {
@@ -522,26 +582,73 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
 
 void ThemePage::refreshNames() {
     const QString current = doc().getString("theme", QStringLiteral("default"));
+    // If the active theme is a variant, show its base in the base selector.
+    const Theme currentTheme = resolveTheme(current.toStdString());
+    const VariantInfo currentInfo = variantInfoFor(current, currentTheme);
+    const QString activeBase = currentInfo.isVariant ? currentInfo.base : current;
 
-    QStringList names;
-    for (const std::string &name : themeNamesList())
-        names.append(qs(name));
-    if (!names.contains(current)) {
-        // The config names a theme that is not on disk or embedded (yet).
-        names.append(current);
+    QStringList bases;
+    for (const std::string &name : themeNamesList()) {
+        const QString qname = qs(name);
+        const Theme t = (qname == current) ? currentTheme : resolveTheme(name);
+        if (variantInfoFor(qname, t).isVariant)
+            continue; // variants are shown in the variant selector
+        if (!bases.contains(qname))
+            bases.append(qname);
+    }
+    if (!bases.contains(activeBase))
+        bases.append(activeBase);
+
+    {
+        const QSignalBlocker blocker(m_selector);
+        bool same = m_selector->count() == bases.size();
+        for (int i = 0; same && i < bases.size(); ++i)
+            same = m_selector->itemData(i).toString() == bases[i];
+        if (!same) {
+            m_selector->clear();
+            for (const QString &name : bases)
+                m_selector->addItem(name, name);
+        }
+        if (const int index = m_selector->findData(activeBase); index >= 0)
+            m_selector->setCurrentIndex(index);
     }
 
-    const QSignalBlocker blocker(m_selector);
-    bool same = m_selector->count() == names.size();
-    for (int i = 0; same && i < names.size(); ++i)
-        same = m_selector->itemText(i) == names[i];
-    if (!same) {
-        m_selector->clear();
-        for (const QString &name : names)
-            m_selector->addItem(name, name);
+    rebuildVariantSelector(activeBase, current);
+}
+
+void ThemePage::rebuildVariantSelector(const QString &baseName, const QString &activeTheme) {
+    std::vector<VariantEntry> variants;
+    for (const std::string &name : themeNamesList()) {
+        const QString qname = qs(name);
+        const Theme t = resolveTheme(name);
+        const VariantInfo info = variantInfoFor(qname, t);
+        if (!info.isVariant || info.base != baseName)
+            continue;
+        variants.push_back({qname, info.label});
     }
-    if (const int index = m_selector->findData(current); index >= 0)
-        m_selector->setCurrentIndex(index);
+    std::sort(variants.begin(), variants.end(), [](const VariantEntry &a, const VariantEntry &b) {
+        return a.name < b.name;
+    });
+
+    const bool hasVariants = !variants.empty();
+    m_variantLabel->setVisible(hasVariants);
+    m_variantSelector->setVisible(hasVariants);
+
+    const QSignalBlocker blocker(m_variantSelector);
+    m_variantSelector->clear();
+    m_variantSelector->addItem(tr("Base"), baseName);
+    for (const auto &v : variants)
+        m_variantSelector->addItem(v.label, v.name);
+
+    QString want = baseName;
+    for (const auto &v : variants) {
+        if (v.name == activeTheme) {
+            want = activeTheme;
+            break;
+        }
+    }
+    if (const int index = m_variantSelector->findData(want); index >= 0)
+        m_variantSelector->setCurrentIndex(index);
 }
 
 void ThemePage::reload() {

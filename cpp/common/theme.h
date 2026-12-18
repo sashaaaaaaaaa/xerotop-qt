@@ -171,6 +171,11 @@ struct Theme {
     /// Credit from an imported theme (GKrellM `gkrellmrc author`).
     /// Empty keeps existing themes unchanged.
     std::string author;
+    /// Optional variant metadata (e.g. GKrellM theme alternatives). A variant
+    /// belongs to a base theme name and carries a human label for the picker.
+    /// Omitted when empty so existing themes keep their serialization.
+    std::string variantOf;
+    std::string variantLabel;
     std::string fontFamily = "FiraCode Nerd Font Mono";
     std::string background = "#101014";
     std::string foreground = "#ccddee";

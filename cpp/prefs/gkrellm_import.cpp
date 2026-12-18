@@ -1774,6 +1774,19 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
         theme.graph.scaleProfile = ScaleProfile::Gkrellm;
         const auto author = scalarString(themeData, "author");
         theme.author = author && !author->empty() ? *author : baseAuthor;
+        if (v.index > 0) {
+            theme.variantOf = baseName;
+            if (baseName == "gkrellmdefault") {
+                static const char *labels[] = {
+                    "Warm text", "Rose text", "Transparent charts",
+                    "Warm + transparent", "Rose + transparent"};
+                const int li = v.index - 1;
+                if (li >= 0 && li < 5)
+                    theme.variantLabel = labels[li];
+            }
+            if (theme.variantLabel.empty())
+                theme.variantLabel = "Alternative " + std::to_string(v.index);
+        }
         applyPalette(theme, styles);
         applyTextLayout(theme, styles);
         applyGraphColors(theme, styles.themeData(), source, v.index);

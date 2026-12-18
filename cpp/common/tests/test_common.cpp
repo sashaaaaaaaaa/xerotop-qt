@@ -818,6 +818,38 @@ mode = "stretch"
     CHECK(!unknownAxis.ok());
 }
 
+void testThemeVariantMetadata() {
+    const std::string text = R"TOML(
+font_family = "Fira"
+background = "#000000"
+foreground = "#ffffff"
+label = "#aaaaaa"
+muted = "#888888"
+variant_of = "gkrellmdefault"
+variant_label = "Warm text"
+)TOML";
+    Diagnostics diagnostics;
+    const Theme parsed = parseThemeText(text, &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(parsed.variantOf, std::string("gkrellmdefault"));
+    CHECK_EQ(parsed.variantLabel, std::string("Warm text"));
+    const toml::table out = toToml(parsed);
+    CHECK(out["variant_of"].value<std::string>().value_or("") == "gkrellmdefault");
+    CHECK(out["variant_label"].value<std::string>().value_or("") == "Warm text");
+
+    const Theme plain = parseThemeText(R"TOML(
+font_family = "Fira"
+background = "#000000"
+foreground = "#ffffff"
+label = "#aaaaaa"
+muted = "#888888"
+)TOML", &diagnostics, true);
+    CHECK(plain.variantOf.empty());
+    const toml::table out2 = toToml(plain);
+    CHECK(!out2.contains("variant_of"));
+    CHECK(!out2.contains("variant_label"));
+}
+
 void testThemeDiscovery() {
     namespace fs = std::filesystem;
     std::error_code error;
@@ -1697,6 +1729,7 @@ int main() {
     testThemeAccents();
     testThemeTextLayout();
     testThemeSurfaces();
+    testThemeVariantMetadata();
     testThemeDiscovery();
     testPanelKindsAndHeader();
     testSensors();

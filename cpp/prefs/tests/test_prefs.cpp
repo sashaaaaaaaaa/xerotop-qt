@@ -1906,6 +1906,11 @@ StyleMeter mem.transparency = 3
         CHECK(alternative.surfaces.chart.has_value());
         if (alternative.surfaces.chart)
             CHECK_EQ(alternative.surfaces.chart->image, std::string("bg_chart.png"));
+        // Phase 7: variants carry metadata and the base stays plain.
+        CHECK(base.variantOf.empty());
+        CHECK(base.variantLabel.empty());
+        CHECK_EQ(alternative.variantOf, std::string("alt-panel"));
+        CHECK_EQ(alternative.variantLabel, std::string("Alternative 1"));
     }
 
     // ---- opt-in GKrellM corpus import/render smoke -----------------------

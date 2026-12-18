@@ -462,6 +462,8 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
     Theme theme;
     Reader r(root, diagnostics, "", strict);
     theme.author = r.string("author", theme.author);
+    theme.variantOf = r.string("variant_of", theme.variantOf);
+    theme.variantLabel = r.string("variant_label", theme.variantLabel);
     theme.fontFamily = r.string("font_family", theme.fontFamily);
     theme.background = r.string("background", theme.background);
     theme.foreground = r.string("foreground", theme.foreground);
@@ -717,6 +719,10 @@ toml::table toToml(const Theme &theme) {
     toml::table table;
     if (!theme.author.empty())
         table.insert("author", theme.author);
+    if (!theme.variantOf.empty())
+        table.insert("variant_of", theme.variantOf);
+    if (!theme.variantLabel.empty())
+        table.insert("variant_label", theme.variantLabel);
     table.insert("font_family", theme.fontFamily);
     table.insert("background", theme.background);
     table.insert("foreground", theme.foreground);

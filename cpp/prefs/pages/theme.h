@@ -45,6 +45,7 @@ private:
     };
 
     void refreshNames();
+    void rebuildVariantSelector(const QString &baseName, const QString &activeTheme);
     void chooseFont();
     void saveTheme(bool withPanels);
     void importKrellix();
@@ -54,6 +55,8 @@ private:
     QString offerWidthHint(const ThemeImportResult &result);
 
     QComboBox *m_selector = nullptr;
+    QComboBox *m_variantSelector = nullptr;
+    QLabel *m_variantLabel = nullptr;
     QPushButton *m_deleteButton = nullptr;
     QLabel *m_author = nullptr;
     QLabel *m_font = nullptr;
