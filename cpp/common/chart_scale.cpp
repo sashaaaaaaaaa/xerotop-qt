@@ -37,7 +37,12 @@ void setAutoGridResolution(GridScaleState &s, double maxval, const GridScaleConf
             s.base = candidate;
     }
     s.maxvalAuto = maxval;
-    s.res = gridSequence(s.base, c.sequence125, c.minRes, c.maxRes, false);
+    if (c.fixedGrids > 0) {
+        const double target = (c.stick ? s.peak : maxval) / c.fixedGrids;
+        s.res = gridSequence(target, c.sequence125, c.minRes, c.maxRes, true);
+    } else {
+        s.res = gridSequence(s.base, c.sequence125, c.minRes, c.maxRes, false);
+    }
     s.recalDelay = 0;
 }
 
@@ -90,8 +95,12 @@ ChartScale resolveChartScale(const PanelConfig &panel, const BarConfig &bar, con
         return {};
     ChartScale scale;
     scale.mode = scaleModeFor(*profile, chartKindFor(panel.kind));
-    if (scale.mode != ChartScaleMode::Legacy && panel.graphScaleMax && *panel.graphScaleMax > 0.0)
-        scale.ceiling = *panel.graphScaleMax;
+    if (scale.mode != ChartScaleMode::Legacy) {
+        if (panel.graphScaleMax && *panel.graphScaleMax > 0.0)
+            scale.ceiling = *panel.graphScaleMax;
+        if (panel.graphFixedGrids && *panel.graphFixedGrids > 0)
+            scale.fixedGrids = *panel.graphFixedGrids;
+    }
     return scale;
 }
 
@@ -138,7 +147,11 @@ GridScaleResult updateGridScale(GridScaleState &s, double maxval, const GridScal
 
     GridScaleResult result;
     result.res = s.res;
-    result.max = maxval <= 0.0 ? s.res : (std::floor((maxval - 1.0) / s.res) + 1.0) * s.res;
+    if (c.fixedGrids > 0)
+        result.max = s.res * c.fixedGrids;
+    else
+        result.max = maxval <= 0.0 ? s.res
+                                   : (std::floor((maxval - 1.0) / s.res) + 1.0) * s.res;
     return result;
 }
 

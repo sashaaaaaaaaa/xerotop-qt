@@ -24,6 +24,8 @@ void normalizeCompatibilityFields(PanelConfig &panel, bool followThemeCharts) {
         panel.graphScale.reset();
     if (panel.graphScaleMax && *panel.graphScaleMax <= 0.0)
         panel.graphScaleMax.reset();
+    if (panel.graphFixedGrids && *panel.graphFixedGrids <= 0)
+        panel.graphFixedGrids.reset();
     if (panel.cpuStack && !*panel.cpuStack)
         panel.cpuStack.reset();
     if (!enabled(panel.cpuStack))
@@ -43,6 +45,7 @@ void clearInPlaceFields(PanelConfig &panel, bool followThemeCharts) {
     panel.showBar.reset();
     panel.graphScale.reset();
     panel.graphScaleMax.reset();
+    panel.graphFixedGrids.reset();
     // omit_nice is light in-place only while cpu_stack is active (series count
     // unchanged); when cpu_stack is off it has no runtime effect and is kept out
     // of the in-place path by normalize, but leave it here for the active case.

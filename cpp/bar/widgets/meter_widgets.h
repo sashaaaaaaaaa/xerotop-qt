@@ -145,6 +145,7 @@ private:
     GridScaleConfig m_gridConfig;
     GridScaleState m_grid;
     GridScaleResult m_gridResult;
+    int m_fixedGrids = 0;      // GKrellM Number of Grids override (0 = auto)
     AdaptivePeakState m_adaptive;
     double m_gamma = 1.0;
     double m_minSpan = 0.0;

@@ -150,6 +150,8 @@ struct PanelConfig {
     std::optional<ScaleProfile> graphScale;
     /// Optional numeric ceiling for imported chart configs; <= 0 means unset.
     std::optional<double> graphScaleMax;
+    /// GKrellM "Number of Grids": 0/auto, 1..5 fixed. Inert without a profile.
+    std::optional<int> graphFixedGrids;
     /// CPU only: build a stacked user/sys/nice chart instead of CpuCores.
     /// Changing this rebuilds the panel and drops its graph history.
     std::optional<bool> cpuStack;

@@ -46,6 +46,9 @@ struct ChartScale {
     /// Optional cap on the top of the scale, in the graph's own units (percent
     /// or KiB/s). <= 0 means none. Ignored in `Legacy` mode.
     double ceiling = 0.0;
+    /// GKrellM "Number of Grids": 0 = auto, 1..5 = fixed grid divisions.
+    /// Ignored in `Legacy` mode.
+    int fixedGrids = 0;
 
     bool operator==(const ChartScale &) const = default;
 };
@@ -77,6 +80,8 @@ struct GridScaleConfig {
     bool sequence125 = false;
     /// GKrellM's "auto resolution stick": never recalibrate downward.
     bool stick = false;
+    /// GKrellM's "Number of Grids": 0 = auto, 1..5 = fixed divisions.
+    int fixedGrids = 0;
 };
 
 struct GridScaleState {
@@ -96,9 +101,11 @@ struct GridScaleResult {
 /// `gkrellm_125_sequence(value, use125, low, high, snap_to_table=TRUE, roundup)`.
 double gridSequence(double value, bool sequence125, double low, double high, bool roundUp);
 
-/// One `setup_chart_scalemax()` step in auto-grid mode, fed the maximum of the
-/// values currently on the chart in the monitor's native unit (bytes/s). The
-/// `previous_total` cap does not apply to net/disk, which store no total.
+/// One `setup_chart_scalemax()` step, fed the maximum of the values currently
+/// on the chart in the monitor's native unit (bytes/s). With `fixedGrids > 0`
+/// the resolution is chosen from maxval/N and the top is exactly N grids;
+/// otherwise the auto-grid rules apply. The `previous_total` cap does not apply
+/// to net/disk, which store no total.
 GridScaleResult updateGridScale(GridScaleState &state, double maxval,
                                 const GridScaleConfig &config);
 

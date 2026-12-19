@@ -90,6 +90,12 @@ PanelConfig parsePanelFields(const toml::table &table, std::string_view prefix,
     panel.barEmaPeriod = r.optionalInt("bar_ema_period");
     panel.graphScale = r.optionalEnumeration<ScaleProfile>("graph_scale", scaleProfileFromToml);
     panel.graphScaleMax = r.optionalNumber("graph_scale_max");
+    panel.graphFixedGrids = r.optionalInt("graph_fixed_grids");
+    if (panel.graphFixedGrids && (*panel.graphFixedGrids < 0 || *panel.graphFixedGrids > 5)) {
+        if (strict && diagnostics)
+            diagnostics->add(std::string(prefix) + ": graph_fixed_grids must be 0..5");
+        panel.graphFixedGrids.reset();
+    }
     panel.cpuStack = r.optionalBool("cpu_stack");
     panel.omitNice = r.optionalBool("omit_nice");
     panel.textFormat = r.optionalString("text_format");
@@ -610,6 +616,8 @@ toml::table toToml(const PanelConfig &panel) {
         table.insert("graph_scale", std::string(tomlName(*panel.graphScale)));
     if (panel.graphScaleMax)
         table.insert("graph_scale_max", *panel.graphScaleMax);
+    if (panel.graphFixedGrids && *panel.graphFixedGrids > 0)
+        table.insert("graph_fixed_grids", *panel.graphFixedGrids);
     if (panel.cpuStack)
         table.insert("cpu_stack", *panel.cpuStack);
     if (panel.omitNice)
@@ -858,6 +866,7 @@ graph = true
 # graph_width  = 80  # px, horizontal bars only (fixed so values can't resize it)
 # graph_scale = "gkrellm"   # current | gkrellm | krellix (per-panel override)
 # graph_scale_max = 0      # optional cap on the scale top (% or KiB/s); 0 = none
+# graph_fixed_grids = 0    # GKrellM Number of Grids: 0 = auto, 1-5 = fixed
 # cpu_stack = false        # stacked user/sys/nice CPU chart (rebuilds the panel)
 # omit_nice = false        # only used with cpu_stack
 # text_format = "$T"       # GKrellM-style reading tokens (unset = current text)

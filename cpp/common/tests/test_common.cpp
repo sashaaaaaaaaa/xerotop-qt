@@ -1047,6 +1047,7 @@ void testCompatibilityConfig() {
         "type = \"cpu\"\n"
         "graph_scale = \"krellix\"\n"
         "graph_scale_max = 80\n"
+        "graph_fixed_grids = 3\n"
         "cpu_stack = true\n"
         "omit_nice = true\n"
         "text_format = \"$T $u\"\n"
@@ -1060,6 +1061,7 @@ void testCompatibilityConfig() {
     CHECK_EQ(config.panel.size(), std::size_t(1));
     CHECK(config.panel[0].graphScale == ScaleProfile::Krellix);
     CHECK(std::abs(config.panel[0].graphScaleMax.value_or(0.0) - 80.0) < 1e-9);
+    CHECK_EQ(config.panel[0].graphFixedGrids, std::optional<int>(3));
     CHECK_EQ(config.panel[0].cpuStack, std::optional<bool>(true));
     CHECK_EQ(config.panel[0].omitNice, std::optional<bool>(true));
     CHECK_EQ(config.panel[0].textFormat, std::optional<std::string>("$T $u"));
@@ -1081,6 +1083,7 @@ void testCompatibilityConfig() {
     CHECK(!defaults.bar.followThemeCharts.has_value());
     CHECK(!defaults.panel[0].graphScale.has_value());
     CHECK(!defaults.panel[0].graphScaleMax.has_value());
+    CHECK(!defaults.panel[0].graphFixedGrids.has_value());
     CHECK(!defaults.panel[0].cpuStack.has_value());
     CHECK(!defaults.panel[0].omitNice.has_value());
     CHECK(!defaults.panel[0].textFormat.has_value());
@@ -1092,6 +1095,7 @@ void testCompatibilityConfig() {
     const std::string sparse = toTomlText(defaults);
     const std::string defaultText = toTomlText(defaultConfig());
     for (const char *key : {"follow_theme_charts", "graph_scale", "graph_scale_max",
+                             "graph_fixed_grids",
                             "cpu_stack", "omit_nice", "text_format", "warn_above",
                             "alarm_above", "warn_below", "alarm_below"}) {
         CHECK(sparse.find(key) == std::string::npos);
@@ -1114,6 +1118,21 @@ void testCompatibilityConfig() {
     CHECK(!parseConfigText("[[panel]]\ntype = \"cpu\"\ngraph_scale = \"other\"\n")
                .panel[0]
                .graphScale.has_value());
+
+    for (const char *badValue : {"-1", "6", "\"3\""}) {
+        Diagnostics badDiagnostics;
+        const Config bad = parseConfigText(
+            std::string("[[panel]]\ntype = \"cpu\"\ngraph_fixed_grids = ") + badValue + "\n",
+            &badDiagnostics, true);
+        CHECK(!badDiagnostics.ok());
+        CHECK(!bad.panel[0].graphFixedGrids.has_value());
+    }
+    Diagnostics zeroDiagnostics;
+    const Config zero = parseConfigText(
+        "[[panel]]\ntype = \"cpu\"\ngraph_fixed_grids = 0\n", &zeroDiagnostics, true);
+    CHECK(zeroDiagnostics.ok());
+    CHECK_EQ(zero.panel[0].graphFixedGrids, std::optional<int>(0));
+    CHECK(toTomlText(zero).find("graph_fixed_grids") == std::string::npos);
 }
 
 void testTierClassification() {
@@ -1242,6 +1261,8 @@ void testTierClassification() {
              (Needs{.restyle = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].graphScaleMax = 80.0; }),
              (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].graphFixedGrids = 3; }),
+             (Needs{.restyle = true}));
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].omitNice = true; }), Needs{});
     {
         Config stacked = base;
@@ -1272,6 +1293,7 @@ void testTierClassification() {
              }),
              Needs{});
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].graphScaleMax = 0.0; }), Needs{});
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].graphFixedGrids = 0; }), Needs{});
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].cpuStack = false; }), Needs{});
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].omitNice = false; }), Needs{});
     {
@@ -1587,6 +1609,16 @@ void testChartScaleResolution() {
     capped.graphScale = ScaleProfile::Gkrellm;
     capped.graphScaleMax = 0.0;
     CHECK(nearTo(resolveChartScale(capped, off, flat).ceiling, 0.0));
+
+    PanelConfig grids = chartPanel("net");
+    grids.graphFixedGrids = 4;
+    CHECK(resolveChartScale(grids, off, flat) == ChartScale{});
+    grids.graphScale = ScaleProfile::Current;
+    CHECK(resolveChartScale(grids, off, flat) == ChartScale{});
+    grids.graphScale = ScaleProfile::Gkrellm;
+    CHECK_EQ(resolveChartScale(grids, off, flat).fixedGrids, 4);
+    grids.graphFixedGrids = 0;
+    CHECK_EQ(resolveChartScale(grids, off, flat).fixedGrids, 0);
 }
 
 void testGridScaleSequence() {
@@ -1655,6 +1687,39 @@ void testGridScaleState() {
     CHECK(nearTo(chartUnitFor(ChartKind::Net), 1024.0));
     CHECK(nearTo(chartUnitFor(ChartKind::Disk), 1024.0));
     CHECK(nearTo(chartUnitFor(ChartKind::Percent), 1.0));
+
+    // Fixed grids: resolution is round_up(maxval / N) and the top is N grids.
+    GridScaleConfig fixed = net;
+    fixed.fixedGrids = 2;
+    GridScaleState fixedState;
+    r = updateGridScale(fixedState, 0.0, fixed);
+    CHECK(nearTo(r.res, 20000));
+    CHECK(nearTo(r.max, 40000));
+    r = updateGridScale(fixedState, 130000.0, fixed);
+    CHECK(nearTo(r.res, 70000));
+    CHECK(nearTo(r.max, 140000));
+    // The first low draw clamps to the 5-grid base and recalibrates to it;
+    // later low draws wait the usual ten draws before dropping further.
+    r = updateGridScale(fixedState, 3000.0, fixed);
+    CHECK(nearTo(r.res, 15000));
+    CHECK(nearTo(r.max, 30000));
+    for (int i = 0; i < 9; ++i) {
+        r = updateGridScale(fixedState, 3000.0, fixed);
+        CHECK(nearTo(r.res, 15000));
+        CHECK(nearTo(r.max, 30000));
+    }
+    r = updateGridScale(fixedState, 3000.0, fixed);
+    CHECK(nearTo(r.res, 1500));
+    CHECK(nearTo(r.max, 3000));
+
+    GridScaleConfig fixedSticky = fixed;
+    fixedSticky.stick = true;
+    GridScaleState stickyFixed;
+    updateGridScale(stickyFixed, 130000.0, fixedSticky);
+    for (int i = 0; i < 40; ++i)
+        r = updateGridScale(stickyFixed, 10.0, fixedSticky);
+    CHECK(nearTo(r.res, 70000));
+    CHECK(nearTo(r.max, 140000));
 }
 
 void testAdaptivePeak() {

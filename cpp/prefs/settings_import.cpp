@@ -184,6 +184,29 @@ void addPlacementGroup(SettingsImportPreview &p) {
     p.groups.push_back(std::move(g));
 }
 
+void addChartGridGroup(SettingsImportPreview &p) {
+    SettingsImportGroup g;
+    g.kind = SettingsImportGroupKind::ChartScaling;
+    g.name = "Chart grid count";
+    g.available = !p.chartGrids.empty();
+    g.defaultChecked = false; // opt-in
+    g.lossy = false;
+    if (g.available) {
+        std::ostringstream ss;
+        ss << p.chartGrids.size() << " chart(s): ";
+        for (std::size_t i = 0; i < p.chartGrids.size(); ++i) {
+            if (i) ss << ", ";
+            ss << p.chartGrids[i].kind << "=" << p.chartGrids[i].fixedGrids;
+        }
+        g.summary = ss.str();
+        g.notes.push_back("Applied to the first panel of each mapped kind.");
+        g.notes.push_back("Enables the GKrellM scale profile where no explicit profile is set.");
+    } else {
+        g.summary = "No fixed chart grid counts found.";
+    }
+    p.groups.push_back(std::move(g));
+}
+
 void addIntervalGroup(SettingsImportPreview &p) {
     SettingsImportGroup g;
     g.kind = SettingsImportGroupKind::Intervals;
@@ -253,6 +276,40 @@ std::optional<std::string> readLineValue(const std::string &line, const std::str
     if (!rest.empty() && rest[0] == '=') rest = trim(rest.substr(1));
     if (rest.empty()) return std::nullopt;
     return rest;
+}
+
+/// Parse `cpu chart_config [name] h res fixed_grids auto stick sequence ...`.
+/// The first six integers are GKrellM's chartconfig header; `chart_data` groups
+/// after `:` are deliberately ignored here.
+std::optional<ImportedChartGrid> parseChartConfigLine(const std::string &line,
+                                                     std::vector<std::string> &skipped) {
+    constexpr std::string_view keyword("chart_config");
+    const std::size_t pos = line.find(keyword);
+    if (pos == std::string::npos) return std::nullopt;
+    if (pos > 0 && !std::isspace(static_cast<unsigned char>(line[pos - 1]))) return std::nullopt;
+    const std::size_t after = pos + keyword.size();
+    if (after < line.size() && !std::isspace(static_cast<unsigned char>(line[after])))
+        return std::nullopt;
+
+    const std::string prefix = trim(line.substr(0, pos));
+    if (prefix.empty()) return std::nullopt;
+    std::string rest = trim(line.substr(after));
+    const auto colon = rest.find(':');
+    if (colon != std::string::npos) rest = trim(rest.substr(0, colon));
+
+    std::istringstream ls(rest);
+    std::vector<int> values;
+    std::string token;
+    while (values.size() < 6 && ls >> token) {
+        if (auto n = parseInt(token)) values.push_back(*n);
+    }
+    if (values.size() < 6) return std::nullopt;
+    const int fixedGrids = values[2];
+    if (fixedGrids <= 0 || fixedGrids > 5) return std::nullopt;
+
+    const auto kind = mapGkrellmMonitor(prefix, skipped);
+    if (!kind || !isKnownPanelKind(*kind)) return std::nullopt;
+    return ImportedChartGrid{*kind, fixedGrids};
 }
 
 /// GKrellM writes `alert_config` (older configs: `alertconfig`) after the
@@ -486,6 +543,13 @@ SettingsImportPreview parseGkrellmUserConfig(const std::string &path) {
                 sensorFactor = *n;
             continue;
         }
+        if (auto grid = parseChartConfigLine(t, p.skipped)) {
+            bool seen = false;
+            for (const auto &existing : p.chartGrids)
+                if (existing.kind == grid->kind) seen = true;
+            if (!seen) p.chartGrids.push_back(*grid);
+            continue;
+        }
         if (auto alert = splitAlertLine(t)) {
             std::istringstream ls(alert->second);
             std::string command, args;
@@ -564,13 +628,14 @@ SettingsImportPreview parseGkrellmUserConfig(const std::string &path) {
     addPlacementGroup(p);
     addIntervalGroup(p);
     addThresholdGroup(p, thresholdNotes);
+    addChartGridGroup(p);
     p.ok = true;
     return p;
 }
 
 SettingsApplyResult applySettingsImport(Document &doc, const SettingsImportPreview &preview,
                                         bool applyPanelList, bool applyPlacement,
-                                        bool applyIntervals, bool applyThresholds) {
+                                        bool applyIntervals, bool applyThresholds, bool applyChartGrids) {
     SettingsApplyResult r;
     if (!preview.ok) {
         r.error = preview.error.empty() ? "invalid import preview" : preview.error;
@@ -658,6 +723,37 @@ SettingsApplyResult applySettingsImport(Document &doc, const SettingsImportPrevi
                 writeLimit(*target, "warn_below", t.warnBelow);
                 writeLimit(*target, "alarm_below", t.alarmBelow);
                 r.applied.push_back("thresholds for " + t.kind);
+            }
+        }
+    }
+
+    if (applyChartGrids) {
+        if (preview.chartGrids.empty()) {
+            r.skipped.push_back("chart grids (nothing to apply)");
+        } else {
+            toml::array *panels = doc.panelArray();
+            for (const auto &grid : preview.chartGrids) {
+                std::optional<std::size_t> target;
+                if (panels) {
+                    for (std::size_t i = 0; i < panels->size(); ++i) {
+                        const auto *panel = (*panels)[i].as_table();
+                        if (!panel) continue;
+                        const auto *type = panel->get("type");
+                        if (type && type->is_string() && type->as_string()->get() == grid.kind) {
+                            target = i;
+                            break;
+                        }
+                    }
+                }
+                if (!target) {
+                    r.skipped.push_back("chart grids for " + grid.kind + " (no matching panel)");
+                    continue;
+                }
+                const std::string base = "panel." + std::to_string(*target) + ".";
+                doc.setInt(base + "graph_fixed_grids", grid.fixedGrids);
+                if (!(*panels)[*target].as_table()->get("graph_scale"))
+                    doc.setString(base + "graph_scale", "gkrellm");
+                r.applied.push_back("chart grids for " + grid.kind);
             }
         }
     }

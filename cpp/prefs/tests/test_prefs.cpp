@@ -2143,6 +2143,8 @@ StyleMeter mem.transparency = 3
             out << "gkrellm_x_position 55\n";
             out << "gkrellm_y_position 66\n";
             out << "float_factor 1000\n";
+            out << "cpu chart_config 40 20 3 0 0 0\n";
+            out << "mem chart_config Mem 40 100 2 1 0 0\n";
             out << "cpu alert_config values 1 1 1 0\n";
             out << "cpu alert_config limits 95000 80000 0 0\n";
             out << "meminfo mem alert_config values 1 1 0 0\n";
@@ -2179,6 +2181,22 @@ StyleMeter mem.transparency = 3
                 gkNet = true;
         }
         CHECK(gkCpu && gkMem && gkSensor && gkNet);
+
+        CHECK_EQ(preview.chartGrids.size(), std::size_t(2));
+        bool chartGroupOff = false;
+        for (const auto &g : preview.groups) {
+            if (g.kind == SettingsImportGroupKind::ChartScaling) {
+                CHECK(g.available);
+                chartGroupOff = !g.defaultChecked;
+            }
+        }
+        CHECK(chartGroupOff);
+        bool gkCpuGrids = false, gkMemGrids = false;
+        for (const auto &grid : preview.chartGrids) {
+            if (grid.kind == "cpu" && grid.fixedGrids == 3) gkCpuGrids = true;
+            if (grid.kind == "memory" && grid.fixedGrids == 2) gkMemGrids = true;
+        }
+        CHECK(gkCpuGrids && gkMemGrids);
         bool sawSwapNote = false;
         for (const auto &n : preview.groups) {
             if (n.kind != SettingsImportGroupKind::Thresholds) continue;
@@ -2196,6 +2214,16 @@ StyleMeter mem.transparency = 3
         CHECK(doc.getDouble("panel.1.alarm_above", 0.0) == 95.0);
         CHECK(doc.getDouble("panel.5.warn_below", 0.0) == 5.0);
         CHECK(doc.getDouble("panel.6.alarm_above", 0.0) == 85.0);
+
+        const auto gr = applySettingsImport(doc, preview, false, false, false, false, true);
+        CHECK(gr.ok);
+        CHECK(doc.getInt("panel.1.graph_fixed_grids", 0) == 3);
+        CHECK(doc.getString("panel.1.graph_scale", "") == "gkrellm");
+        CHECK(doc.getInt("panel.2.graph_fixed_grids", 0) == 2);
+        doc.setString("panel.2.graph_scale", "current");
+        const auto gr2 = applySettingsImport(doc, preview, false, false, false, false, true);
+        CHECK(gr2.ok);
+        CHECK(doc.getString("panel.2.graph_scale", "") == "current");
     }
 
     if (g_failures != 0) {

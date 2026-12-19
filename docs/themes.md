@@ -176,6 +176,7 @@ follow_theme_charts = true      # use the active theme's scale_profile
 type = "net"
 graph_scale = "krellix"         # current | gkrellm | krellix; wins over the theme
 graph_scale_max = 0             # optional cap on the top of the scale (% or KiB/s)
+graph_fixed_grids = 0            # GKrellM Number of Grids: 0 = auto, 1-5 = fixed
 ```
 
 Precedence is the panel's `graph_scale`, then the theme profile (only when
@@ -185,10 +186,18 @@ page exposes this opt-in as “Follow the active theme's graph scaling profile�
 pins a panel to today's scaling even when the theme is followed. With none of
 these set, every chart scales exactly as before.
 
+`graph_fixed_grids` is a profile modifier: `0` (or an absent key) keeps the
+auto behavior below, while `1..5` fixes the grid-division count. Percent charts
+keep a 0–100 top and draw `100 / N` per grid (or `cap / N` with `graph_scale_max`);
+rate charts derive resolution from `maxval / N` and set the top to `resolution *
+N`. It is inert without an active scale profile, and applies through `restyle()`
+without rebuilding panels or dropping graph history. The panel detail page
+exposes it as “Number of grids”.
+
 | Panel kinds | `gkrellm` | `krellix` |
 | --- | --- | --- |
 | `cpu`, `memory`, `gpu` | fixed 0–100 | fixed 0–100 |
-| `net`, `disk` | zero baseline, grid snapped to a 1-2-3-5-7 table (5-grid base, sticky, recalibrates after 10 low draws), grid lines at each multiple | zero baseline, ceiling = max(1 KiB/s, 0.99 × previous, 1.10 × current sample) |
+| `net`, `disk` | zero baseline, grid snapped to a 1-2-3-5-7 table (5-grid base unless `graph_fixed_grids` is set, sticky, recalibrates after 10 low draws), grid lines at each multiple | zero baseline, ceiling = max(1 KiB/s, 0.99 × previous, 1.10 × current sample) |
 | everything else | unchanged | unchanged |
 
 Profiles are linear (`graph_gamma` only applies to today's scaling). GKrellM's

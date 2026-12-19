@@ -161,6 +161,7 @@ void Graph::resetScaleState() {
     m_grid = GridScaleState{};
     m_adaptive = AdaptivePeakState{};
     m_gridConfig = gridScaleConfigFor(m_kind);
+    m_gridConfig.fixedGrids = m_fixedGrids;
     m_unit = chartUnitFor(m_kind);
     m_gridResult = updateGridScale(m_grid, 0.0, m_gridConfig);
     if (m_scale == GraphScale::GridSnap) {
@@ -206,13 +207,15 @@ void Graph::setChartScale(const ChartScale &scale, ChartKind kind) {
     const bool active = scale.mode != ChartScaleMode::Legacy;
     const double ceiling = active ? std::max(0.0, scale.ceiling) : 0.0;
     const ChartKind newKind = active ? kind : ChartKind::None;
+    const int fixedGrids = active && scale.fixedGrids > 0 ? scale.fixedGrids : 0;
     if (target == m_scale && active == m_profileActive && ceiling == m_ceiling &&
-        newKind == m_kind)
+        newKind == m_kind && fixedGrids == m_fixedGrids)
         return;
     m_scale = target;
     m_profileActive = active;
     m_ceiling = ceiling;
     m_kind = newKind;
+    m_fixedGrids = fixedGrids;
     // Profiles are linear (GKrellM and krellix charts have no gamma); the
     // construction-time gamma only returns with the construction-time scale.
     m_gamma = active ? 1.0 : m_legacyGamma;
@@ -241,7 +244,11 @@ double Graph::scaleTop() const {
 }
 
 double Graph::gridSpacing() const {
-    return m_scale == GraphScale::GridSnap ? m_gridResult.res / m_unit : 0.0;
+    if (m_scale == GraphScale::GridSnap)
+        return m_gridResult.res / m_unit;
+    if (m_scale == GraphScale::Fixed && m_fixedGrids > 0)
+        return scaleTop() / m_fixedGrids;
+    return 0.0;
 }
 
 std::size_t Graph::sampleCount() const {
@@ -312,7 +319,9 @@ void Graph::paintEvent(QPaintEvent *) {
     // GKrellM's normal grid mode includes the top and bottom lines; restrained
     // mode (and xerotop's historical look) only draws interior divisions.
     std::vector<double> gridYs;
-    if (m_scale == GraphScale::GridSnap && m_gridLines > 0) {
+    const bool scaleDerivedGrid =
+        m_scale == GraphScale::GridSnap || (m_scale == GraphScale::Fixed && m_fixedGrids > 0);
+    if (scaleDerivedGrid && m_gridLines > 0) {
         // GKrellM draws a line at every multiple of the grid resolution, so
         // the lines show the scale instead of a fixed number of divisions.
         const double top = scaleTop();

@@ -13,6 +13,7 @@ enum class SettingsImportGroupKind {
     BarPlacement,
     Intervals,
     Thresholds,
+    ChartScaling,
 };
 
 struct SettingsImportGroup {
@@ -35,6 +36,11 @@ struct ImportedThreshold {
     double alarmBelow = 0.0;
 };
 
+struct ImportedChartGrid {
+    std::string kind;
+    int fixedGrids = 0;
+};
+
 struct SettingsImportPreview {
     std::string source;
     std::string backend; // krellix | gkrellm
@@ -51,6 +57,7 @@ struct SettingsImportPreview {
     std::optional<int> thickness;
     std::optional<double> panelIntervalSeconds; // global/default interval
     std::vector<ImportedThreshold> thresholds;
+    std::vector<ImportedChartGrid> chartGrids;
     bool hasThresholds = false; // derived: !thresholds.empty()
 };
 
@@ -66,6 +73,6 @@ struct SettingsApplyResult {
 
 SettingsApplyResult applySettingsImport(Document &doc, const SettingsImportPreview &preview,
                                         bool applyPanelList, bool applyPlacement,
-                                        bool applyIntervals, bool applyThresholds);
+                                        bool applyIntervals, bool applyThresholds, bool applyChartGrids = false);
 
 } // namespace xerotop

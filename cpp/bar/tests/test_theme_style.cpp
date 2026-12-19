@@ -1664,6 +1664,47 @@ void testGraphChartScale() {
     check(nearly(percent.scaleTop(), 50.0), "graph_scale_max caps the top of the scale");
     percent.setChartScale({ChartScaleMode::Legacy, 50.0}, ChartKind::Percent);
     check(percent.scale() == GraphScale::DynamicRange, "a ceiling is ignored without a profile");
+
+    // A fixed grid count changes a rate chart's divisions in place. 100 KiB/s
+    // snaps to 70 KiB/s per grid, so the top is 140 KiB/s and the single
+    // interior row is at the chart midpoint.
+    xerotop::Graph fixedRate = makeRateGraph();
+    fixedRate.resize(120, 120);
+    fixedRate.setThemeStyle(themedTheme());
+    fixedRate.push({0.0});
+    fixedRate.push({100.0});
+    const std::size_t fixedSamples = fixedRate.sampleCount();
+    fixedRate.setChartScale({ChartScaleMode::GridSnap, 0.0, 2}, ChartKind::Net);
+    check(fixedRate.sampleCount() == fixedSamples, "fixed grids keep chart history");
+    check(nearly(fixedRate.scaleTop(), 140000.0 / 1024.0), "fixed grid top is N grids");
+    check(nearly(fixedRate.gridSpacing(), 70000.0 / 1024.0), "fixed grid spacing follows round_up");
+    const QImage fixedRendered = render(fixedRate);
+    check(std::max(pixel(fixedRendered, 60, 59).red(), pixel(fixedRendered, 60, 60).red()) > 200,
+          "fixed rate grid row at the midpoint");
+    check(pixel(fixedRendered, 60, 30).red() < 40, "no extra fixed rate grid rows");
+    const double fixedTop = fixedRate.scaleTop();
+    const double fixedSpacing = fixedRate.gridSpacing();
+    fixedRate.setChartScale({ChartScaleMode::GridSnap, 0.0, 2}, ChartKind::Net);
+    check(nearly(fixedRate.scaleTop(), fixedTop) && nearly(fixedRate.gridSpacing(), fixedSpacing),
+          "repeating a fixed-grid profile is a no-op");
+
+    // Percent charts keep the 0-100 top and split it into N equal rows.
+    xerotop::Graph fixedPercent = makeRateGraph();
+    fixedPercent.resize(120, 120);
+    fixedPercent.setThemeStyle(themedTheme());
+    fixedPercent.push({40.0});
+    fixedPercent.setChartScale({ChartScaleMode::Fixed, 0.0, 4}, ChartKind::Percent);
+    check(nearly(fixedPercent.scaleTop(), 100.0), "fixed percent chart keeps a 0-100 top");
+    check(nearly(fixedPercent.gridSpacing(), 25.0), "fixed percent chart draws quarters");
+    const QImage quarterRendered = render(fixedPercent);
+    for (int y : {30, 60, 90}) {
+        const int red = std::max(pixel(quarterRendered, 60, y - 1).red(),
+                                 pixel(quarterRendered, 60, y).red());
+        check(red > 200, "quarter grid row at " + std::to_string(y));
+    }
+    fixedPercent.setChartScale({ChartScaleMode::Fixed, 80.0, 4}, ChartKind::Percent);
+    check(nearly(fixedPercent.scaleTop(), 80.0) && nearly(fixedPercent.gridSpacing(), 20.0),
+          "a ceiling changes fixed grid spacing to cap / N");
 }
 
 void testChartScaleLiveApply() {
@@ -1725,6 +1766,24 @@ void testChartScaleLiveApply() {
     check(sawFixed, "cpu/memory charts are fixed under the gkrellm profile");
     check(sawSnap, "net/disk charts snap under the gkrellm profile");
     check(sawLegacy, "other graphs (sensors) keep their own scale");
+
+    // Changing only the grid-count modifier is a restyle, not a rebuild.
+    xerotop::Config gridded = following;
+    for (xerotop::PanelConfig &panel : gridded.panel)
+        if (panel.kind == "net")
+            panel.graphFixedGrids = 2;
+    xerotop::ApplyResult gridResult = controller.apply(gridded, theme);
+    check(gridResult.ok && !gridResult.needs.full && gridResult.needs.restyle,
+          "graph_fixed_grids is a restyle, not a rebuild");
+    check(window.findChildren<xerotop::Graph *>() == graphs,
+          "changing the grid count does not rebuild graphs");
+    for (qsizetype i = 0; i < graphs.size(); ++i)
+        check(graphs[i]->sampleCount() == history[static_cast<std::size_t>(i)],
+              "changing the grid count keeps graph history");
+    bool gridApplied = false;
+    for (xerotop::Graph *graph : graphs)
+        gridApplied = gridApplied || graph->gridSpacing() > 0.0;
+    check(gridApplied, "the new grid count reaches an existing chart");
 
     // A panel override wins over the followed theme profile.
     xerotop::Config overridden = following;

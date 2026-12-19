@@ -269,6 +269,22 @@ void addGraphScaleRows(PrefsWindow *window, QFormLayout *form, int index, const 
     });
     form->addRow(QObject::tr("Graph scale"), scale);
 
+    const QString gridsPath = panelPath(index, QStringLiteral("graph_fixed_grids"));
+    auto *grids = new QSpinBox;
+    grids->setRange(0, 5);
+    grids->setSpecialValueText(QObject::tr("Auto"));
+    grids->setToolTip(QObject::tr("GKrellM grid count. Auto uses five grid lines; 1-5 fixes the count.\n"
+                                  "Applies only while a chart scale profile is active."));
+    grids->setValue(window->doc().getInt(gridsPath.toStdString(), 0));
+    QObject::connect(grids, &QSpinBox::valueChanged, window, [window, gridsPath](int v) {
+        if (v <= 0)
+            window->doc().erase(gridsPath.toStdString());
+        else
+            window->doc().setInt(gridsPath.toStdString(), v);
+        window->markDirty(QStringLiteral("panel"));
+    });
+    form->addRow(QObject::tr("Number of grids"), grids);
+
     const QString maxPath = panelPath(index, QStringLiteral("graph_scale_max"));
     auto *cap = new QDoubleSpinBox;
     cap->setRange(0.0, 1000000000.0);

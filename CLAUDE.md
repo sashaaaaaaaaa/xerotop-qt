@@ -82,7 +82,8 @@ edit. Use the lightest tier that does the job:
   (the click handlers read their command live) without a rebuild.
 - Threshold edits (`warn_above`, `alarm_above`, `warn_below`, `alarm_below`),
   `text_format`, `omit_nice` (while `cpu_stack` is on), theme scale/profile
-  edits and `[bar] follow_theme_charts` use `restyle()`: the live config reaches
+  edits, `graph_fixed_grids`, and `[bar] follow_theme_charts` use `restyle()`:
+  the live config reaches
   panel update callbacks through `Panel::refreshConfig`, so no rebuild happens.
   Threshold checks run inside existing `panel.update` paths, with no new timer
   or sampler; the next sample recolours the reading/meter. Interval edits use

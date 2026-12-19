@@ -64,6 +64,14 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setContentsMargins(12, 12, 12, 12);
 
+    auto addSectionTitle = [form](const QString &text) {
+        auto *label = new QLabel(text);
+        QFont font = label->font();
+        font.setBold(true);
+        label->setFont(font);
+        form->addRow(label);
+    };
+
     m_edge = makeCombo({{tr("Left"), "left"},
                         {tr("Right"), "right"},
                         {tr("Top"), "top"},
@@ -135,6 +143,28 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
                          {tr("Overlay"), "overlay"}});
     form->addRow(tr("Layer"), m_layer);
 
+    addSectionTitle(tr("Bar appearance"));
+
+    m_meter = new QSpinBox;
+    m_meter->setRange(2, 40);
+    m_meter->setSuffix(tr(" px"));
+    m_meter->setToolTip(tr("Overrides the theme's meter height when set."));
+    form->addRow(tr("Meter bar thickness"), m_meter);
+
+    m_corner = new QSpinBox;
+    m_corner->setRange(0, 30);
+    m_corner->setSuffix(tr(" px"));
+    form->addRow(tr("Corner radius"), m_corner);
+
+    m_cornerMode = makeCombo({{tr("Uniform"), "uniform"},
+                              {tr("Opposite edges"), "oppositeedges"},
+                              {tr("Edge aware"), "edgeaware"}});
+    m_cornerMode->setToolTip(
+        tr("Uniform: all corners\n"
+           "Opposite edges: both corners away from the docked edge\n"
+           "Edge aware: only corners touching no screen edge"));
+    form->addRow(tr("Corner mode"), m_cornerMode);
+
     m_opacity = new SliderRow(0.0, 1.0, 0.01, 2);
     form->addRow(tr("Opacity"), m_opacity);
 
@@ -142,11 +172,7 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
     m_gamma->setToolTip(tr("Graph spikiness: 1.0 matches ewwii, higher sharpens peaks"));
     form->addRow(tr("Graph gamma"), m_gamma);
 
-    auto *monitoringTitle = new QLabel(tr("Monitoring defaults"));
-    QFont monitoringFont = monitoringTitle->font();
-    monitoringFont.setBold(true);
-    monitoringTitle->setFont(monitoringFont);
-    form->addRow(monitoringTitle);
+    addSectionTitle(tr("Monitoring defaults"));
 
     m_defaultGraphHeight = new QSpinBox;
     m_defaultGraphHeight->setRange(0, 200);
@@ -170,11 +196,7 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
     m_defaultGraphWidth->setToolTip(tr("Default graph width for horizontal bars; a panel can override it."));
     form->addRow(tr("Default graph width (horizontal bars)"), m_defaultGraphWidth);
 
-    auto *gkrellmTitle = new QLabel(tr("GKrellM-style behavior (all off by default)"));
-    QFont gkrellmFont = gkrellmTitle->font();
-    gkrellmFont.setBold(true);
-    gkrellmTitle->setFont(gkrellmFont);
-    form->addRow(gkrellmTitle);
+    addSectionTitle(tr("Graph scaling profiles (opt-in)"));
 
     m_followThemeCharts = makeCombo({{tr("Xerotop scaling"), QStringLiteral("off")},
                                      {tr("Follow theme profile"), QStringLiteral("on")}});
@@ -184,52 +206,7 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
            "profile (GKrellM/krellix imports) can use it. Default uses Xerotop scaling."));
     form->addRow(tr("Graph scaling"), m_followThemeCharts);
 
-    m_meter = new QSpinBox;
-    m_meter->setRange(2, 40);
-    m_meter->setSuffix(tr(" px"));
-        m_meter->setToolTip(tr("Overrides the theme's meter height when set."));
-    form->addRow(tr("Meter bar thickness"), m_meter);
-
-    m_corner = new QSpinBox;
-    m_corner->setRange(0, 30);
-    m_corner->setSuffix(tr(" px"));
-    form->addRow(tr("Corner radius"), m_corner);
-
-    m_cornerMode = makeCombo({{tr("Uniform"), "uniform"},
-                              {tr("Opposite edges"), "oppositeedges"},
-                              {tr("Edge aware"), "edgeaware"}});
-    m_cornerMode->setToolTip(
-        tr("Uniform: all corners\n"
-           "Opposite edges: both corners away from the docked edge\n"
-           "Edge aware: only corners touching no screen edge"));
-    form->addRow(tr("Corner mode"), m_cornerMode);
-
-    {
-        auto *row = new QHBoxLayout;
-        row->setContentsMargins(0, 0, 0, 0);
-        auto *importK = new QPushButton(tr("Import krellix settings…"));
-        auto *importG = new QPushButton(tr("Import GKrellM config…"));
-        row->addWidget(importK);
-        row->addWidget(importG);
-        row->addStretch(1);
-        auto *wrap = new QWidget;
-        wrap->setLayout(row);
-        form->addRow(tr("Migrate"), wrap);
-        connect(importK, &QPushButton::clicked, this, [this] {
-            const QString path = QFileDialog::getOpenFileName(
-                this, tr("Import krellix settings"), QString(),
-                tr("Krellix settings (settings.conf);;All files (*)"));
-            if (path.isEmpty()) return;
-            runSettingsImport(parseKrellixSettings(path.toStdString()));
-        });
-        connect(importG, &QPushButton::clicked, this, [this] {
-            const QString path = QFileDialog::getOpenFileName(
-                this, tr("Import GKrellM user-config"), QString(),
-                tr("GKrellM config (user-config*);;All files (*)"));
-            if (path.isEmpty()) return;
-            runSettingsImport(parseGkrellmUserConfig(path.toStdString()));
-        });
-    }
+    addSectionTitle(tr("Power and battery"));
 
     auto *smooth = new QWidget;
     auto *smoothLayout = new QHBoxLayout(smooth);
@@ -253,10 +230,35 @@ GeneralPage::GeneralPage(PrefsWindow *window, QWidget *parent) : PrefsPage(windo
     m_multiplier->setPrefix(tr("x "));
     form->addRow(tr("On-battery interval"), m_multiplier);
 
-    auto *separator = new QFrame;
-    separator->setFrameShape(QFrame::HLine);
-    separator->setFrameShadow(QFrame::Sunken);
-    form->addRow(separator);
+    addSectionTitle(tr("Migrate settings"));
+    {
+        auto *row = new QHBoxLayout;
+        row->setContentsMargins(0, 0, 0, 0);
+        auto *importK = new QPushButton(tr("Import krellix settings…"));
+        auto *importG = new QPushButton(tr("Import GKrellM config…"));
+        row->addWidget(importK);
+        row->addWidget(importG);
+        row->addStretch(1);
+        auto *wrap = new QWidget;
+        wrap->setLayout(row);
+        form->addRow(QString(), wrap);
+        connect(importK, &QPushButton::clicked, this, [this] {
+            const QString path = QFileDialog::getOpenFileName(
+                this, tr("Import krellix settings"), QString(),
+                tr("Krellix settings (settings.conf);;All files (*)"));
+            if (path.isEmpty()) return;
+            runSettingsImport(parseKrellixSettings(path.toStdString()));
+        });
+        connect(importG, &QPushButton::clicked, this, [this] {
+            const QString path = QFileDialog::getOpenFileName(
+                this, tr("Import GKrellM user-config"), QString(),
+                tr("GKrellM config (user-config*);;All files (*)"));
+            if (path.isEmpty()) return;
+            runSettingsImport(parseGkrellmUserConfig(path.toStdString()));
+        });
+    }
+
+    addSectionTitle(tr("Desktop theme switching"));
 
     auto *note = new QLabel(
         tr("When the desktop colour scheme changes, switch to the light or dark theme below."));
@@ -568,7 +570,8 @@ void GeneralPage::runSettingsImport(const SettingsImportPreview &preview) {
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    bool applyPanelList = false, applyPlacement = false, applyIntervals = false, applyThresholds = false;
+    bool applyPanelList = false, applyPlacement = false, applyIntervals = false,
+         applyThresholds = false, applyChartGrids = false;
     for (const auto &row : rows) {
         const bool on = row.box && row.box->isChecked();
         switch (row.kind) {
@@ -576,10 +579,12 @@ void GeneralPage::runSettingsImport(const SettingsImportPreview &preview) {
         case SettingsImportGroupKind::BarPlacement: applyPlacement = on; break;
         case SettingsImportGroupKind::Intervals: applyIntervals = on; break;
         case SettingsImportGroupKind::Thresholds: applyThresholds = on; break;
+        case SettingsImportGroupKind::ChartScaling: applyChartGrids = on; break;
         }
     }
 
-    auto r = applySettingsImport(m_window->doc(), preview, applyPanelList, applyPlacement, applyIntervals, applyThresholds);
+    auto r = applySettingsImport(m_window->doc(), preview, applyPanelList, applyPlacement,
+                                 applyIntervals, applyThresholds, applyChartGrids);
     if (!r.ok) {
         m_window->setStatus(tr("Import failed: %1").arg(QString::fromStdString(r.error)));
         return;
@@ -589,7 +594,7 @@ void GeneralPage::runSettingsImport(const SettingsImportPreview &preview) {
         for (const char *k : {"bar.thickness", "bar.floating", "bar.x", "bar.y"})
             m_window->markDirty(QString::fromLatin1(k));
     }
-    if (applyIntervals || applyPanelList || applyThresholds)
+    if (applyIntervals || applyPanelList || applyThresholds || applyChartGrids)
         m_window->markDirty(QStringLiteral("panel"));
 
     QString status = tr("Imported settings (%1 group(s) applied, %2 skipped). Save/Apply to take effect.")
