@@ -904,15 +904,18 @@ StylePanel *.textcolor = #00aa55 #000000 shadow
         CHECK(resolveTheme(importedName).graph.scaleProfile == ScaleProfile::Gkrellm);
     for (const char *note :
          {"fonts (obsolete since gkrellm 2.2)",
-          "data textures", "bg_separator", "decals", "buttons", "spacers", "cap images",
-          "panel krells", "krell slider settings", "frame overlaps", "button borders",
-          "scaling", "swap/fs/cal/timer art", "plugin monitors",
-          "oversized credit files skipped", "executable credit files skipped",
-          "2 unparsed gkrellmrc lines"}) {
+          "unreadable data textures", "bg_separator", "decals", "buttons", "spacers",
+          "cap images", "frame overlaps", "button borders", "scaling",
+          "swap/fs/cal/timer art", "plugin monitors", "oversized credit files skipped",
+          "executable credit files skipped", "2 unparsed gkrellmrc lines"}) {
         CHECK(gkrellmImported.notes.find(note) != std::string::npos);
     }
     CHECK(gkrellmImported.notes.find("author dropped") == std::string::npos);
     CHECK(gkrellmImported.notes.find("theme alternatives") == std::string::npos);
+    CHECK(gkrellmImported.notes.find("panel krells") == std::string::npos);
+    CHECK(gkrellmImported.notes.find("krell slider settings") == std::string::npos);
+    CHECK(gkrellmImported.notes.find("chart width limits") == std::string::npos);
+    CHECK(gkrellmImported.notes.find("data textures (not imported)") == std::string::npos);
     CHECK(gkrellmImported.notes.find("grid mode") == std::string::npos);
     CHECK(gkrellmImported.notes.find("chart grid colours") == std::string::npos);
     CHECK(gkrellmImported.caveats.empty());
@@ -1255,7 +1258,8 @@ StyleMeter *.krell_expand = bar-mode
     CHECK_EQ(artImported.name, std::string("painted"));
     CHECK(artImported.notes.find("per-kind chart art") != std::string::npos);
     CHECK(artImported.notes.find("per-kind krell art") != std::string::npos);
-    CHECK(artImported.notes.find("krell slider settings") != std::string::npos);
+    CHECK(artImported.notes.find("panel krells") == std::string::npos);
+    CHECK(artImported.notes.find("krell slider settings") == std::string::npos);
     CHECK(artImported.caveats.empty());
 
     const Theme artTheme = resolveTheme("painted");
@@ -1549,6 +1553,138 @@ StyleMeter mem.transparency = 3
         CHECK(std::filesystem::exists(
             std::filesystem::path(dataTheme.assetDir) / "data_in.png"));
     }
+
+    // CPU nice colour comes from the old set_string hook (or cpu/nice art) and
+    // lands on violet; a nice-grid detail is reported because there is no safe
+    // per-series grid target. Unrelated set_* hooks are ignored, not parsed as
+    // noise.
+    const std::filesystem::path niceScalar = gkrellmRoot / "Nice Scalar";
+    std::filesystem::create_directories(niceScalar, error);
+    {
+        std::ofstream out(niceScalar / "gkrellmrc", std::ios::trunc);
+        out << R"rc(chart_in_color = #00ff00
+chart_out_color = #ff0000
+set_string cpu_nice_color "#123456"
+set_string cpu_nice_grid_color "#654321"
+set_integer unrelated_plugin_hook 7
+)rc";
+    }
+    const ThemeImportResult niceScalarImported = importGkrellmTheme(niceScalar.string());
+    CHECK(niceScalarImported.ok);
+    CHECK(niceScalarImported.notes.find("nice grid colours") != std::string::npos);
+    CHECK(niceScalarImported.notes.find("unparsed gkrellmrc line") == std::string::npos);
+    const Theme niceScalarTheme = resolveTheme("nice-scalar");
+    CHECK_EQ(niceScalarTheme.violet, std::string("#123456"));
+
+    const std::filesystem::path niceArt = gkrellmRoot / "Nice Art";
+    std::filesystem::create_directories(niceArt, error);
+    {
+        std::ofstream out(niceArt / "gkrellmrc", std::ios::trunc);
+        out << "chart_in_color = #00ff00\nchart_out_color = #ff0000\n"
+               "set_string cpu_nice_color \"#ff0000\"\n";
+    }
+    writeArt(niceArt / "cpu" / "nice.png", 4, 4, qRgb(0x11, 0x22, 0x33));
+    const ThemeImportResult niceArtImported = importGkrellmTheme(niceArt.string());
+    CHECK(niceArtImported.ok);
+    CHECK(niceArtImported.notes.find("nice grid colours") == std::string::npos);
+    CHECK_EQ(resolveTheme("nice-art").violet, std::string("#112233"));
+
+    // 0.x scalar colours are fallbacks only: they fill roles the theme leaves
+    // to GKrellM's base Style* table, and never override a written Style* line.
+    const std::filesystem::path legacyColors = gkrellmRoot / "Legacy Colors";
+    std::filesystem::create_directories(legacyColors, error);
+    {
+        std::ofstream out(legacyColors / "gkrellmrc", std::ios::trunc);
+        out << R"rc(label_color = #111111
+meter_color = #222222
+alt1_color = #333333
+time_color = #444444
+label_draw_effect = shadow
+label_shadow_color = #555555
+time_draw_effect = shadow
+time_shadow_color = #666666
+)rc";
+    }
+    const ThemeImportResult legacyImported = importGkrellmTheme(legacyColors.string());
+    CHECK(legacyImported.ok);
+    const Theme legacyTheme = resolveTheme("legacy-colors");
+    CHECK_EQ(legacyTheme.label, std::string("#111111"));
+    CHECK_EQ(legacyTheme.foreground, std::string("#222222"));
+    CHECK_EQ(legacyTheme.muted, std::string("#333333"));
+    CHECK_EQ(legacyTheme.clock, std::string("#444444"));
+    CHECK_EQ(legacyTheme.textShadows.at("label").color, std::string("#555555"));
+    CHECK_EQ(legacyTheme.textShadows.at("clock").color, std::string("#666666"));
+    // The base meter shadow is untouched because this theme supplies no 0.x
+    // meter_draw_effect / meter_shadow_color pair.
+    CHECK_EQ(legacyTheme.textShadows.at("value").color, std::string("#000000"));
+
+    const std::filesystem::path legacyOverridden = gkrellmRoot / "Legacy Overridden";
+    std::filesystem::create_directories(legacyOverridden, error);
+    {
+        std::ofstream out(legacyOverridden / "gkrellmrc", std::ios::trunc);
+        out << "label_color = #111111\n"
+               "StylePanel *.textcolor = #abcdef #000000 none\n";
+    }
+    CHECK(importGkrellmTheme(legacyOverridden.string()).ok);
+    CHECK_EQ(resolveTheme("legacy-overridden").label, std::string("#abcdef"));
+
+    // A chart-only label position wins over GKrellM's base panel value, which
+    // would otherwise mask the theme's choice.
+    const std::filesystem::path chartLabel = gkrellmRoot / "Chart Label";
+    std::filesystem::create_directories(chartLabel, error);
+    {
+        std::ofstream out(chartLabel / "gkrellmrc", std::ios::trunc);
+        out << "StyleChart *.label_position = 0\n";
+    }
+    CHECK(importGkrellmTheme(chartLabel.string()).ok);
+    CHECK_EQ(resolveTheme("chart-label").headingPosition, 0);
+
+    // Backup rc files and backup image artifacts are inactive and must not
+    // create "not imported" notes.
+    const std::filesystem::path backupRc = gkrellmRoot / "Backup Rc";
+    std::filesystem::create_directories(backupRc, error);
+    {
+        std::ofstream out(backupRc / "gkrellmrc", std::ios::trunc);
+        out << "\n";
+        std::ofstream old(backupRc / "gkrellmrc.old", std::ios::trunc);
+        old << "chart_width_min = 40\nStylePanel cpu.label_position = 0\n"
+               "krell_slider_x_hot = 1\n";
+        std::ofstream tilde(backupRc / "gkrellmrc~", std::ios::trunc);
+        tilde << "chart_text_no_fill true\n";
+        std::ofstream image(backupRc / "data_in.png.old", std::ios::binary | std::ios::trunc);
+        image << "unused";
+        std::ofstream decal(backupRc / "decal_misc.png.old", std::ios::binary | std::ios::trunc);
+        decal << "unused";
+    }
+    const ThemeImportResult backupImported = importGkrellmTheme(backupRc.string());
+    CHECK(backupImported.ok);
+    CHECK(backupImported.notes.find("chart width limits") == std::string::npos);
+    CHECK(backupImported.notes.find("krell placement") == std::string::npos);
+    CHECK(backupImported.notes.find("per-monitor label placement") == std::string::npos);
+    CHECK(backupImported.notes.find("unreadable data textures") == std::string::npos);
+    CHECK(backupImported.notes.find("decals") == std::string::npos);
+
+    const std::filesystem::path widthNotes = gkrellmRoot / "Width Notes";
+    std::filesystem::create_directories(widthNotes, error);
+    {
+        std::ofstream out(widthNotes / "gkrellmrc", std::ios::trunc);
+        out << "chart_width_min = 40\nchart_width_max = 80\nchart_text_no_fill true\n"
+               "StyleMeter *.krell_expand = bar-mode-scaled\n";
+    }
+    const ThemeImportResult widthImported = importGkrellmTheme(widthNotes.string());
+    CHECK(widthImported.ok);
+    CHECK(widthImported.notes.find("chart width limits and text fill") != std::string::npos);
+    CHECK(widthImported.notes.find("krell slider layout") == std::string::npos);
+
+    const std::filesystem::path expandNotes = gkrellmRoot / "Expand Notes";
+    std::filesystem::create_directories(expandNotes, error);
+    {
+        std::ofstream out(expandNotes / "gkrellmrc", std::ios::trunc);
+        out << "StylePanel *.krell_expand = custom\n";
+    }
+    const ThemeImportResult expandImported = importGkrellmTheme(expandNotes.string());
+    CHECK(expandImported.ok);
+    CHECK(expandImported.notes.find("krell slider layout") != std::string::npos);
 
     // ---- floating placement ----------------------------------------------
     // The bar owns its placement and persists a drag itself. Prefs rebases

@@ -252,6 +252,32 @@ void parseStyleLine(const std::string &areaName, const std::string &value, RcDat
     data.styles.insert_or_assign(std::move(key), optionValue);
 }
 
+/// GKrellM's `set_string`/`set_integer` hooks normally configure plugins. Only
+/// the old colour keys this importer maps are lifted out; unrelated hooks are
+/// ignored rather than counted as unparsed noise.
+bool isMappedHookKey(std::string_view key) {
+    static const std::set<std::string> keys = {
+        "cpu_nice_color",      "cpu_nice_grid_color", "label_color",
+        "meter_color",         "alt1_color",          "alt2_color",
+        "time_color",          "label_draw_effect",   "label_shadow_color",
+        "meter_draw_effect",   "meter_shadow_color",  "time_draw_effect",
+        "time_shadow_color",
+    };
+    return keys.contains(std::string(key));
+}
+
+/// Values xerotop can represent as a Krell meter. `none` is a plain slider;
+/// everything else draws a bar-style Krell, with `-scaled` noted separately.
+bool isKrellBarMode(std::string_view value) {
+    const std::string mode = lower(trim(value));
+    return mode == "left" || mode == "left-scaled" || mode == "right" ||
+           mode == "right-scaled" || mode == "bar-mode" || mode == "bar-mode-scaled";
+}
+
+bool isSupportedKrellExpand(std::string_view value) {
+    return lower(trim(value)) == "none" || isKrellBarMode(value);
+}
+
 void parseRcLine(std::string_view raw, RcData &data) {
     const std::string line = trim(raw);
     if (line.empty() || line.front() == '#')
@@ -275,6 +301,16 @@ void parseRcLine(std::string_view raw, RcData &data) {
 
     if (key.starts_with("Style")) {
         parseStyleLine(key, value, data);
+        return;
+    }
+    if (key == "set_string" || key == "set_integer") {
+        const std::vector<std::string> tokens = splitQuoted(value);
+        if (tokens.size() < 2)
+            return;
+        const std::string hook = lower(tokens.front());
+        if (!isMappedHookKey(hook))
+            return;
+        data.scalars.insert_or_assign(hook, unquote(tokens[1]));
         return;
     }
     data.scalars.insert_or_assign(lower(key), unquote(value));
@@ -307,6 +343,24 @@ public:
         if (const auto it = base.styles.find(global); it != base.styles.end())
             return it->second;
         return std::nullopt;
+    }
+
+    /// A value written by the theme itself, before GKrellM's base table is
+    /// considered. Used to decide whether a legacy scalar may act as a fallback.
+    std::optional<std::string> themeValue(std::string_view area, std::string_view scope,
+                                          std::string_view option) const {
+        const StyleKey key{lower(area), lower(scope), lower(option)};
+        if (const auto it = theme.styles.find(key); it != theme.styles.end())
+            return it->second;
+        const StyleKey global{key.area, "*", key.option};
+        if (const auto it = theme.styles.find(global); it != theme.styles.end())
+            return it->second;
+        return std::nullopt;
+    }
+
+    bool hasThemeStyle(std::string_view area, std::string_view scope,
+                       std::string_view option) const {
+        return themeValue(area, scope, option).has_value();
     }
 
     const RcData &themeData() const { return theme; }
@@ -411,6 +465,35 @@ void applyPalette(Theme &theme, const GkrellmStyles &styles) {
     else if (panelText)
         theme.clock = panelText->color;
 
+    // 0.x themes predate Style* lines. Apply their scalars only where the theme
+    // provides no modern text style for that role, so GKrellM's base/Style*
+    // resolution still wins for every theme that uses it.
+    const auto &rc = styles.themeData();
+    const auto legacy = [&rc](const char *key) { return scalarColor(rc, key); };
+    if (const auto color = legacy("label_color");
+        color && !styles.hasThemeStyle("StylePanel", "*", "textcolor") &&
+        !styles.hasThemeStyle("StyleChart", "*", "textcolor"))
+        theme.label = *color;
+    if (const auto color = legacy("meter_color");
+        color && !styles.hasThemeStyle("StyleMeter", "*", "textcolor") &&
+        !styles.hasThemeStyle("StylePanel", "*", "textcolor"))
+        theme.foreground = *color;
+    const bool hasModernAlt =
+        styles.hasThemeStyle("StyleMeter", "*", "alt_textcolor") ||
+        styles.hasThemeStyle("StylePanel", "*", "alt_textcolor") ||
+        styles.hasThemeStyle("StyleChart", "*", "alt_textcolor");
+    if (!hasModernAlt) {
+        if (const auto color = legacy("alt1_color"))
+            theme.muted = *color;
+        else if (const auto color = legacy("alt2_color"))
+            theme.muted = *color;
+    }
+    if (const auto color = legacy("time_color");
+        color && !styles.hasThemeStyle("StyleMeter", "clock", "textcolor") &&
+        !styles.hasThemeStyle("StyleMeter", "*", "textcolor") &&
+        !styles.hasThemeStyle("StylePanel", "*", "textcolor"))
+        theme.clock = *color;
+
     const auto addShadow = [&theme](const char *role, const TextStyle *style) {
         if (!style || !style->shadowEffect || style->shadow.empty())
             return;
@@ -420,6 +503,38 @@ void applyPalette(Theme &theme, const GkrellmStyles &styles) {
     addShadow("label", panelText ? &*panelText : (chartText ? &*chartText : nullptr));
     addShadow("value", meterText ? &*meterText : (panelText ? &*panelText : nullptr));
     addShadow("clock", clockText ? &*clockText : (meterText ? &*meterText : nullptr));
+
+    // 0.x shadow scalars replace GKrellM's base shadow, but a modern Style*
+    // shadow written by the theme still wins.
+    const auto themeShadow = [&styles](const char *area, const char *scope,
+                                       const char *option) {
+        const auto value = styles.themeValue(area, scope, option);
+        const auto parsed = value ? parseTextStyle(*value) : std::nullopt;
+        return parsed && parsed->shadowEffect && !parsed->shadow.empty();
+    };
+    const auto legacyShadow = [&theme, &rc](const char *role, const char *effectKey,
+                                             const char *colorKey, bool modern) {
+        if (modern)
+            return;
+        const auto effect = scalarString(rc, effectKey);
+        if (!effect)
+            return;
+        const std::string value = lower(trim(*effect));
+        if (value != "shadow" && value != "1" && value != "true" && value != "on" &&
+            value != "yes")
+            return;
+        if (const auto color = scalarColor(rc, colorKey))
+            theme.textShadows.insert_or_assign(
+                role, ThemeTextShadow{.color = *color, .x = 1, .y = 1});
+    };
+    const bool panelShadow = themeShadow("StylePanel", "*", "textcolor");
+    const bool meterShadow = themeShadow("StyleMeter", "*", "textcolor");
+    legacyShadow("label", "label_draw_effect", "label_shadow_color",
+                 panelShadow || themeShadow("StyleChart", "*", "textcolor"));
+    legacyShadow("value", "meter_draw_effect", "meter_shadow_color",
+                 meterShadow || panelShadow);
+    legacyShadow("clock", "time_draw_effect", "time_shadow_color",
+                 themeShadow("StyleMeter", "clock", "textcolor") || meterShadow || panelShadow);
 }
 
 /// Map GKrellM's heading placement and chart text colours. The base theme
@@ -431,9 +546,23 @@ void applyTextLayout(Theme &theme, const GkrellmStyles &styles) {
         const auto value = styles.value(area, scope, option);
         return value ? parseInt(*value) : std::nullopt;
     };
-    const auto panelPosition = styleInt("StylePanel", "*", "label_position");
-    const auto meterPosition = styleInt("StyleMeter", "*", "label_position");
-    if (const auto position = panelPosition ? panelPosition : meterPosition)
+    // Prefer a theme-written global value across areas. GKrellM's base table
+    // always has a panel/meter position, so consulting it first would hide a
+    // theme that only sets `StyleChart *.label_position`.
+    const auto themePosition = [&styles](const char *area) {
+        const auto value = styles.themeValue(area, "*", "label_position");
+        return value ? parseInt(*value) : std::nullopt;
+    };
+    auto position = themePosition("StylePanel");
+    if (!position)
+        position = themePosition("StyleMeter");
+    if (!position)
+        position = themePosition("StyleChart");
+    if (!position)
+        position = styleInt("StylePanel", "*", "label_position");
+    if (!position)
+        position = styleInt("StyleMeter", "*", "label_position");
+    if (position)
         theme.headingPosition = std::clamp(*position, 0, 100);
 
     const auto panelYoff = styleInt("StylePanel", "*", "label_yoff");
@@ -564,18 +693,25 @@ std::optional<ImageSample> sampleImage(const fs::path &source, const std::string
                        sumAlpha / count};
 }
 
-std::optional<std::string> sampleDataColor(const fs::path &source, const char *name,
-                                           int variant = 0) {
-    // gkrellm draws chart traces by sampling these textured data images; there
-    // is no single solid colour. A mean sample gives a representative colour
-    // for xerotop's solid traces (far better than the cyan base default).
-    const auto found = findImage(source, {}, name, nullptr, variant);
+/// Mean colour of a GKrellM art asset, when the image is readable and has
+/// visible pixels. Used for textured traces and the CPU nice series.
+std::optional<std::string> sampleImageColor(const fs::path &source, const std::string &subdir,
+                                            const char *name, int variant = 0) {
+    const auto found = findImage(source, subdir, name, nullptr, variant);
     if (!found)
         return std::nullopt;
     const auto sample = sampleImage(source, found->relative);
     if (!sample || sample->alpha <= 0.0)
         return std::nullopt;
     return sample->color.name(QColor::HexRgb).toStdString();
+}
+
+std::optional<std::string> sampleDataColor(const fs::path &source, const char *name,
+                                           int variant = 0) {
+    // gkrellm draws chart traces by sampling these textured data images; there
+    // is no single solid colour. A mean sample gives a representative colour
+    // for xerotop's solid traces (far better than the cyan base default).
+    return sampleImageColor(source, {}, name, variant);
 }
 
 void applyGraphColors(Theme &theme, const RcData &data, const fs::path &source,
@@ -593,7 +729,13 @@ void applyGraphColors(Theme &theme, const RcData &data, const fs::path &source,
     theme.cyan = inColor;
     theme.amber = outColor;
     theme.red = outColor;
-    theme.violet = blendColors(inColor, outColor);
+    // GKrellM's CPU nice series has its own art/colour. xerotop paints that
+    // series from `violet`, so use it when the theme supplies one; the blend of
+    // the two chart colours stays the fallback for older themes.
+    const auto niceArt = sampleImageColor(source, "cpu", "nice", variant);
+    const auto niceScalar = scalarColor(data, "cpu_nice_color");
+    theme.violet = niceArt ? *niceArt
+                           : (niceScalar ? *niceScalar : blendColors(inColor, outColor));
     theme.ledOn = lightenHex(inColor, 0.10);
     // gkrellm fills the area under the plot solid; xerotop's default 0.35 is a
     // lighter look that would wash out the imported chart colours.
@@ -1159,7 +1301,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         std::string dataError;
         const auto dataIn = findArt(source, {}, "data_in", &dataError, variant);
         if (!dataError.empty()) {
-            notes.insert("data textures (not imported)");
+            notes.insert("unreadable data textures");
         } else if (dataIn) {
             theme.surfaces.chartIn = imageSurface(*dataIn, std::nullopt);
             keep(*dataIn);
@@ -1168,7 +1310,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         std::string dataOutError;
         const auto dataOut = findArt(source, {}, "data_out", &dataOutError, variant);
         if (!dataOutError.empty()) {
-            notes.insert("data textures (not imported)");
+            notes.insert("unreadable data textures");
         } else if (dataOut) {
             theme.surfaces.chartOut = imageSurface(*dataOut, std::nullopt);
             keep(*dataOut);
@@ -1201,10 +1343,7 @@ void applyArtwork(Theme &theme, const fs::path &source, const fs::path &packDir,
         }
         const auto expandValue = styles.value("StylePanel", indicator->scope, "krell_expand");
         const std::string expand = expandValue ? lower(trim(*expandValue)) : std::string();
-        const bool barMode = expand == "left" || expand == "left-scaled" ||
-                             expand == "right" || expand == "right-scaled" ||
-                             expand == "bar-mode" || expand == "bar-mode-scaled";
-        theme.meter.style = barMode ? MeterStyle::Krell : MeterStyle::Slider;
+        theme.meter.style = isKrellBarMode(expand) ? MeterStyle::Krell : MeterStyle::Slider;
         if (expand.ends_with("-scaled"))
             notes.insert("scaled krell");
 
@@ -1398,29 +1537,72 @@ bool hasImageFile(const fs::path &directory) {
     return false;
 }
 
-bool anyFilePrefixIn(const fs::path &directory, std::string_view prefix) {
+bool isImageExtension(const fs::path &path) {
+    const std::string extension = lower(path.extension().string());
+    return extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
+           extension == ".xpm" || extension == ".gif";
+}
+
+/// Only files GKrellM would actually load count as active art. Backups such as
+/// `data_in.png.old` or `gkrellmrc~` are deliberately ignored.
+bool activeImagePrefixIn(const fs::path &directory, std::string_view prefix, int variant) {
     std::error_code error;
     fs::directory_iterator it(directory, error);
     const fs::directory_iterator end;
     for (; !error && it != end; it.increment(error)) {
         std::error_code typeError;
-        if (it->is_regular_file(typeError) &&
-            it->path().filename().string().starts_with(prefix))
+        if (!it->is_regular_file(typeError) || !isImageExtension(it->path()))
+            continue;
+        const std::string stem = it->path().stem().string();
+        if (!stem.starts_with(prefix))
+            continue;
+        const std::string rest = stem.substr(prefix.size());
+        if (rest.empty() || variant <= 0)
+            return true;
+        const std::string suffix = "_" + std::to_string(variant);
+        if (rest == suffix || rest.ends_with(suffix))
+            return true;
+        // A plain base name is also active for every alternative.
+        bool otherVariant = false;
+        for (int i = 1; i <= 20; ++i) {
+            if (rest.ends_with("_" + std::to_string(i))) {
+                otherVariant = true;
+                break;
+            }
+        }
+        if (!otherVariant)
             return true;
     }
     return false;
 }
 
-bool anyFilePrefix(const fs::path &root, std::string_view prefix) {
-    if (anyFilePrefixIn(root, prefix))
+bool hasActiveImagePrefix(const fs::path &root, std::string_view prefix, int variant) {
+    if (activeImagePrefixIn(root, prefix, variant))
         return true;
     std::error_code error;
     fs::directory_iterator it(root, error);
     const fs::directory_iterator end;
     for (; !error && it != end; it.increment(error)) {
         std::error_code typeError;
-        if (it->is_directory(typeError) && anyFilePrefixIn(it->path(), prefix))
+        if (it->is_directory(typeError) && activeImagePrefixIn(it->path(), prefix, variant))
             return true;
+    }
+    return false;
+}
+
+bool hasActiveImageFile(const fs::path &source, const std::string &subdir,
+                        const std::string &name, int variant) {
+    std::vector<std::string> names;
+    if (variant > 0)
+        names.push_back(name + "_" + std::to_string(variant));
+    names.push_back(name);
+    for (const std::string &candidate : names) {
+        for (const char *extension : {".png", ".jpg", ".jpeg", ".xpm", ".gif"}) {
+            std::error_code error;
+            const fs::path path = source / subdir / (candidate + extension);
+            if (fs::is_regular_file(path, error))
+                return true;
+        }
     }
     return false;
 }
@@ -1437,7 +1619,9 @@ bool hasStyleOption(const RcData &data, std::string_view optionPrefix) {
 }
 
 std::set<std::string> collectNotes(const fs::path &source, const RcData &data,
-                                  bool includeAlternativesNote = true) {
+                                  bool includeAlternativesNote = true, int variant = 0) {
+    // `data` is parsed only from the active base/alternative rc files; art
+    // checks below likewise use only names GKrellM would load for `variant`.
     std::set<std::string> notes;
 
     std::error_code fontError;
@@ -1452,27 +1636,41 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data,
             notes.insert("theme alternatives");
         }
     }
-    if (anyFilePrefix(source, "data_in") || anyFilePrefix(source, "data_out"))
-        notes.insert("data textures");
-    if (anyFilePrefix(source, "bg_separator"))
+    // `data_in`/`data_out` are imported as chart fill surfaces, so absence of a
+    // note here means they worked; applyArtwork reports unreadable textures.
+    if (hasActiveImageFile(source, {}, "bg_separator", variant))
         notes.insert("bg_separator");
-    if (anyFilePrefix(source, "decal_"))
+    if (hasActiveImagePrefix(source, "decal_", variant))
         notes.insert("decals");
-    if (anyFilePrefix(source, "button_"))
+    if (hasActiveImagePrefix(source, "button_", variant))
         notes.insert("buttons");
-    if (anyFilePrefix(source, "spacer_") || hasScalarPrefix(data, "spacer_"))
+    if (hasActiveImagePrefix(source, "spacer_", variant) || hasScalarPrefix(data, "spacer_"))
         notes.insert("spacers");
-    if (anyFilePrefix(source, "cap_") || data.scalars.contains("cap_images_off"))
+    if (hasActiveImagePrefix(source, "cap_", variant) || data.scalars.contains("cap_images_off"))
         notes.insert("cap images");
-    if (anyFilePrefix(source, "krell_panel") || anyFilePrefix(source / "cpu", "krell") ||
-        anyFilePrefix(source / "proc", "krell") || anyFilePrefix(source / "disk", "krell") ||
-        anyFilePrefix(source / "inet", "krell") || anyFilePrefix(source / "net", "krell")) {
-        notes.insert("panel krells");
+    // Panel/meter krell art is imported; only placement and slider layout are
+    // still unrepresented.
+    if (data.scalars.contains("krell_slider_x_hot") ||
+        std::any_of(data.styles.begin(), data.styles.end(), [](const auto &entry) {
+            return entry.first.option == "krell_x_hot" ||
+                   entry.first.option == "krell_yoff" ||
+                   entry.first.option == "krell_left_margin" ||
+                   entry.first.option == "krell_right_margin";
+        })) {
+        notes.insert("krell placement");
     }
-    if (hasScalarPrefix(data, "krell_slider") || hasStyleOption(data, "krell_slider") ||
-        anyFilePrefix(source, "krell_slider")) {
-        notes.insert("krell slider settings");
+    bool unsupportedExpand = false;
+    if (const auto expand = scalarString(data, "krell_slider_expand"))
+        unsupportedExpand = !isSupportedKrellExpand(*expand);
+    if (!unsupportedExpand) {
+        unsupportedExpand = std::any_of(data.styles.begin(), data.styles.end(),
+                                        [](const auto &entry) {
+                                            return entry.first.option == "krell_expand" &&
+                                                   !isSupportedKrellExpand(entry.second);
+                                        });
     }
+    if (unsupportedExpand)
+        notes.insert("krell slider layout");
     if (std::any_of(data.scalars.begin(), data.scalars.end(), [](const auto &entry) {
             return entry.first.starts_with("frame_") &&
                    entry.first.find("_overlap") != std::string::npos;
@@ -1494,9 +1692,11 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data,
     const auto themeScale = scalarInt(data, "theme_scale");
     if (scalarBool(data, "allow_scaling") || (themeScale && *themeScale != 100))
         notes.insert("scaling");
-    if (data.scalars.contains("chart_width_ref") || data.scalars.contains("chart_width_min") ||
-        data.scalars.contains("chart_width_max") || data.scalars.contains("chart_text_no_fill")) {
-        notes.insert("chart width");
+    // `chart_width_ref` feeds the suggested thickness; only the limits and the
+    // text-fill policy are unsupported.
+    if (data.scalars.contains("chart_width_min") || data.scalars.contains("chart_width_max") ||
+        data.scalars.contains("chart_text_no_fill")) {
+        notes.insert("chart width limits and text fill");
     }
     // Global label placement is mapped to `heading_position`/`heading_yoff`.
     // Only per-monitor overrides remain unrepresented.
@@ -1507,14 +1707,11 @@ std::set<std::string> collectNotes(const fs::path &source, const RcData &data,
         })) {
         notes.insert("per-monitor label placement");
     }
-    if (std::any_of(data.styles.begin(), data.styles.end(), [](const auto &entry) {
-            return entry.first.option == "krell_x_hot" ||
-                   entry.first.option == "krell_yoff" ||
-                   entry.first.option == "krell_left_margin" ||
-                   entry.first.option == "krell_right_margin";
-        })) {
-        notes.insert("krell positioning");
-    }
+    // GKrellM's nice-grid colour/texture has no safe per-series target in the
+    // theme schema; report it rather than recolouring every series.
+    if (data.scalars.contains("cpu_nice_grid_color") ||
+        hasActiveImageFile(source, "cpu", "nice_grid", variant))
+        notes.insert("nice grid colours");
 
     for (const char *kind : {"swap", "fs", "cal", "timer"}) {
         if (hasImageFile(source / kind)) {
@@ -1791,7 +1988,7 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
         applyTextLayout(theme, styles);
         applyGraphColors(theme, styles.themeData(), source, v.index);
 
-        std::set<std::string> vnotes = collectNotes(source, styles.themeData(), false);
+        std::set<std::string> vnotes = collectNotes(source, styles.themeData(), false, v.index);
         notes.insert(vnotes.begin(), vnotes.end());
         const fs::path pack = outputRoot / v.name;
         fs::create_directories(pack, ec);

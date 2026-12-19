@@ -34,7 +34,7 @@ ThemeImportResult importGkrellmTheme(const std::string &sourceDirectory,
 
 /// Version stamp for materialized built-in GKrellM packs. Bump when the
 /// importer mapping or embedded GKrellM default art changes.
-inline constexpr int kBuiltinGkrellmPackVersion = 2;
+inline constexpr int kBuiltinGkrellmPackVersion = 3;
 inline constexpr const char *kBuiltinGkrellmPackStampFile = ".xerotop-builtin-version";
 
 int readBuiltinGkrellmPackVersion(const std::filesystem::path &packDir);

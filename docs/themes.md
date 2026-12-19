@@ -428,7 +428,10 @@ The Theme tab also has **Import gkrellm theme…**. It reads a gkrellm theme
 directory (its `gkrellmrc` plus the images it references), resolves the
 `StyleChart` / `StylePanel` / `StyleMeter` table against gkrellm's built-in base
 theme, and writes a native pack under `~/.config/xerotop-qt/themes/<name>/`.
-The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
+Only the active `gkrellmrc` and the `gkrellmrc_N` alternatives selected by
+`theme_alternatives` are read; backups such as `gkrellmrc.old` and `gkrellmrc~`
+(and backup image artifacts) are ignored. The picker starts at the first of
+`~/.gkrellm2/themes`, `~/.themes`,
 `/usr/local/share/gkrellm2/themes`, `/usr/share/gkrellm2/themes` or
 `/usr/share/themes` that exists.
 
@@ -446,11 +449,21 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   in the prompt when the art does not scale.
 - Mapped: text colours and shadows; `StyleChart` text colours into
   `chart_text` / `chart_text_alt` and global `StylePanel` / `StyleMeter`
-  `label_position` / `label_yoff` into `heading_position` / `heading_yoff`;
-  readings move onto charts through `chart_text_overlay = true` unless a panel
-  sets `overlay_text` explicitly; `chart_in_color` / `chart_out_color` into
-  the green/cyan and amber/red series, with violet as their blend; when those
-  scalars are missing, the colour is sampled from `data_in` / `data_out`
+  `label_position` / `label_yoff` into `heading_position` / `heading_yoff`,
+  with `StyleChart *.label_position` as a fallback when the theme writes no
+  panel/meter position; readings move onto charts through
+  `chart_text_overlay = true` unless a panel sets `overlay_text` explicitly;
+  0.x `label_color` / `meter_color` / `alt1_color` (then `alt2_color`) /
+  `time_color` fill those roles only where the theme writes no modern `Style*`
+  text colour for them; `label_draw_effect` / `label_shadow_color`, `meter_*`
+  and `time_*` fill the existing text-shadow roles only where the theme writes
+  no modern shadow for that role. These old keys may also arrive as matching
+  `set_string` hooks. `chart_in_color` / `chart_out_color` map to the
+  green/cyan and amber/red series, with violet as their blend;
+  `cpu_nice_color` (also as a `set_string` hook) or a readable
+  `cpu/nice.png` overrides violet because that is xerotop's CPU nice series.
+  For those two chart colours only, when the scalars are missing, the colour is
+  sampled from `data_in` / `data_out`
   textures (falling back to GKrellM's base defaults) and the textures are
   imported as tiled chart fills; the bar background sampled from `bg_panel`
   (unless that art is more than half transparent), the graph background from
@@ -490,10 +503,15 @@ The picker starts at the first of `~/.gkrellm2/themes`, `~/.themes`,
   `data_out_grid` art) become `[graph] in_grid_color` / `out_grid_color`, used
   where a trace crosses a grid line. The grid-crossing textures themselves are
   not reproduced; the trace still uses the tiled fill or solid colour.
-- Not mapped and reported in the status line: fonts and `font/` directories,
-  separators, theme-owned decals, buttons, spacers, cap images, krell
-  positioning, per-area frame borders and overlaps, per-monitor label
-  placement, `chart_text_no_fill`, plugin monitors, and scaling/layout policy.
+- Data textures and krell artwork are mapped; the remaining gaps are reported
+  in the status line: fonts and `font/` directories, separators, theme-owned
+  decals, buttons, spacers, cap images, krell placement/hotspots and margin
+  overrides, full krell-slider layout beyond bar-mode, per-monitor chart art,
+  per-monitor label placement, `cpu_nice_grid_color` / `nice_grid.png`,
+  per-area frame borders and overlaps, `chart_width_min` / `chart_width_max`
+  and `chart_text_no_fill` (`chart_width_ref` is still used for the thickness
+  suggestion), animation and mail frame timing, plugin monitors, scaling and
+  layout policy, and `set_*` hooks other than the mapped colour/shadow keys.
   Compiled-in decals still fill their GKrellM slots even though xerotop has no
   surface for them.
 - `transparency = 2` keeps the art at full opacity, its own alpha showing
