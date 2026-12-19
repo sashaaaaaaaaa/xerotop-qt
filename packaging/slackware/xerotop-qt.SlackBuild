@@ -26,7 +26,15 @@ cd $(dirname $0) ; CWD=$(pwd)
 
 PRGNAM=xerotop-qt
 # Package the checkout this directory lives in (packaging/slackware).
-SRC=${SRC:-$(cd "$CWD/../.." && pwd)}
+# install-slackbuild stages this directory by itself, so CWD/../.. then points
+# into its temporary work tree rather than the original checkout. The runner
+# supplies ISB_ORIGINAL_PKGDIR for that case.
+if [ -n "${ISB_ORIGINAL_PKGDIR:-}" ]; then
+  DEFAULT_SRC=$(cd "$ISB_ORIGINAL_PKGDIR/../.." && pwd)
+else
+  DEFAULT_SRC=$(cd "$CWD/../.." && pwd)
+fi
+SRC=${SRC:-$DEFAULT_SRC}
 
 if [ -z "${VERSION:-}" ]; then
   VERSION=$(sed -n 's/^project(xerotop-qt VERSION \([0-9.]*\).*/\1/p' "$SRC/CMakeLists.txt" | head -1)
