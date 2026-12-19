@@ -7,27 +7,43 @@ pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
 
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 
-# wlr-foreign-toplevel-management has no binding in the Qt/KF6 stack, so
-# generate the client protocol code from the vendored XML.
-set(XEROTOP_PROTOCOL_XML
-    "${PROJECT_SOURCE_DIR}/third_party/protocols/wlr-foreign-toplevel-management-unstable-v1.xml")
+# Wayland client protocols with no Qt/KF binding: generate C glue from XML.
 set(XEROTOP_PROTOCOL_DIR "${CMAKE_CURRENT_BINARY_DIR}/protocols")
-set(XEROTOP_PROTOCOL_STEM
+file(MAKE_DIRECTORY "${XEROTOP_PROTOCOL_DIR}")
+
+set(XEROTOP_WLR_PROTOCOL_XML
+    "${PROJECT_SOURCE_DIR}/third_party/protocols/wlr-foreign-toplevel-management-unstable-v1.xml")
+set(XEROTOP_WLR_PROTOCOL_STEM
     "${XEROTOP_PROTOCOL_DIR}/wlr-foreign-toplevel-management-unstable-v1")
 add_custom_command(
-    OUTPUT "${XEROTOP_PROTOCOL_STEM}-client-protocol.h"
-           "${XEROTOP_PROTOCOL_STEM}-protocol.c"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${XEROTOP_PROTOCOL_DIR}"
-    COMMAND "${WAYLAND_SCANNER}" client-header "${XEROTOP_PROTOCOL_XML}"
-            "${XEROTOP_PROTOCOL_STEM}-client-protocol.h"
-    COMMAND "${WAYLAND_SCANNER}" private-code "${XEROTOP_PROTOCOL_XML}"
-            "${XEROTOP_PROTOCOL_STEM}-protocol.c"
-    DEPENDS "${XEROTOP_PROTOCOL_XML}"
+    OUTPUT "${XEROTOP_WLR_PROTOCOL_STEM}-client-protocol.h"
+           "${XEROTOP_WLR_PROTOCOL_STEM}-protocol.c"
+    COMMAND "${WAYLAND_SCANNER}" client-header "${XEROTOP_WLR_PROTOCOL_XML}"
+            "${XEROTOP_WLR_PROTOCOL_STEM}-client-protocol.h"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${XEROTOP_WLR_PROTOCOL_XML}"
+            "${XEROTOP_WLR_PROTOCOL_STEM}-protocol.c"
+    DEPENDS "${XEROTOP_WLR_PROTOCOL_XML}"
+    VERBATIM)
+
+set(XEROTOP_REL_POINTER_XML
+    "${PROJECT_SOURCE_DIR}/third_party/protocols/relative-pointer-unstable-v1.xml")
+set(XEROTOP_REL_POINTER_STEM
+    "${XEROTOP_PROTOCOL_DIR}/relative-pointer-unstable-v1")
+add_custom_command(
+    OUTPUT "${XEROTOP_REL_POINTER_STEM}-client-protocol.h"
+           "${XEROTOP_REL_POINTER_STEM}-protocol.c"
+    COMMAND "${WAYLAND_SCANNER}" client-header "${XEROTOP_REL_POINTER_XML}"
+            "${XEROTOP_REL_POINTER_STEM}-client-protocol.h"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${XEROTOP_REL_POINTER_XML}"
+            "${XEROTOP_REL_POINTER_STEM}-protocol.c"
+    DEPENDS "${XEROTOP_REL_POINTER_XML}"
     VERBATIM)
 
 add_library(xerotop_wlr_protocols STATIC
-    "${XEROTOP_PROTOCOL_STEM}-protocol.c"
-    "${XEROTOP_PROTOCOL_STEM}-client-protocol.h")
+    "${XEROTOP_WLR_PROTOCOL_STEM}-protocol.c"
+    "${XEROTOP_WLR_PROTOCOL_STEM}-client-protocol.h"
+    "${XEROTOP_REL_POINTER_STEM}-protocol.c"
+    "${XEROTOP_REL_POINTER_STEM}-client-protocol.h")
 target_include_directories(xerotop_wlr_protocols PUBLIC "${XEROTOP_PROTOCOL_DIR}")
 target_link_libraries(xerotop_wlr_protocols PUBLIC PkgConfig::WAYLAND_CLIENT)
 set_target_properties(xerotop_wlr_protocols PROPERTIES AUTOMOC OFF)
@@ -73,6 +89,8 @@ add_library(xerotop_bar STATIC
     platform/taskbar.h
     platform/tray.cpp
     platform/tray.h
+    platform/relative_pointer.cpp
+    platform/relative_pointer.h
     platform/theme_switch.cpp
     platform/theme_switch.h)
 
@@ -124,3 +142,10 @@ if(XEROTOP_BUILD_TESTS)
     set_tests_properties(xerotop_theme_style_tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
+
+add_executable(xerotop_floating_drag_tests
+    tests/test_floating_drag.cpp
+)
+target_include_directories(xerotop_floating_drag_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_options(xerotop_floating_drag_tests PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME xerotop_floating_drag_tests COMMAND xerotop_floating_drag_tests)

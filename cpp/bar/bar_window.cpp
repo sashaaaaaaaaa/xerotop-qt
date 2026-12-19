@@ -19,8 +19,12 @@
 #include <QVBoxLayout>
 #include <QWindow>
 
+#include <qguiapplication.h>
+#include <qguiapplication_platform.h>
+
 #include "chart_scale.h"
 #include "drag_trace.h"
+#include "floating_drag.h"
 #include "panels/panel.h"
 #include "panels/panel_util.h"
 #include "platform/power.h"
@@ -845,24 +849,53 @@ void BarWindow::requestPreferences() { emit preferencesRequested(); }
 void BarWindow::dragPositionApplied() {
     if (!m_dragging)
         return;
-    // This frame presented the surface at the last requested position, so that
-    // is where the compositor computes pointer coordinates from now on.
+    // This frame presented the surface at the last requested position.
     m_dragApplied = m_dragCommitted;
     DragTrace &trace = DragTrace::get();
     if (trace.enabled()) {
         trace.record("frame", 0, m_dragLocal, m_dragCommitted, m_dragApplied, m_dragPosition,
                      trace.takeMoves());
     }
-    if (!m_dragDirty)
-        return;
-    m_dragDirty = false;
-    // Collapse every pointer sample since the previous frame into a single
-    // target. Deriving the target per event makes each one add a step against a
-    // surface that lags behind, and feeding those requests back as "applied"
-    // compounds the error into a fast left/right bounce at the screen edges.
+
     const QSize size = m_dragSize.isEmpty() ? this->size() : m_dragSize;
-    const QPoint target =
-        clampFloatingPosition(m_dragApplied + m_dragLocal - m_dragGrab, size);
+    QPoint target = m_dragPosition;
+    if (m_dragUseRelative) {
+        if (m_relativePointer.active()) {
+            const auto delta = m_relativePointer.take();
+            if (delta.valid) {
+                m_dragRelDx += delta.dx;
+                m_dragRelDy += delta.dy;
+                // Clamp the accumulator so reversing from an edge is immediate.
+                const QPoint unclamped(static_cast<int>(std::lround(m_dragWindowStart.x() + m_dragRelDx)),
+                                       static_cast<int>(std::lround(m_dragWindowStart.y() + m_dragRelDy)));
+                const QPoint clamped = clampFloatingPosition(unclamped, size);
+                if (unclamped.x() != clamped.x())
+                    m_dragRelDx = clamped.x() - m_dragWindowStart.x();
+                if (unclamped.y() != clamped.y())
+                    m_dragRelDy = clamped.y() - m_dragWindowStart.y();
+                target = clamped;
+                m_dragDirty = false;
+                if (DragTrace &trace = DragTrace::get(); trace.enabled()) {
+                    trace.record("rel", 0,
+                                 {static_cast<int>(std::lround(delta.dx * 1000.0)),
+                                  static_cast<int>(std::lround(delta.dy * 1000.0))},
+                                 m_dragCommitted, m_dragApplied,
+                                 {static_cast<int>(std::lround(m_dragRelDx)),
+                                  static_cast<int>(std::lround(m_dragRelDy))},
+                                 0);
+                }
+            }
+        }
+        // If no relative delta arrived, keep the last target.
+    } else {
+        if (!m_dragDirty)
+            return;
+        m_dragDirty = false;
+        // Collapse every pointer sample since the previous frame into a single
+        // target derived from the actually-presented position.
+        target = clampFloatingPosition(m_dragApplied + m_dragLocal - m_dragGrab, size);
+    }
+
     if (target != m_dragPosition) {
         m_dragPosition = target;
         configureShell();
@@ -873,11 +906,6 @@ void BarWindow::mousePressEvent(QMouseEvent *event) {
     const BarConfig &bar = m_controller->config().bar;
     if (event->button() == Qt::LeftButton && bar.floating && !interactiveAt(event->pos())) {
         m_dragging = true;
-        // Layer-shell reports pointer positions relative to the surface it has
-        // actually placed, not the position a pending request asks for. Track
-        // the applied position and derive one target per frame from it, so
-        // motion that outruns the compositor cannot accumulate into an
-        // overshoot (which would clamp at one screen edge and bounce back).
         m_dragGrab = event->position().toPoint();
         m_dragLocal = m_dragGrab;
         m_dragDirty = false;
@@ -887,10 +915,20 @@ void BarWindow::mousePressEvent(QMouseEvent *event) {
         m_dragPosition = m_dragWindowStart;
         m_dragApplied = m_dragWindowStart;
         m_dragCommitted = m_dragWindowStart;
+        m_dragRelDx = 0.0;
+        m_dragRelDy = 0.0;
+        m_dragUseRelative = false;
+
+        // Preferred: relative-pointer deltas are independent of surface position.
+        if (auto *native = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr) {
+            RelativePointer::ensureManager(native->display());
+            if (m_relativePointer.start(native->pointer()))
+                m_dragUseRelative = true;
+        }
         if (DragTrace::get().enabled()) {
             DragTrace::get().takeMoves();
             DragTrace::get().record("press", 0, m_dragGrab, m_dragCommitted, m_dragApplied,
-                                    m_dragPosition, 0);
+                                    m_dragPosition, m_dragUseRelative ? 1 : 0);
         }
         setCursor(Qt::ClosedHandCursor);
         event->accept();
@@ -904,10 +942,9 @@ void BarWindow::mouseMoveEvent(QMouseEvent *event) {
         QWidget::mouseMoveEvent(event);
         return;
     }
-    // Only remember the newest sample. The surface may still be at an older
-    // position, so combining this coordinate with a stale applied position per
-    // event is what made fast motion overshoot; a frame callback in
-    // eventFilter() turns the latest sample into one target.
+    // In relative mode the authoritative delta comes from wl_pointer relative
+    // motion, drained on frame callback. Keep the local sample only for trace
+    // / fallback and to preserve the existing drag feel.
     m_dragLocal = event->position().toPoint();
     m_dragDirty = true;
     if (DragTrace &trace = DragTrace::get(); trace.enabled()) {
@@ -927,14 +964,24 @@ void BarWindow::mouseReleaseEvent(QMouseEvent *event) {
         return;
     }
 
-    // `m_dragPosition` already is the cursor's position from the last frame.
-    // Do not recompute it from the release event: Wayland button events carry
-    // no coordinates, so Qt repeats the last motion's surface-local position,
-    // which is stale once the bar has moved under the cursor. Only a motion
-    // that arrived after the last frame still needs folding in.
-    if (m_dragDirty) {
+    const QSize size = m_dragSize.isEmpty() ? this->size() : m_dragSize;
+    if (m_dragUseRelative && m_relativePointer.active()) {
+        const auto delta = m_relativePointer.take();
+        if (delta.valid) {
+            m_dragRelDx += delta.dx;
+            m_dragRelDy += delta.dy;
+            const QPoint unclamped(static_cast<int>(std::lround(m_dragWindowStart.x() + m_dragRelDx)),
+                                   static_cast<int>(std::lround(m_dragWindowStart.y() + m_dragRelDy)));
+            m_dragPosition = clampFloatingPosition(unclamped, size);
+        }
+        m_relativePointer.stop();
+        m_dragUseRelative = false;
+    } else if (m_dragDirty) {
+        // `m_dragPosition` is usually already the last frame's target. Do not
+        // recompute from the release event: Wayland button events carry no
+        // coordinates, so Qt repeats a stale surface-local position. Only fold
+        // in motion that arrived after the last frame.
         m_dragDirty = false;
-        const QSize size = m_dragSize.isEmpty() ? this->size() : m_dragSize;
         m_dragPosition =
             clampFloatingPosition(m_dragCommitted + m_dragLocal - m_dragGrab, size);
     }

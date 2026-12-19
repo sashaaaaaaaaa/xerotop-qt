@@ -15,6 +15,7 @@
 
 #include "bar_controller.h"
 #include "panels/panel.h"
+#include "platform/relative_pointer.h"
 #include "scheduler.h"
 #include "theme_assets.h"
 
@@ -161,6 +162,13 @@ private:
     QPoint m_dragCommitted;
     /// Window whose frame callbacks pace the drag, and the filter handle.
     QWindow *m_dragFrameWindow = nullptr;
+
+    // Preferred input: relative pointer deltas (surface-position independent).
+    // Falls back to surface-local mouse events when unavailable.
+    RelativePointer m_relativePointer;
+    bool m_dragUseRelative = false;
+    double m_dragRelDx = 0.0;
+    double m_dragRelDy = 0.0;
 };
 
 } // namespace xerotop
