@@ -29,6 +29,7 @@
 
 #include "slider_row.h"
 #include "bridge.h"
+#include "detail_helpers.h"
 #include "gkrellm_import.h"
 #include "prefs_window.h"
 #include "theme_import.h"
@@ -244,6 +245,22 @@ ThemePage::ThemePage(PrefsWindow *window, QWidget *parent) : PrefsPage(window, p
     m_chartTextOverlay->setToolTip(
         tr("Theme-wide default for supported charts. A panel-specific setting overrides it."));
     form->addRow(QString(), m_chartTextOverlay);
+
+    m_chartTextCorner = addCombo(form, tr("Overlay reading corner"),
+                                 overlayCornerItems(tr("Auto (historical)"), false), QString(),
+                                 [this](const QString &value) {
+                                     if (loading())
+                                         return;
+                                     if (value.isEmpty())
+                                         m_window->themeDoc().erase("chart_text_corner");
+                                     else
+                                         m_window->themeDoc().setString("chart_text_corner", value);
+                                     m_window->themeEdited();
+                                 });
+    m_chartTextCorner->setObjectName(QStringLiteral("theme.chart_text_corner"));
+    m_chartTextCorner->setToolTip(
+        tr("Default corner for readings drawn over a chart. Auto keeps each panel's "
+           "historical placement; a panel's own setting overrides this."));
 
     m_chartText = new ColorSwatch(parseColor(qs(defaults.chartText.empty()
                                                     ? defaults.muted
@@ -710,6 +727,9 @@ void ThemePage::reload() {
 
     m_graphOpacity->setValue(theme.getDouble("graph_background_opacity", 0.25));
     m_chartTextOverlay->setChecked(theme.getBool("chart_text_overlay", false));
+    const QString chartCorner = theme.getString("chart_text_corner");
+    const int chartCornerIndex = m_chartTextCorner->findData(chartCorner);
+    m_chartTextCorner->setCurrentIndex(chartCornerIndex >= 0 ? chartCornerIndex : 0);
     QString chartText = theme.getString("chart_text");
     if (chartText.isEmpty())
         chartText = theme.getString("muted", qs(defaults.muted));

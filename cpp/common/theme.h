@@ -196,6 +196,9 @@ struct Theme {
     /// GKrellM draws its readings on the chart. When set, imported themes turn
     /// that on for panels whose `overlay_text` is unset.
     std::optional<bool> chartTextOverlay;
+    /// Default corner for overlaid readings. Unset (or `auto`) keeps each
+    /// reading's historical role-dependent placement; panels can override it.
+    std::optional<OverlayTextCorner> chartTextCorner;
     /// Optional panel border colour. Empty keeps the historical `muted` at 50%
     /// alpha; the opacity only applies when a colour is set.
     std::string panelBorderColor = "";

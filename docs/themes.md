@@ -64,6 +64,7 @@ theme is written back.
 | `chart_text` | (empty: `muted`) | Colour for readings drawn over a chart |
 | `chart_text_alt` | (empty: `chart_text`) | Colour for secondary chart readings (GPU/disk) |
 | `chart_text_overlay` | (unset: per panel) | Default for panels whose `overlay_text` is unset |
+| `chart_text_corner` | (unset: `auto`) | Default overlay corner: `auto`, `top/bottom-left/center/right` |
 | `panel_border_color` | (empty: `muted` at 50%) | Panel border colour |
 | `panel_border_opacity` | `1.0` | Panel border opacity |
 | `text_meter_bg` | (empty: none) | Background behind text-only meter rows |
@@ -92,6 +93,16 @@ horizontal position (0–100%), and vertical offset (0–64 px). A panel's own
 CPU, memory, net, GPU and disk readings support the overlay; cores has no
 history chart and keeps its reading in the row. All of these keys
 apply through `restyle()`, so graph history survives a theme edit.
+
+`chart_text_corner` chooses where an overlaid reading sits: `auto` preserves
+the historical placement (bottom row, primary readings right and GPU/disk
+secondary readings left), while `top-left`, `top-center`, `top-right`,
+`bottom-left`, `bottom-center` and `bottom-right` place a compact reading in
+that corner. A panel's `overlay_text_corner` in `config.toml` wins over the
+theme default; unset inherits it, and `"auto"` explicitly restores the
+historical layout even when the theme picks a corner. Top corners can overlap
+the newest part of a trace. Theme `auto`/unset and panel unset are never
+written as default-valued keys.
 
 A theme written with **Save + panel colours** may also carry `[[header]]` and
 `[[sensors]]` tables. Selecting it merges those into the user's config, so

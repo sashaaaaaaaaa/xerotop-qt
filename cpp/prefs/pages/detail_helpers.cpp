@@ -240,6 +240,46 @@ void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, bool compac
     }
 }
 
+QList<QPair<QString, QString>> overlayCornerItems(const QString &unsetLabel, bool includeAuto) {
+    QList<QPair<QString, QString>> items;
+    items.append({unsetLabel, QString()});
+    if (includeAuto)
+        items.append({QObject::tr("Auto (historical)"), QStringLiteral("auto")});
+    items.append({QObject::tr("Top left"), QStringLiteral("top-left")});
+    items.append({QObject::tr("Top centre"), QStringLiteral("top-center")});
+    items.append({QObject::tr("Top right"), QStringLiteral("top-right")});
+    items.append({QObject::tr("Bottom left"), QStringLiteral("bottom-left")});
+    items.append({QObject::tr("Bottom centre"), QStringLiteral("bottom-center")});
+    items.append({QObject::tr("Bottom right"), QStringLiteral("bottom-right")});
+    return items;
+}
+
+void addOverlayCornerRow(PrefsWindow *window, QFormLayout *form, int index, const QString &kind) {
+    static const QList<QString> supported = {
+        QStringLiteral("cpu"), QStringLiteral("memory"), QStringLiteral("gpu"),
+        QStringLiteral("disk"), QStringLiteral("net"),
+    };
+    if (!supported.contains(kind))
+        return;
+
+    const QString path = panelPath(index, QStringLiteral("overlay_text_corner"));
+    auto *combo = addCombo(form, QObject::tr("Overlay reading corner"),
+                           overlayCornerItems(QObject::tr("Theme default"), true),
+                           window->doc().getString(path.toStdString()),
+                           [window, path](const QString &value) {
+                               if (value.isEmpty())
+                                   window->doc().erase(path.toStdString());
+                               else
+                                   window->doc().setString(path.toStdString(), value);
+                               window->markDirty(QStringLiteral("panel"));
+                           });
+    combo->setObjectName(QStringLiteral("panel.%1.overlay_text_corner").arg(index));
+    combo->setToolTip(QObject::tr(
+        "Where the reading sits when drawn over the chart. Theme default inherits the "
+        "Theme tab; Auto (historical) restores the role-dependent bottom placement "
+        "even when the theme picks a corner. Top corners can overlap the newest trace."));
+}
+
 void addGraphScaleRows(PrefsWindow *window, QFormLayout *form, int index, const QString &kind) {
     static const QList<QString> supported = {
         QStringLiteral("cpu"), QStringLiteral("memory"), QStringLiteral("gpu"),

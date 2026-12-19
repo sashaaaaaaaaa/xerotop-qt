@@ -119,6 +119,8 @@ PanelConfig parsePanelFields(const toml::table &table, std::string_view prefix,
     panel.kernelColor = r.enumeration("kernel_color", panel.kernelColor, textColorFromToml);
     panel.showLabel = r.boolean("show_label", panel.showLabel);
     panel.overlayText = r.optionalBool("overlay_text");
+    panel.overlayTextCorner =
+        r.optionalEnumeration<OverlayTextCorner>("overlay_text_corner", overlayTextCornerFromToml);
     panel.showIcon = r.optionalBool("show_icon");
     panel.showBar = r.optionalBool("show_bar");
     panel.graphHeight = r.optionalInt("graph_height");
@@ -275,6 +277,19 @@ std::string_view tomlName(CornerMode value) {
     return "uniform";
 }
 
+std::string_view tomlName(OverlayTextCorner value) {
+    switch (value) {
+    case OverlayTextCorner::Auto: return "auto";
+    case OverlayTextCorner::TopLeft: return "top-left";
+    case OverlayTextCorner::TopCenter: return "top-center";
+    case OverlayTextCorner::TopRight: return "top-right";
+    case OverlayTextCorner::BottomLeft: return "bottom-left";
+    case OverlayTextCorner::BottomCenter: return "bottom-center";
+    case OverlayTextCorner::BottomRight: return "bottom-right";
+    }
+    return "auto";
+}
+
 std::string_view tomlName(Align value) {
     switch (value) {
     case Align::Start: return "start";
@@ -348,6 +363,17 @@ std::optional<CornerMode> cornerModeFromToml(std::string_view text) {
     if (text == "uniform") return CornerMode::Uniform;
     if (text == "oppositeedges") return CornerMode::OppositeEdges;
     if (text == "edgeaware") return CornerMode::EdgeAware;
+    return std::nullopt;
+}
+
+std::optional<OverlayTextCorner> overlayTextCornerFromToml(std::string_view text) {
+    if (text == "auto") return OverlayTextCorner::Auto;
+    if (text == "top-left") return OverlayTextCorner::TopLeft;
+    if (text == "top-center") return OverlayTextCorner::TopCenter;
+    if (text == "top-right") return OverlayTextCorner::TopRight;
+    if (text == "bottom-left") return OverlayTextCorner::BottomLeft;
+    if (text == "bottom-center") return OverlayTextCorner::BottomCenter;
+    if (text == "bottom-right") return OverlayTextCorner::BottomRight;
     return std::nullopt;
 }
 
@@ -648,6 +674,8 @@ toml::table toToml(const PanelConfig &panel) {
     table.insert("show_label", panel.showLabel);
     if (panel.overlayText)
         table.insert("overlay_text", *panel.overlayText);
+    if (panel.overlayTextCorner)
+        table.insert("overlay_text_corner", std::string(tomlName(*panel.overlayTextCorner)));
     if (panel.showIcon)
         table.insert("show_icon", *panel.showIcon);
     if (panel.showBar)
@@ -874,28 +902,33 @@ graph = true
 # alarm_above = 0
 # warn_below = 0
 # alarm_below = 0
+# overlay_text_corner = "bottom-right"  # auto | top/bottom-left/center/right
 
 [[panel]]
 type = "memory"
 interval = 2
 graph = true
+# overlay_text_corner = "bottom-right"  # inherited from the theme when unset
 
 [[panel]]
 type = "gpu"
 interval = 2
 graph = true
 # overlay_text = true  # draw the VRAM reading over the graph (default: below)
+# overlay_text_corner = "bottom-left"  # inherited from the theme when unset
 
 [[panel]]
 type = "disk"
 interval = 2
 graph = true
 # overlay_text = true  # draw the R/W reading over the lower graph (default: below)
+# overlay_text_corner = "bottom-left"  # inherited from the theme when unset
 
 [[panel]]
 type = "net"
 interval = 1
 graph = true
+# overlay_text_corner = "bottom-right"  # inherited from the theme when unset
 
 [[panel]]
 type = "sensors"

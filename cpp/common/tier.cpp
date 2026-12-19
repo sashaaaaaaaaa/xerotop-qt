@@ -42,6 +42,7 @@ void clearInPlaceFields(PanelConfig &panel, bool followThemeCharts) {
     panel.barInterval.reset();
     panel.barEmaPeriod.reset();
     panel.overlayText.reset();
+    panel.overlayTextCorner.reset();
     panel.showBar.reset();
     panel.graphScale.reset();
     panel.graphScaleMax.reset();
@@ -98,7 +99,7 @@ bool panelIntervalsChanged(const std::vector<PanelConfig> &a,
 }
 
 /// Drop fields with their own light tier so remaining differences identify the
-/// restyle tier (overlay/bar visibility and the new compat options).
+/// restyle tier (overlay position/bar visibility and the new compat options).
 std::vector<PanelConfig> withoutOwnTierFields(std::vector<PanelConfig> panels,
                                               bool followThemeCharts) {
     for (PanelConfig &panel : panels) {

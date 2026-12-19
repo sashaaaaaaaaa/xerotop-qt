@@ -39,10 +39,16 @@ QComboBox *addCombo(QFormLayout *form, const QString &label,
                     const QList<QPair<QString, QString>> &items, const QString &current,
                     const std::function<void(const QString &)> &onEdit);
 
+/// Shared choices for a theme or panel overlay-corner combo. `unsetLabel` is
+/// the data-empty entry (theme auto, or panel "inherit theme"); `includeAuto`
+/// adds the panel-only explicit `auto` override.
+QList<QPair<QString, QString>> overlayCornerItems(const QString &unsetLabel, bool includeAuto);
+
 /// The rows every polled panel shares.
 void addIntervalRow(PrefsWindow *window, QFormLayout *form, int index);
 void addShowLabelRow(PrefsWindow *window, QFormLayout *form, int index);
 void addGraphRows(PrefsWindow *window, QFormLayout *form, int index, bool compact = false);
+void addOverlayCornerRow(PrefsWindow *window, QFormLayout *form, int index, const QString &kind);
 
 /// Optional warning/alarm limits for panels with an alert runtime. `0` means
 /// unset, and setting a row back to `0` erases its TOML key. Unsupported kinds

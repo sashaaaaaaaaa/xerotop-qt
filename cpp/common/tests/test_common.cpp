@@ -260,6 +260,59 @@ void testPanelTextOverlay() {
     CHECK(toTomlText(defaults).find("overlay_text") == std::string::npos);
 }
 
+void testOverlayTextCorner() {
+    Diagnostics diagnostics;
+    const Config config = parseConfigText("[[panel]]\ntype = \"gpu\"\noverlay_text = true\n"
+                                          "overlay_text_corner = \"top-left\"\n",
+                                          &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.panel.size(), std::size_t(1));
+    CHECK_EQ(config.panel[0].overlayTextCorner,
+             std::optional<OverlayTextCorner>(OverlayTextCorner::TopLeft));
+
+    // Only an explicitly configured corner is written back.
+    const std::string text = toTomlText(config);
+    CHECK(text.find("overlay_text_corner = 'top-left'") != std::string::npos);
+    const Config roundTripped = parseConfigText(text, &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(roundTripped, config);
+
+    const Config defaults = parseConfigText("[[panel]]\ntype = \"gpu\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(defaults.panel[0].overlayTextCorner, std::nullopt);
+    CHECK(toTomlText(defaults).find("overlay_text_corner") == std::string::npos);
+
+    diagnostics = Diagnostics{};
+    const Config invalid = parseConfigText(
+        "[[panel]]\ntype = \"gpu\"\noverlay_text_corner = \"sideways\"\n", &diagnostics, true);
+    CHECK(!diagnostics.ok());
+    CHECK_EQ(invalid.panel[0].overlayTextCorner, std::nullopt);
+
+    diagnostics = Diagnostics{};
+    const Theme theme = parseThemeText("chart_text_corner = \"bottom-center\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(theme.chartTextCorner,
+             std::optional<OverlayTextCorner>(OverlayTextCorner::BottomCenter));
+    const std::string themeText = toTomlText(theme);
+    CHECK(themeText.find("chart_text_corner = 'bottom-center'") != std::string::npos);
+    const Theme themeRoundTrip = parseThemeText(themeText, &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(themeRoundTrip, theme);
+
+    const Theme autoTheme =
+        parseThemeText("chart_text_corner = \"auto\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(autoTheme.chartTextCorner,
+             std::optional<OverlayTextCorner>(OverlayTextCorner::Auto));
+    CHECK(toTomlText(autoTheme).find("chart_text_corner") == std::string::npos);
+
+    diagnostics = Diagnostics{};
+    const Theme badTheme =
+        parseThemeText("chart_text_corner = \"middle\"\n", &diagnostics, true);
+    CHECK(!diagnostics.ok());
+    CHECK_EQ(badTheme.chartTextCorner, std::nullopt);
+}
+
 void testStrictAndLenientFailures() {
     {
         Diagnostics diagnostics;
@@ -1221,6 +1274,10 @@ void testTierClassification() {
     CHECK_EQ(classify([](Config &, Theme &t) { t.metrics.chartHeight = 30; }),
              (Needs{.restyle = true}));
     CHECK_EQ(classify([](Config &, Theme &t) {
+                 t.chartTextCorner = OverlayTextCorner::TopRight;
+             }),
+             (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &, Theme &t) {
                  t.surfaces.chart =
                      ThemeSurface{.image = "assets/chart.png", .mode = SurfaceMode::Tile};
              }),
@@ -1241,6 +1298,10 @@ void testTierClassification() {
                  c.panel[0].overlayText = true;
              }),
              (Needs{.restyle = true, .panelIntervals = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) {
+                 c.panel[0].overlayTextCorner = OverlayTextCorner::BottomCenter;
+             }),
+             (Needs{.restyle = true}));
     // Optional CPU bar cadence/EMA retune in place, preserving graph history.
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[1].barInterval = 0.1; }),
              (Needs{.barCadence = true}));
@@ -1784,6 +1845,7 @@ int main() {
     testTolerantParsing();
     testUptimeIconOption();
     testPanelTextOverlay();
+    testOverlayTextCorner();
     testFastBarConfig();
     testAlerts();
     testCompatibilityConfig();

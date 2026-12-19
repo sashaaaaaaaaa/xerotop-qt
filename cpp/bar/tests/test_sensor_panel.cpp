@@ -434,6 +434,84 @@ void testDiskTextOverlay() {
     check(write->sampleCount() == samples, "moving the R/W reading back keeps graph history");
 }
 
+void testOverlayCornerPlacement() {
+    auto cpu = buildPanel("cpu", 136, std::nullopt, true);
+    QWidget *root = layoutPanel(*cpu, 136);
+    check(cpu->panel.has_value() && root != nullptr, "cpu overlay panel builds");
+    if (!cpu->panel || !root)
+        return;
+
+    const std::vector<xerotop::Graph *> graphs = graphsIn(root);
+    check(graphs.size() == 1, "cpu has one history graph");
+    if (graphs.size() != 1)
+        return;
+    xerotop::Graph *graph = graphs.front();
+    QLabel *value = nullptr;
+    for (QLabel *label : root->findChildren<QLabel *>()) {
+        if (label->property("role").toString() == QLatin1String("value") &&
+            label->parentWidget() == graph) {
+            value = label;
+            break;
+        }
+    }
+    check(value != nullptr, "cpu reading starts over the graph");
+    if (!value)
+        return;
+
+    graph->push({25.0});
+    const std::size_t samples = graph->sampleCount();
+    const Qt::Alignment originalAlignment = value->alignment();
+    const QRect autoRect = rectIn(value, graph);
+    check(autoRect.left() == 4 && autoRect.right() >= graph->width() - 6 &&
+              autoRect.bottom() == graph->height() - 1,
+          "auto keeps the full-width bottom row");
+
+    check(cpu->panel->setTextOverlayCorner != nullptr, "cpu has a live overlay-corner setter");
+    cpu->panel->setTextOverlayCorner(xerotop::OverlayTextCorner::TopLeft);
+    const QRect topLeft = rectIn(value, graph);
+    check(topLeft.left() == 4 && topLeft.top() == 0 &&
+              topLeft.width() < static_cast<int>(graph->width()) - 8,
+          "explicit top-left places a compact reading at the chart's top left");
+
+    cpu->panel->setTextOverlayCorner(xerotop::OverlayTextCorner::BottomCenter);
+    const QRect bottomCenter = rectIn(value, graph);
+    check(std::abs(bottomCenter.center().x() - graph->width() / 2) <= 2 &&
+              bottomCenter.bottom() == graph->height() - 1,
+          "explicit bottom-centre places the reading at the chart's bottom centre");
+    check(graph->sampleCount() == samples, "moving the reading keeps graph history");
+
+    cpu->panel->setTextOverlay(false);
+    check(value->alignment() == originalAlignment,
+          "detaching the overlay restores the reading's original alignment");
+
+    auto gpu = buildPanel("gpu", 136, std::nullopt, true);
+    QWidget *gpuRoot = layoutPanel(*gpu, 136);
+    check(gpu->panel.has_value() && gpuRoot != nullptr, "gpu overlay panel builds");
+    if (!gpu->panel || !gpuRoot)
+        return;
+    const std::vector<xerotop::Graph *> gpuGraphs = graphsIn(gpuRoot);
+    check(gpuGraphs.size() == 1, "gpu has one history graph");
+    if (gpuGraphs.size() != 1)
+        return;
+    QLabel *vram = nullptr;
+    for (QLabel *label : gpuRoot->findChildren<QLabel *>()) {
+        if (label->property("role").toString() == QLatin1String("sub") &&
+            label->parentWidget() == gpuGraphs.front()) {
+            vram = label;
+            break;
+        }
+    }
+    check(vram != nullptr, "gpu VRAM reading starts over the graph");
+    if (!vram)
+        return;
+    if (gpu->panel->setTextOverlayCorner) {
+        gpu->panel->setTextOverlayCorner(xerotop::OverlayTextCorner::TopRight);
+        const QRect topRight = rectIn(vram, gpuGraphs.front());
+        check(topRight.right() >= gpuGraphs.front()->width() - 6 && topRight.top() == 0,
+              "explicit top-right places the secondary reading at the chart's top right");
+    }
+}
+
 void testElidedLabel() {
     xerotop::ElidedLabel label;
     label.setProperty("role", "sub");
@@ -461,6 +539,7 @@ int main(int argc, char **argv) {
     testUptimeIcon();
     testGpuTextOverlay();
     testDiskTextOverlay();
+    testOverlayCornerPlacement();
     testElidedLabel();
 
     if (failures == 0)

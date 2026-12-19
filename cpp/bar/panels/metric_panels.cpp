@@ -112,6 +112,7 @@ void meterFill(BarMeter *meter, bool horizontal) {
 /// state after a theme/geometry change.
 struct TextOverlay {
     std::function<void(bool)> set;
+    std::function<void(OverlayTextCorner)> setCorner;
     std::function<void()> refresh;
 };
 
@@ -132,8 +133,10 @@ void setChartTextProperty(QLabel *label, bool on, bool alt) {
 }
 
 TextOverlay makeTextOverlay(QWidget *root, QLayout *layout, Graph *graph, QLabel *label,
-                            bool initial, bool alt = false) {
+                            bool initial, bool alt = false,
+                            OverlayTextCorner corner = OverlayTextCorner::Auto) {
     auto state = std::make_shared<bool>(initial);
+    auto cornerState = std::make_shared<OverlayTextCorner>(corner);
     TextOverlay overlay;
     overlay.set = [layout, root, graph, label, state, alt](bool on) {
         const bool onGraph = graph && label && label->parentWidget() == graph;
@@ -155,7 +158,16 @@ TextOverlay makeTextOverlay(QWidget *root, QLayout *layout, Graph *graph, QLabel
             layout->invalidate();
         root->updateGeometry();
     };
-    overlay.refresh = [set = overlay.set, state] { set(*state); };
+    overlay.setCorner = [graph, cornerState](OverlayTextCorner value) {
+        *cornerState = value;
+        if (graph)
+            graph->setOverlayCorner(value);
+    };
+    overlay.refresh = [set = overlay.set, setCorner = overlay.setCorner, state, cornerState] {
+        setCorner(*cornerState);
+        set(*state);
+    };
+    overlay.setCorner(corner);
     overlay.set(initial);
     return overlay;
 }
@@ -362,8 +374,9 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     // GKrellM draws the CPU reading on the chart. Keep it in the heading row
     // unless the panel/theme asks for the overlay; either way no rebuild (and
     // therefore no graph history) is involved.
-    const TextOverlay overlay =
-        makeTextOverlay(root, row->layout(), graph, value, config.overlayText.value_or(false));
+    const TextOverlay overlay = makeTextOverlay(
+        root, row->layout(), graph, value, config.overlayText.value_or(false), false,
+        config.overlayTextCorner.value_or(OverlayTextCorner::Auto));
 
     auto *bar = new BarMeter(meterHeight(context.config, context.theme), 100.0,
                              context.theme.palette().green);
@@ -403,6 +416,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setBarVisible = [bar](bool on) { if (bar) bar->setVisible(on); };
     panel.setTextOverlay = overlay.set;
+    panel.setTextOverlayCorner = overlay.setCorner;
     panel.relayout = overlay.refresh;
     value->setText(percentText(0.0));
 
@@ -537,8 +551,9 @@ std::optional<Panel> buildMemory(const PanelConfig &config, const PanelContext &
                        : nullptr;
     if (graph)
         layout->addWidget(graph);
-    const TextOverlay overlay =
-        makeTextOverlay(root, row->layout(), graph, value, config.overlayText.value_or(false));
+    const TextOverlay overlay = makeTextOverlay(
+        root, row->layout(), graph, value, config.overlayText.value_or(false), false,
+        config.overlayTextCorner.value_or(OverlayTextCorner::Auto));
 
     auto live = std::make_shared<PanelConfig>(config);
     Panel panel;
@@ -549,6 +564,7 @@ std::optional<Panel> buildMemory(const PanelConfig &config, const PanelContext &
     };
     panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setTextOverlay = overlay.set;
+    panel.setTextOverlayCorner = overlay.setCorner;
     panel.relayout = overlay.refresh;
     panel.update = [value, graph, live, theme = &context.theme] {
         const double used = metrics::memoryDetail().usedPercent;
@@ -580,8 +596,9 @@ std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &con
     // Keep the VRAM reading below the graph by default, or draw it over the
     // chart when the panel asks for it. The live callback moves the same label,
     // so toggling the option keeps the graph history.
-    const TextOverlay overlay =
-        makeTextOverlay(root, layout, graph, vram, config.overlayText.value_or(false), true);
+    const TextOverlay overlay = makeTextOverlay(
+        root, layout, graph, vram, config.overlayText.value_or(false), true,
+        config.overlayTextCorner.value_or(OverlayTextCorner::Auto));
 
     auto live = std::make_shared<PanelConfig>(config);
     Panel panel;
@@ -592,6 +609,7 @@ std::optional<Panel> buildGpu(const PanelConfig &config, const PanelContext &con
     };
     panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setTextOverlay = overlay.set;
+    panel.setTextOverlayCorner = overlay.setCorner;
     panel.relayout = overlay.refresh;
     panel.update = [value, vram, graph, live, theme = &context.theme] {
         if (const auto status = metrics::gpu()) {
@@ -666,8 +684,9 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
     // The R/W row sits below both charts, so overlay it on the lower (write)
     // graph: its bottom-left is also the bottom-left of the disk charts.
     Graph *overlayGraph = write ? write : read;
-    const TextOverlay overlay = makeTextOverlay(root, layout, overlayGraph, totalRow,
-                                                config.overlayText.value_or(false), true);
+    const TextOverlay overlay =
+        makeTextOverlay(root, layout, overlayGraph, totalRow, config.overlayText.value_or(false),
+                        true, config.overlayTextCorner.value_or(OverlayTextCorner::Auto));
 
     auto disk = std::make_shared<metrics::Disk>();
     auto live = std::make_shared<PanelConfig>(config);
@@ -677,6 +696,7 @@ std::optional<Panel> buildDisk(const PanelConfig &config, const PanelContext &co
     panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
     panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setTextOverlay = overlay.set;
+    panel.setTextOverlayCorner = overlay.setCorner;
     panel.relayout = overlay.refresh;
     panel.update = [value, capacityBar, capacityLabel, totalRow, read, write, disk, live,
                     theme = &context.theme] {
@@ -753,8 +773,10 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
                              : nullptr;
     if (up)
         layout->addWidget(up);
-    const TextOverlay overlay = makeTextOverlay(root, row->layout(), up ? up : down, value,
-                                                config.overlayText.value_or(false));
+    const TextOverlay overlay =
+        makeTextOverlay(root, row->layout(), up ? up : down, value,
+                        config.overlayText.value_or(false), false,
+                        config.overlayTextCorner.value_or(OverlayTextCorner::Auto));
 
     // The two rates can fill a narrow row on their own. Judge the icon against
     // the widest usual reading so that it does not come and go with traffic.
@@ -778,6 +800,7 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     panel.refreshInterval = [](const PanelConfig &pc) -> std::optional<double> { return std::max(0.1, pc.interval); };
     panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setTextOverlay = overlay.set;
+    panel.setTextOverlayCorner = overlay.setCorner;
     panel.update = [value, down, up, net, human, fitIcon, rxLed, txLed, live,
                     theme = &context.theme] {
         fitIcon();

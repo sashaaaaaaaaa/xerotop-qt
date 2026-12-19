@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include <QLabel>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
@@ -30,6 +31,32 @@ QColor indicatorColor(const ThemeMeter &meter, const Rgba &fallback) {
     if (meter.indicator.empty())
         return toColor(fallback);
     return toColor(rgbaFromHex(meter.indicator, fallback.a));
+}
+
+bool overlayAtTop(OverlayTextCorner corner) {
+    return corner == OverlayTextCorner::TopLeft || corner == OverlayTextCorner::TopCenter ||
+           corner == OverlayTextCorner::TopRight;
+}
+
+int overlayX(OverlayTextCorner corner, const QRect &area, int width) {
+    const bool left = corner == OverlayTextCorner::TopLeft || corner == OverlayTextCorner::BottomLeft;
+    const bool center =
+        corner == OverlayTextCorner::TopCenter || corner == OverlayTextCorner::BottomCenter;
+    if (left)
+        return area.left();
+    if (center)
+        return area.left() + (area.width() - width) / 2;
+    return area.right() - width + 1;
+}
+
+Qt::Alignment overlayAlignment(OverlayTextCorner corner, Qt::Alignment fallback) {
+    if (corner == OverlayTextCorner::Auto)
+        return fallback;
+    if (corner == OverlayTextCorner::TopLeft || corner == OverlayTextCorner::BottomLeft)
+        return Qt::AlignLeft | Qt::AlignVCenter;
+    if (corner == OverlayTextCorner::TopCenter || corner == OverlayTextCorner::BottomCenter)
+        return Qt::AlignHCenter | Qt::AlignVCenter;
+    return Qt::AlignRight | Qt::AlignVCenter;
 }
 
 /// Clockwise rounded rectangle with a uniform radius.
@@ -126,11 +153,18 @@ void Graph::setOverlayWidget(QWidget *widget) {
         layoutOverlay();
         return;
     }
-    if (m_overlay)
+    if (m_overlay) {
+        if (auto *label = qobject_cast<QLabel *>(m_overlay))
+            label->setAlignment(m_overlayAlignment);
         m_overlay->hide();
+    }
     m_overlay = widget;
     if (!m_overlay)
         return;
+    if (auto *label = qobject_cast<QLabel *>(m_overlay))
+        m_overlayAlignment = label->alignment();
+    else
+        m_overlayAlignment = Qt::AlignLeft | Qt::AlignVCenter;
     m_overlay->setParent(this);
     m_overlay->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     m_overlay->show();
@@ -138,14 +172,35 @@ void Graph::setOverlayWidget(QWidget *widget) {
     layoutOverlay();
 }
 
+void Graph::setOverlayCorner(OverlayTextCorner corner) {
+    if (m_overlayCorner == corner)
+        return;
+    m_overlayCorner = corner;
+    layoutOverlay();
+}
+
 void Graph::layoutOverlay() {
     if (!m_overlay)
         return;
-    // Bottom-left keeps the reading off the recent trace, which fills the
-    // upper part of an autoscaled graph.
+    // `auto` reproduces the historical full-width bottom row; explicit corners
+    // use a compact label row so the requested edge is unambiguous. The label's
+    // original alignment is restored whenever the overlay goes away or reverts.
+    if (auto *label = qobject_cast<QLabel *>(m_overlay)) {
+        const Qt::Alignment alignment = overlayAlignment(m_overlayCorner, m_overlayAlignment);
+        if (label->alignment() != alignment)
+            label->setAlignment(alignment);
+    }
     const QRect area = rect().adjusted(4, 0, -4, 0);
-    const int height = std::min(area.height(), std::max(1, m_overlay->sizeHint().height()));
-    m_overlay->setGeometry(area.left(), area.bottom() - height + 1, area.width(), height);
+    const QSize hint = m_overlay->sizeHint();
+    const int height = std::min(area.height(), std::max(1, hint.height()));
+    if (m_overlayCorner == OverlayTextCorner::Auto) {
+        m_overlay->setGeometry(area.left(), area.bottom() - height + 1, area.width(), height);
+        return;
+    }
+    const int width = std::min(area.width(), std::max(1, hint.width()));
+    const int x = overlayX(m_overlayCorner, area, width);
+    const int y = overlayAtTop(m_overlayCorner) ? area.top() : area.bottom() - height + 1;
+    m_overlay->setGeometry(x, y, width, height);
 }
 
 double Graph::windowMax() const {

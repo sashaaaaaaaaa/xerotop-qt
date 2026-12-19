@@ -74,6 +74,7 @@ private:
     std::vector<ColorSwatch *> m_swatches;
     SliderRow *m_graphOpacity = nullptr;
     QCheckBox *m_chartTextOverlay = nullptr;
+    QComboBox *m_chartTextCorner = nullptr;
     ColorSwatch *m_chartText = nullptr;
     ColorSwatch *m_chartTextAlt = nullptr;
     QSpinBox *m_headingPosition = nullptr;

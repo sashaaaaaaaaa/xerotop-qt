@@ -354,10 +354,14 @@ void BarWindow::applyPanelOptions() {
     // GKrellM themes read their charts with the reading on the chart. The
     // tri-state config wins so a user can always override the theme.
     const bool themeOverlay = m_controller->theme().chartTextOverlay.value_or(false);
+    const OverlayTextCorner themeCorner =
+        m_controller->theme().chartTextCorner.value_or(OverlayTextCorner::Auto);
     for (Panel &panel : m_panels) {
         if (panel.configIndex >= config.panel.size())
             continue;
         const PanelConfig &pc = config.panel[panel.configIndex];
+        if (panel.setTextOverlayCorner)
+            panel.setTextOverlayCorner(pc.overlayTextCorner.value_or(themeCorner));
         if (panel.setTextOverlay)
             panel.setTextOverlay(pc.overlayText.value_or(themeOverlay));
         if (panel.setBarVisible)

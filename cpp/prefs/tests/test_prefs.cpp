@@ -274,6 +274,19 @@ int main(int argc, char **argv) {
             window.applyNow();
             CHECK(controller.theme().meter.style == MeterStyle::Flat);
         }
+        auto *corner = themePage->findChild<QComboBox *>(
+            QStringLiteral("theme.chart_text_corner"));
+        CHECK(corner != nullptr);
+        if (corner) {
+            const int topRight = corner->findData(QStringLiteral("top-right"));
+            CHECK(topRight >= 0);
+            if (topRight >= 0) {
+                corner->setCurrentIndex(topRight);
+                window.applyNow();
+                CHECK_EQ(controller.theme().chartTextCorner,
+                         std::optional<OverlayTextCorner>(OverlayTextCorner::TopRight));
+            }
+        }
         auto *labelBold = themePage->findChild<QCheckBox *>(QStringLiteral("theme.label_bold"));
         auto *valueBold = themePage->findChild<QCheckBox *>(QStringLiteral("theme.value_bold"));
         CHECK(labelBold != nullptr);

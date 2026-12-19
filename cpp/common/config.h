@@ -25,6 +25,17 @@ enum class KernelFormat { OsFull, OsShort, OsOnly, Full, Short };
 enum class TextColor { Muted, Label, Value };
 enum class FontSize { Small, Medium, Large };
 enum class CornerMode { Uniform, OppositeEdges, EdgeAware };
+/// Placement of a reading drawn over a chart. `Auto` keeps the historical
+/// role-dependent placement; the other values select an explicit corner.
+enum class OverlayTextCorner {
+    Auto,
+    TopLeft,
+    TopCenter,
+    TopRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+};
 enum class Align { Start, Center, End };
 enum class Layer { Background, Bottom, Top, Overlay };
 /// Optional source-app chart behavior. Inert until the user opts in; `current`
@@ -182,6 +193,9 @@ struct PanelConfig {
     /// GPU/disk only: draw the secondary reading (VRAM usage or the R/W rate)
     /// over the graph instead of below it. Unset keeps it below the graph.
     std::optional<bool> overlayText;
+    /// Where an overlaid reading sits on its chart. Unset inherits the theme;
+    /// `Auto` explicitly restores the historical role-dependent placement.
+    std::optional<OverlayTextCorner> overlayTextCorner;
     /// Uptime only: hide the glyph and centre the value. Unset keeps the icon.
     std::optional<bool> showIcon;
     /// CPU only: show a horizontal usage bar below the graph. Unset keeps it off.
@@ -343,6 +357,7 @@ std::string_view tomlName(KernelFormat value);
 std::string_view tomlName(TextColor value);
 std::string_view tomlName(FontSize value);
 std::string_view tomlName(CornerMode value);
+std::string_view tomlName(OverlayTextCorner value);
 std::string_view tomlName(Align value);
 std::string_view tomlName(Layer value);
 std::string_view tomlName(HeaderSlot value);
@@ -353,6 +368,7 @@ std::optional<KernelFormat> kernelFormatFromToml(std::string_view);
 std::optional<TextColor> textColorFromToml(std::string_view);
 std::optional<FontSize> fontSizeFromToml(std::string_view);
 std::optional<CornerMode> cornerModeFromToml(std::string_view);
+std::optional<OverlayTextCorner> overlayTextCornerFromToml(std::string_view);
 std::optional<Align> alignFromToml(std::string_view);
 std::optional<Layer> layerFromToml(std::string_view);
 std::optional<HeaderSlot> headerSlotFromToml(std::string_view);

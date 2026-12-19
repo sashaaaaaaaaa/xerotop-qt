@@ -573,6 +573,7 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
         const bool compact = kind == QLatin1String("net") || kind == QLatin1String("disk") ||
                              kind == QLatin1String("sensors");
         addGraphRows(window, form, index, compact);
+        addOverlayCornerRow(window, form, index, kind);
     }
 
     if (kind == QLatin1String("net")) {
@@ -608,8 +609,8 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
                          window->markDirty(QStringLiteral("panel"));
                      });
         overlayCheck->setToolTip(QObject::tr(
-            "Requires Show R/W rate. On: the rate is painted at the bottom left of the "
-            "lower chart. Off: it sits below the charts."));
+            "Requires Show R/W rate. On: the rate is painted over the lower chart at the "
+            "corner selected below. Off: it sits below the charts."));
     } else if (kind == QLatin1String("gpu")) {
         const QString path = panelPath(index, QStringLiteral("overlay_text"));
         auto *check = addCheck(form, QObject::tr("Draw VRAM usage over the graph"),
@@ -619,8 +620,8 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
                                    window->markDirty(QStringLiteral("panel"));
                                });
         check->setToolTip(QObject::tr(
-            "On: the GPU reading is painted at the bottom left of the chart. Off: it sits "
-            "below the chart."));
+            "On: the GPU reading is painted over the chart at the corner selected below. "
+            "Off: it sits below the chart."));
     } else if (kind == QLatin1String("cpu")) {
         const QString corePath = panelPath(index, QStringLiteral("core"));
         addSpin(form, QObject::tr("Core (-1 = all, 0 = CPU0, 1 = CPU1, …)"),

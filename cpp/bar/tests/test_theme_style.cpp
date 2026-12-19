@@ -890,6 +890,55 @@ void testChartTextOverlay() {
     for (qsizetype i = 0; i < graphs.size(); ++i)
         historyKept = historyKept && graphs[i]->sampleCount() == counts[i];
     check(historyKept, "restoring the overlay keeps chart history");
+
+    xerotop::Theme cornerTheme = theme;
+    cornerTheme.chartTextCorner = xerotop::OverlayTextCorner::TopLeft;
+    const xerotop::ApplyResult cornerResult = controller.apply(config, cornerTheme);
+    check(cornerResult.ok && cornerResult.needs.restyle && !cornerResult.needs.full,
+          "theme overlay-corner change is a restyle, not a rebuild");
+    bool allTopLeft = !overlayLabels().empty();
+    for (QLabel *label : overlayLabels()) {
+        auto *graph = qobject_cast<xerotop::Graph *>(label->parentWidget());
+        if (!graph) {
+            allTopLeft = false;
+            continue;
+        }
+        const QRect rect(label->mapTo(graph, QPoint(0, 0)), label->size());
+        allTopLeft = allTopLeft && rect.left() == 4 && rect.top() == 0;
+    }
+    check(allTopLeft, "the theme default moves every overlay reading to its chosen corner");
+    historyKept = true;
+    for (qsizetype i = 0; i < graphs.size(); ++i)
+        historyKept = historyKept && graphs[i]->sampleCount() == counts[i];
+    check(historyKept, "theme overlay-corner restyle keeps chart history");
+
+    xerotop::Config autoPanel = config;
+    autoPanel.panel[0].overlayTextCorner = xerotop::OverlayTextCorner::Auto;
+    const xerotop::ApplyResult overrideResult = controller.apply(autoPanel, cornerTheme);
+    check(overrideResult.ok && overrideResult.needs.restyle && !overrideResult.needs.full,
+          "panel overlay-corner override is a restyle, not a rebuild");
+    QLabel *cpuValue = nullptr;
+    for (QLabel *label : overlayLabels()) {
+        if (label->property("role").toString() == QLatin1String("value")) {
+            cpuValue = label;
+            break;
+        }
+    }
+    check(cpuValue != nullptr, "cpu reading is still over its chart");
+    if (cpuValue) {
+        auto *graph = qobject_cast<xerotop::Graph *>(cpuValue->parentWidget());
+        check(graph != nullptr, "cpu reading is parented by its chart");
+        if (graph) {
+            const QRect rect(cpuValue->mapTo(graph, QPoint(0, 0)), cpuValue->size());
+            check(rect.left() == 4 && rect.right() >= graph->width() - 6 &&
+                      rect.bottom() == graph->height() - 1,
+                  "panel auto override restores the historical bottom row");
+        }
+    }
+    historyKept = true;
+    for (qsizetype i = 0; i < graphs.size(); ++i)
+        historyKept = historyKept && graphs[i]->sampleCount() == counts[i];
+    check(historyKept, "panel overlay-corner restyle keeps chart history");
 }
 
 // Without the window background, so a translucent border keeps its own alpha.

@@ -28,6 +28,8 @@ struct Panel {
     std::function<void(bool)> setSmooth;
     /// Move secondary text in or out of the graph without rebuilding the panel.
     std::function<void(bool)> setTextOverlay;
+    /// Place an overlaid reading in a corner without rebuilding the panel.
+    std::function<void(OverlayTextCorner)> setTextOverlayCorner;
     /// Show or hide the CPU usage bar without rebuilding the panel.
     std::function<void(bool)> setBarVisible;
     /// Retune the optional GKrellM-style CPU bar timer/EMA in place.

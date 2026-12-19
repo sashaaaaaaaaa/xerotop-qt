@@ -476,6 +476,8 @@ Theme parseTheme(const toml::table &root, Diagnostics *diagnostics, bool strict)
     theme.chartText = r.string("chart_text", theme.chartText);
     theme.chartTextAlt = r.string("chart_text_alt", theme.chartTextAlt);
     theme.chartTextOverlay = r.optionalBool("chart_text_overlay");
+    theme.chartTextCorner =
+        r.optionalEnumeration<OverlayTextCorner>("chart_text_corner", overlayTextCornerFromToml);
     theme.panelBorderColor = r.string("panel_border_color", theme.panelBorderColor);
     theme.panelBorderOpacity =
         r.number("panel_border_opacity", theme.panelBorderOpacity);
@@ -746,6 +748,8 @@ toml::table toToml(const Theme &theme) {
         table.insert("chart_text_alt", theme.chartTextAlt);
     if (theme.chartTextOverlay)
         table.insert("chart_text_overlay", *theme.chartTextOverlay);
+    if (theme.chartTextCorner && *theme.chartTextCorner != OverlayTextCorner::Auto)
+        table.insert("chart_text_corner", std::string(tomlName(*theme.chartTextCorner)));
     if (!theme.panelBorderColor.empty()) {
         table.insert("panel_border_color", theme.panelBorderColor);
         table.insert("panel_border_opacity", theme.panelBorderOpacity);

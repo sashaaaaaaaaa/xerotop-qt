@@ -99,6 +99,11 @@ public:
     /// secondary reading moves back below the graph).
     void setOverlayWidget(QWidget *widget);
 
+    /// Select where an overlaid reading is placed. `Auto` keeps the historical
+    /// full-width bottom row and the reading's own alignment; explicit corners
+    /// use a compact row at that corner. History is never touched.
+    void setOverlayCorner(OverlayTextCorner corner);
+
     /// Number of samples currently held in the longest series (tests use this
     /// to prove that a layout change preserved graph history).
     std::size_t sampleCount() const;
@@ -169,6 +174,9 @@ private:
     std::optional<ThemeSurface> m_chartOutSurface;
     std::vector<GraphDataRole> m_dataRoles;
     QWidget *m_overlay = nullptr;
+    OverlayTextCorner m_overlayCorner = OverlayTextCorner::Auto;
+    /// Widget alignment before it became an overlay, restored on detach/auto.
+    Qt::Alignment m_overlayAlignment = Qt::AlignLeft | Qt::AlignVCenter;
     QTimer m_timer;
 };
 

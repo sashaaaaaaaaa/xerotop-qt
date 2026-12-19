@@ -82,8 +82,8 @@ edit. Use the lightest tier that does the job:
   (the click handlers read their command live) without a rebuild.
 - Threshold edits (`warn_above`, `alarm_above`, `warn_below`, `alarm_below`),
   `text_format`, `omit_nice` (while `cpu_stack` is on), theme scale/profile
-  edits, `graph_fixed_grids`, and `[bar] follow_theme_charts` use `restyle()`:
-  the live config reaches
+  edits, `graph_fixed_grids`, `chart_text_corner` / `overlay_text_corner`, and
+  `[bar] follow_theme_charts` use `restyle()`: the live config reaches
   panel update callbacks through `Panel::refreshConfig`, so no rebuild happens.
   Threshold checks run inside existing `panel.update` paths, with no new timer
   or sampler; the next sample recolours the reading/meter. Interval edits use
@@ -260,10 +260,18 @@ confirmation; embedded presets and system packs stay read-only.
 The Theme tab edits the active theme document live: font family/sizes, palette
 swatches, appearance metrics (padding/spacing, meter/chart height, grid
 lines/width, icon width, panel border), chart grid colour/opacity/line width/
-fill opacity, and meter style (including slider)/track/indicator. Each control writes through
-`themeDoc()` and `themeEdited()` (which marks `theme` dirty), so an edit applies
-through the normal `BarController` path; metric/surface-only changes use
-`restyle()` and keep graph history. Pack artwork itself stays read-only.
+fill opacity, the chart-text overlay default corner, and meter style (including
+slider)/track/indicator. Each control writes through `themeDoc()` and
+`themeEdited()` (which marks `theme` dirty), so an edit applies through the
+normal `BarController` path; metric/surface-only changes use `restyle()` and
+keep graph history. Pack artwork itself stays read-only.
+
+Overlaid readings keep their historical bottom-row placement unless a theme
+sets `chart_text_corner` or a panel sets `overlay_text_corner`. Values are
+`auto`, `top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center`
+and `bottom-right`; a panel override wins over the theme, and panel `"auto"`
+restores the historical layout even when the theme chose a corner. Unset keys
+are omitted, so existing themes/configs are unchanged.
 
 ### Importing krellix themes
 
