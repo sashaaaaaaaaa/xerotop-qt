@@ -25,7 +25,13 @@ interface. GPL-3.0-or-later.
   request (`QWindow::requestUpdate`), not by widget paints, which can run several
   times per compositor frame; one target is derived per frame from the newest
   pointer sample. The release commits the last motion target, because Wayland
-  button events repeat a stale surface-local position. Layer-shell-qt binds the
+  button events repeat a stale surface-local position. Even so, a surface-local
+  sample is not tied to a commit: the compositor may dispatch it against the
+  previous position, and on KWin the frame callback often fires inside the
+  compositor's apply delay (about one refresh), so the newest sample is stale
+  and the bar shakes. `XEROTOP_DRAG_TRACE=<file>` records a drag as CSV
+  (`cpp/bar/drag_trace.h`, off by default) and `tools/analyze_drag_trace.py`
+  summarises it, including how often the newest sample was stale. Layer-shell-qt binds the
   output only when it creates the surface, and the compositor closes that surface
   when an output disappears (DPMS/hotplug). An output change therefore queues a
   hide/show cycle to remap a fresh layer surface on the current target screen;

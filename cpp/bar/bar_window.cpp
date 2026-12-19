@@ -642,9 +642,12 @@ bool BarWindow::configureShell() {
     const bool unchanged = m_shellValid && !reattach && geometryUnchanged &&
                            margins == m_shellMargins;
     if (m_shellValid && !reattach && geometryUnchanged && margins != m_shellMargins) {
-        // Dragging/free-positioning only changes margins. Avoid reapplying the
-        // full layer-shell property set on every frame (expensive on themed
-        // bars) while still committing the new position.
+        // Dragging/free-positioning only changes margins. The other properties
+        // are unchanged and layer-shell-qt ignores a setter whose value did not
+        // change, so skipping them only avoids redundant calls. setMargins()
+        // sends set_margin but does not commit: the new position takes effect
+        // when Qt next paints and commits, which is why update() follows. That
+        // repaint and commit, not the setters, is the cost of a drag frame.
         shell->setMargins(margins);
         m_shellMargins = margins;
         if (m_dragging) {
