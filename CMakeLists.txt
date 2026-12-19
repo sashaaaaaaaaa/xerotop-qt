@@ -92,6 +92,14 @@ if(XEROTOP_BUILD_TESTS)
         XEROTOP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 
     add_test(NAME xerotop_common_tests COMMAND xerotop_common_tests)
+
+    # The drag-trace analyzer validates its own detector on synthetic traces.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME xerotop_drag_trace_analyzer
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/analyze_drag_trace.py" --selftest)
+    endif()
 endif()
 
 # ---- application -----------------------------------------------------------

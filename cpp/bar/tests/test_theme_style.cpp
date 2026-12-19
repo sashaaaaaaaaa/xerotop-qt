@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1364,6 +1366,103 @@ void testClockStylesheet() {
               std::string("clock colour stays off ") + role);
 }
 
+std::vector<std::vector<std::string>> readTraceRows(const std::filesystem::path &path) {
+    std::vector<std::vector<std::string>> rows;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::vector<std::string> fields;
+        std::stringstream stream(line);
+        std::string field;
+        while (std::getline(stream, field, ','))
+            fields.push_back(field);
+        rows.push_back(std::move(fields));
+    }
+    return rows;
+}
+
+// XEROTOP_DRAG_TRACE is read once per process, so main() sets it before the
+// first drag. This checks the recording's shape, not drag behaviour.
+void testDragTrace() {
+    const char *path = std::getenv("XEROTOP_DRAG_TRACE");
+    check(path && *path, "the drag trace path was set for this test run");
+    if (!path || !*path)
+        return;
+
+    xerotop::Config config = xerotop::defaultConfig();
+    config.panel.clear();
+    xerotop::PanelConfig panel = xerotop::defaultPanelConfig();
+    panel.kind = "cpu";
+    config.panel.push_back(panel);
+    config.bar.edge = xerotop::Edge::Top;
+    config.bar.floating = true;
+    config.bar.x = 10;
+    config.bar.y = 10;
+    xerotop::Theme theme = xerotop::defaultTheme();
+    xerotop::BarController controller(config, theme);
+    xerotop::BarWindow window(&controller);
+
+    const QPoint local(5, 5);
+    const QPoint global = window.mapToGlobal(local);
+    const QPoint delta(40, 25);
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(local), QPointF(global), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &press);
+    QMouseEvent move(QEvent::MouseMove, QPointF(local + delta), QPointF(global + delta),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &move);
+    window.dragPositionApplied();
+    QMouseEvent move2(QEvent::MouseMove, QPointF(local + delta + QPoint(3, 2)),
+                      QPointF(global + delta + QPoint(3, 2)), Qt::NoButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(&window, &move2);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(local + delta + QPoint(3, 2)),
+                        QPointF(global + delta + QPoint(3, 2)), Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    QApplication::sendEvent(&window, &release);
+
+    const auto rows = readTraceRows(path);
+    check(!rows.empty() && rows.front() ==
+              std::vector<std::string>{"t_us", "kind", "ev_ms", "lx", "ly", "cx", "cy", "ax",
+                                       "ay", "px", "py", "n"},
+          "the trace starts with its column header");
+    bool wellFormed = true;
+    long long lastTime = 0;
+    for (std::size_t i = 1; i < rows.size(); ++i) {
+        wellFormed = wellFormed && rows[i].size() == 12;
+        if (rows[i].size() == 12 && rows[i][1] != "paint") {
+            const long long time = std::stoll(rows[i][0]);
+            wellFormed = wellFormed && time >= lastTime;
+            lastTime = time;
+        }
+    }
+    check(wellFormed, "every trace row has 12 fields and non-paint rows are time-ordered");
+
+    // The last recorded drag is ours: press ... release. Margin and paint rows
+    // appear only with a live layer surface, so look at the four fixed kinds.
+    std::size_t lastPress = 0;
+    for (std::size_t i = 1; i < rows.size(); ++i) {
+        if (rows[i].size() == 12 && rows[i][1] == "press")
+            lastPress = i;
+    }
+    std::vector<std::vector<std::string>> kinds;
+    for (std::size_t i = lastPress; lastPress > 0 && i < rows.size(); ++i) {
+        const std::string &kind = rows[i].size() == 12 ? rows[i][1] : std::string();
+        if (kind == "press" || kind == "move" || kind == "frame" || kind == "release")
+            kinds.push_back(rows[i]);
+    }
+    check(kinds.size() == 5 && kinds[0][1] == "press" && kinds[1][1] == "move" &&
+              kinds[2][1] == "frame" && kinds[3][1] == "move" && kinds[4][1] == "release",
+          "the drag records press, move, frame, move, release in order");
+    if (kinds.size() == 5) {
+        check(kinds[0][3] == "5" && kinds[0][4] == "5", "press records the grab point");
+        check(kinds[1][3] == "45" && kinds[1][4] == "30", "move records the surface-local sample");
+        check(kinds[1][11] == "1" && kinds[2][11] == "1" && kinds[3][11] == "1",
+              "the sample counter resets after each frame");
+        check(kinds[3][3] == "48" && kinds[3][4] == "32", "the second sample is recorded too");
+    }
+}
+
 void testFloatingDrag() {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / "xerotop-qt-drag-test";
@@ -1658,6 +1757,13 @@ void testChartScaleLiveApply() {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
 
+    // Recorded once per process; see testDragTrace().
+    const std::filesystem::path tracePath =
+        std::filesystem::temp_directory_path() / "xerotop-qt-drag-trace-test.csv";
+    std::error_code traceError;
+    std::filesystem::remove(tracePath, traceError);
+    setenv("XEROTOP_DRAG_TRACE", tracePath.c_str(), 1);
+
     testGraphGrid();
     testGraphChartScale();
     testChartScaleLiveApply();
@@ -1679,6 +1785,7 @@ int main(int argc, char **argv) {
     testLiveRestyle();
     testAccentRestyle();
     testFloatingDrag();
+    testDragTrace();
 
     if (failures == 0)
         std::cout << "theme style tests passed\n";

@@ -20,6 +20,7 @@
 #include <QWindow>
 
 #include "chart_scale.h"
+#include "drag_trace.h"
 #include "panels/panel.h"
 #include "panels/panel_util.h"
 #include "platform/power.h"
@@ -646,8 +647,11 @@ bool BarWindow::configureShell() {
         // bars) while still committing the new position.
         shell->setMargins(margins);
         m_shellMargins = margins;
-        if (m_dragging)
+        if (m_dragging) {
             m_dragCommitted = m_dragPosition;
+            DragTrace::get().record("margin", 0, {}, m_dragCommitted, m_dragApplied, m_dragPosition,
+                                    0);
+        }
         update();
     } else if (!unchanged) {
         shell->setScope(QStringLiteral("xerotop-qt"));
@@ -673,8 +677,11 @@ bool BarWindow::configureShell() {
         m_shellScreen = screen;
         m_shellScreenGeneration = m_screenGeneration;
         m_forceShellReattach = false;
-        if (m_dragging)
+        if (m_dragging) {
             m_dragCommitted = m_dragPosition;
+            DragTrace::get().record("margin", 0, {}, m_dragCommitted, m_dragApplied, m_dragPosition,
+                                    0);
+        }
 
         // The output is chosen at surface creation, so a topology/geometry
         // change must remap the window, not just resend layer-shell state.
@@ -838,6 +845,11 @@ void BarWindow::dragPositionApplied() {
     // This frame presented the surface at the last requested position, so that
     // is where the compositor computes pointer coordinates from now on.
     m_dragApplied = m_dragCommitted;
+    DragTrace &trace = DragTrace::get();
+    if (trace.enabled()) {
+        trace.record("frame", 0, m_dragLocal, m_dragCommitted, m_dragApplied, m_dragPosition,
+                     trace.takeMoves());
+    }
     if (!m_dragDirty)
         return;
     m_dragDirty = false;
@@ -872,6 +884,11 @@ void BarWindow::mousePressEvent(QMouseEvent *event) {
         m_dragPosition = m_dragWindowStart;
         m_dragApplied = m_dragWindowStart;
         m_dragCommitted = m_dragWindowStart;
+        if (DragTrace::get().enabled()) {
+            DragTrace::get().takeMoves();
+            DragTrace::get().record("press", 0, m_dragGrab, m_dragCommitted, m_dragApplied,
+                                    m_dragPosition, 0);
+        }
         setCursor(Qt::ClosedHandCursor);
         event->accept();
         return;
@@ -890,6 +907,10 @@ void BarWindow::mouseMoveEvent(QMouseEvent *event) {
     // eventFilter() turns the latest sample into one target.
     m_dragLocal = event->position().toPoint();
     m_dragDirty = true;
+    if (DragTrace &trace = DragTrace::get(); trace.enabled()) {
+        trace.record("move", static_cast<unsigned long>(event->timestamp()), m_dragLocal,
+                     m_dragCommitted, m_dragApplied, m_dragPosition, trace.noteMove());
+    }
     // QWindow::requestUpdate is delivered on a compositor frame callback, so
     // the target is only recomputed once the previous margins have landed.
     if (QWindow *handle = windowHandle())
@@ -913,6 +934,11 @@ void BarWindow::mouseReleaseEvent(QMouseEvent *event) {
         const QSize size = m_dragSize.isEmpty() ? this->size() : m_dragSize;
         m_dragPosition =
             clampFloatingPosition(m_dragCommitted + m_dragLocal - m_dragGrab, size);
+    }
+    if (DragTrace &trace = DragTrace::get(); trace.enabled()) {
+        trace.record("release", 0, m_dragLocal, m_dragCommitted, m_dragApplied, m_dragPosition,
+                     0);
+        trace.flush();
     }
     m_dragging = false;
     if (m_dragPosition == m_dragWindowStart) {
@@ -940,6 +966,7 @@ bool BarWindow::eventFilter(QObject *watched, QEvent *event) {
 }
 
 void BarWindow::paintEvent(QPaintEvent *) {
+    const DragTrace::PaintScope paintTrace(m_dragging);
     const BarConfig &bar = m_controller->config().bar;
     const Theme &theme = m_controller->theme();
     QPainter painter(this);

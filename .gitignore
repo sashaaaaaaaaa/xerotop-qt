@@ -8,3 +8,6 @@ packaging/*/xerotop-qt/
 
 # CMake build trees
 /build/
+
+# Python bytecode from tools/
+__pycache__/
