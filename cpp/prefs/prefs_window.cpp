@@ -347,7 +347,19 @@ void PrefsWindow::applyNow() {
             m_themeText = themeText;
             m_dirty.clear();
             m_themeDirty = false;
-            setStatus(tr("Applied (revision %1)").arg(m_rev));
+            // Persist placement too: drags save it to disk directly, so a later
+            // dock/float Apply (without Save) must not leave a stale floating
+            // flag behind on disk.
+            const BarConfig &bar = m_controller->config().bar;
+            const SaveResult savedPlacement = saveBarPlacement(bar.floating, bar.x, bar.y);
+            // Keep the disk-change guard in sync with the placement-only write.
+            m_loadedStamp = fileStamp();
+            if (savedPlacement.ok)
+                setStatus(tr("Applied (revision %1)").arg(m_rev));
+            else
+                setStatus(tr("Applied (revision %1), but bar position was not saved: %2")
+                              .arg(m_rev)
+                              .arg(qs(savedPlacement.error)));
             return;
         }
 
