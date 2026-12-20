@@ -1700,9 +1700,55 @@ time_shadow_color = #666666
     CHECK(expandImported.notes.find("krell slider layout") != std::string::npos);
 
     // ---- floating placement ----------------------------------------------
-    // The bar owns its placement and persists a drag itself. Prefs rebases
-    // those keys, and a later Save adopts the bar's write instead of warning
-    // about an external change.
+    // An Apply that docks or floats the bar must persist that placement on its
+    // own; a later restart must not fall back to the old flag. No Save() and
+    // no direct saveBarPlacement() call here.
+    window.doc().setBool("bar.floating", true);
+    window.doc().setInt("bar.x", 77);
+    window.doc().setInt("bar.y", 33);
+    for (const char *path : {"bar.floating", "bar.x", "bar.y"})
+        window.markDirty(QString::fromUtf8(path));
+    window.applyNow();
+    CHECK(controller.config().bar.floating);
+    CHECK_EQ(controller.config().bar.x, 77);
+    CHECK_EQ(controller.config().bar.y, 33);
+    const std::string appliedPlacement = readFile(configPath());
+    CHECK(appliedPlacement.find("floating = true") != std::string::npos);
+    CHECK(appliedPlacement.find("x = 77") != std::string::npos);
+    CHECK(appliedPlacement.find("y = 33") != std::string::npos);
+
+    // An unrelated live apply must not churn the config or its backup: only
+    // placement changes need to reach disk here.
+    const std::string appliedBackup = readFile(backupPath());
+    window.doc().setInt("bar.thickness", 44);
+    window.markDirty(QStringLiteral("bar.thickness"));
+    window.applyNow();
+    CHECK_EQ(controller.config().bar.thickness, 44);
+    CHECK_EQ(readFile(configPath()), appliedPlacement);
+    CHECK_EQ(readFile(backupPath()), appliedBackup);
+
+    auto *general = window.findChild<GeneralPage *>();
+    CHECK(general != nullptr);
+    auto *floatingBox =
+        general ? general->findChild<QCheckBox *>(QStringLiteral("bar.floating")) : nullptr;
+    auto *freeX = general ? general->findChild<QSpinBox *>(QStringLiteral("bar.x")) : nullptr;
+    auto *freeY = general ? general->findChild<QSpinBox *>(QStringLiteral("bar.y")) : nullptr;
+    CHECK(floatingBox && floatingBox->isChecked());
+    CHECK(freeX && freeX->isEnabled() && freeX->value() == 77);
+    CHECK(freeY && freeY->isEnabled() && freeY->value() == 33);
+
+    // Turning free mode off persists the dock and disables the position fields.
+    if (floatingBox) {
+        floatingBox->setChecked(false);
+        window.applyNow();
+        CHECK(!controller.config().bar.floating);
+        CHECK(freeX && !freeX->isEnabled());
+        CHECK(freeY && !freeY->isEnabled());
+        CHECK(readFile(configPath()).find("floating = false") != std::string::npos);
+    }
+
+    // The bar can still own its placement: once it writes a drag, Prefs rebases
+    // those keys and a later Save adopts the file instead of warning.
     Config floating = controller.config();
     floating.bar.floating = true;
     floating.bar.x = 77;
@@ -1711,13 +1757,6 @@ time_shadow_color = #666666
     CHECK_EQ(window.doc().getBool("bar.floating", false), true);
     CHECK_EQ(window.doc().getInt("bar.x", 0), 77);
     CHECK_EQ(window.doc().getInt("bar.y", 0), 33);
-
-    auto *general = window.findChild<GeneralPage *>();
-    CHECK(general != nullptr);
-    auto *floatingBox =
-        general ? general->findChild<QCheckBox *>(QStringLiteral("bar.floating")) : nullptr;
-    auto *freeX = general ? general->findChild<QSpinBox *>(QStringLiteral("bar.x")) : nullptr;
-    auto *freeY = general ? general->findChild<QSpinBox *>(QStringLiteral("bar.y")) : nullptr;
     CHECK(floatingBox && floatingBox->isChecked());
     CHECK(freeX && freeX->isEnabled() && freeX->value() == 77);
     CHECK(freeY && freeY->isEnabled() && freeY->value() == 33);

@@ -340,6 +340,9 @@ void PrefsWindow::applyNow() {
         if (theme.assetDir.empty())
             theme.assetDir = resolveTheme(config.theme).assetDir;
 
+        // Compare against the controller's live state, not the config we are
+        // about to send: the latter already contains the edited placement.
+        const BarConfig beforePlacement = m_controller->config().bar;
         const ApplyResult result =
             m_controller->apply(std::move(config), std::move(theme), m_rev);
         if (result.ok) {
@@ -347,19 +350,34 @@ void PrefsWindow::applyNow() {
             m_themeText = themeText;
             m_dirty.clear();
             m_themeDirty = false;
-            // Persist placement too: drags save it to disk directly, so a later
-            // dock/float Apply (without Save) must not leave a stale floating
-            // flag behind on disk.
+            const QString applied = tr("Applied (revision %1)").arg(m_rev);
             const BarConfig &bar = m_controller->config().bar;
+            // Drags save placement to disk directly, so a dock/float Apply
+            // without Save must not leave a stale floating flag behind. Only
+            // write when this apply actually moved or docked the bar; every
+            // successful Apply otherwise created a config backup for nothing.
+            const bool placementChanged = bar.floating != beforePlacement.floating ||
+                                          bar.x != beforePlacement.x ||
+                                          bar.y != beforePlacement.y;
+            if (!placementChanged) {
+                setStatus(applied);
+                return;
+            }
             const SaveResult savedPlacement = saveBarPlacement(bar.floating, bar.x, bar.y);
-            // Keep the disk-change guard in sync with the placement-only write.
-            m_loadedStamp = fileStamp();
-            if (savedPlacement.ok)
-                setStatus(tr("Applied (revision %1)").arg(m_rev));
-            else
+            if (savedPlacement.ok) {
+                // Adopt the placement-only write as the new baseline, not just
+                // its stamp: a later Save merges from this exact disk text.
+                QFile file(qs(configFilePath()));
+                if (file.open(QIODevice::ReadOnly)) {
+                    m_originalText = QString::fromUtf8(file.readAll());
+                    m_loadedStamp = fileStamp();
+                }
+                setStatus(applied);
+            } else {
                 setStatus(tr("Applied (revision %1), but bar position was not saved: %2")
                               .arg(m_rev)
                               .arg(qs(savedPlacement.error)));
+            }
             return;
         }
 
