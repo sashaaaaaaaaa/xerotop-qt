@@ -255,7 +255,7 @@ type = "cpu"
 text_format = "$T $u/$s/$n"   # GKrellM-style reading; unset = current text
 bar_interval = 0.1            # update the krell independently of the chart
 bar_ema_period = 3            # 2/(period+1) smoothing; 0/1 = raw
-cpu_stack = true              # three-series user/sys/nice aggregate chart
+cpu_stack = true              # three-series user/sys/nice CPU chart
 omit_nice = true              # exclude nice from the reading/bar total
 warn_above = 80               # optional alert limits
 alarm_above = 95
@@ -270,10 +270,10 @@ read/write bytes/s) and `$1/$5/$15` (uptime loads). Unknown tokens are kept
 literally; `$$` emits a literal dollar.
 
 `bar_interval`/`bar_ema_period` drive the GKrellM-style fast krell; without
-`bar_interval` no extra timer exists. `cpu_stack` only changes the aggregate
-CPU panel (`core < 0`) and turns on lazy user/sys/nice sampling; toggling it is
-a full rebuild and resets that chart's history. `omit_nice` only affects that
-stacked reading/bar and applies in place.
+`bar_interval` no extra timer exists. `cpu_stack` works on both the aggregate
+CPU panel (`core < 0`) and per-core CPU panels, and turns on lazy user/sys/nice
+sampling for that target; toggling it is a full rebuild and resets that chart's
+history. `omit_nice` only affects that stacked reading/bar and applies in place.
 
 Thresholds are panel-wide. High limits fire at or above the value, low limits
 at or below it; alarm wins over warning, and warning/alarm use the theme's

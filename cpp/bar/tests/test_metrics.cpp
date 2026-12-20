@@ -80,6 +80,46 @@ int main() {
     check(std::isfinite(bd.total) && bd.total >= 0.0 && bd.total <= 100.0, "cpu times total in range");
     check(bd.total <= bd.user + bd.sys + bd.nice + 0.001, "cpu times total consistent");
 
+    // The same split sampler can target one core, using the same index as the
+    // per-core busy chart. No niced time means no nice share (no fake band).
+    CpuTimes coreTimes(0);
+    const CpuBreakdown coreBd = coreTimes.sample();
+    check(std::isfinite(coreBd.user) && coreBd.user >= 0.0 && coreBd.user <= 100.0,
+          "per-core cpu times user in range");
+    check(std::isfinite(coreBd.sys) && coreBd.sys >= 0.0 && coreBd.sys <= 100.0,
+          "per-core cpu times sys in range");
+    check(std::isfinite(coreBd.nice) && coreBd.nice >= 0.0 && coreBd.nice <= 100.0,
+          "per-core cpu times nice in range");
+    check(coreBd.total <= coreBd.user + coreBd.sys + coreBd.nice + 0.001,
+          "per-core cpu times total consistent");
+
+    const std::string stat =
+        "cpu  1000 100 200 5000 50 10 0 0 0 0\n"
+        "cpu0 500 60 120 2500 20 5 0 0 0 0\n"
+        "cpu1 500 40 80 2500 30 5 0 0 0 0\n";
+    const CpuTicks aggregate = cpuTicksFromStat(stat, -1);
+    check(aggregate.user == 1000 && aggregate.nice == 100 && aggregate.system == 200 &&
+              aggregate.idleAll == 5050 && aggregate.total == 6360,
+          "aggregate cpu line is selected for core -1");
+    const CpuTicks second = cpuTicksFromStat(stat, 1);
+    check(second.user == 500 && second.nice == 40 && second.system == 80 &&
+              second.idleAll == 2530 && second.total == 3155,
+          "per-core tick line is selected by index");
+    check(cpuTicksFromStat(stat, 9).total == 0, "missing core produces zero ticks");
+
+    const CpuTicks prevTicks{100, 10, 20, 900, 1030};
+    const CpuTicks curTicks{120, 15, 30, 930, 1095};
+    const CpuBreakdown split = cpuBreakdown(prevTicks, curTicks);
+    check(std::abs(split.user - 20.0 / 65.0 * 100.0) < 1e-9,
+          "synthetic user ticks split exactly");
+    check(std::abs(split.nice - 5.0 / 65.0 * 100.0) < 1e-9,
+          "synthetic nice ticks split exactly");
+    check(split.sys > 0.0 && split.total <= split.user + split.sys + split.nice + 1e-9,
+          "synthetic sys absorbs the remaining busy ticks");
+    const CpuTicks noNiceCur{200, 10, 120, 940, 1270};
+    check(cpuBreakdown(prevTicks, noNiceCur).nice == 0.0,
+          "zero nice ticks produce no nice share");
+
     // Memory and load are always available on Linux.
     const MemoryDetail memory = memoryDetail();
     check(memory.usedPercent >= 0.0 && memory.usedPercent <= 100.0, "mem used within 0..100");

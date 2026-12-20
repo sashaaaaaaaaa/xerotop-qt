@@ -56,30 +56,37 @@ struct CpuBreakdown {
     double total = 0.0; // busy percent (matches CpuCores aggregate definition)
 };
 
-/// Aggregate CPU busy split (user/sys/nice) from the `cpu` line of /proc/stat.
+/// Raw jiffies from one `cpu`/`cpuN` line of /proc/stat.
+struct CpuTicks {
+    std::uint64_t user = 0;
+    std::uint64_t nice = 0;
+    std::uint64_t system = 0;
+    std::uint64_t idleAll = 0; // idle + iowait
+    std::uint64_t total = 0;
+};
+
+/// Parse a single /proc/stat CPU line. Other lines produce an empty optional.
+std::optional<CpuTicks> parseCpuTicks(const std::string &line);
+
+/// Select the aggregate `cpu` line when `core` is negative, otherwise the
+/// `core`-th `cpuN` line in /proc/stat order (the same mapping CpuCores uses).
+CpuTicks cpuTicksFromStat(const std::string &text, int core);
+
+/// Split two tick snapshots into GKrellM-style user/sys/nice percentages.
+CpuBreakdown cpuBreakdown(const CpuTicks &previous, const CpuTicks &current);
+
+/// CPU busy split (user/sys/nice) for the aggregate line or one core.
 /// Created only when cpu_stack is enabled.
 class CpuTimes {
 public:
-    CpuTimes();
+    explicit CpuTimes(int core = -1);
 
     /// Percent of total CPU time per class since the previous call.
     CpuBreakdown sample();
 
 private:
-    std::uint64_t m_prevUser = 0;
-    std::uint64_t m_prevNice = 0;
-    std::uint64_t m_prevSystem = 0;
-    std::uint64_t m_prevIdleAll = 0;
-    std::uint64_t m_prevTotal = 0;
-
-    struct Raw {
-        std::uint64_t user = 0;
-        std::uint64_t nice = 0;
-        std::uint64_t system = 0;
-        std::uint64_t idleAll = 0; // idle + iowait
-        std::uint64_t total = 0;
-    };
-    static Raw raw();
+    int m_core = -1;
+    CpuTicks m_prev;
 };
 
 struct KeyboardLed {

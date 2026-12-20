@@ -852,23 +852,28 @@ void testStackedCpuChart() {
     check(bottom.red() > 200 && bottom.green() < 40 && bottom.blue() < 40,
           "user is the bottom stacked band");
 
-    xerotop::Config config = xerotop::defaultConfig();
-    config.panel.clear();
-    xerotop::PanelConfig cpu = xerotop::defaultPanelConfig();
-    cpu.kind = "cpu";
-    cpu.core = -1;
-    cpu.cpuStack = true;
-    cpu.graph = true;
-    config.panel.push_back(cpu);
+    const auto stackedForCore = [](int core) {
+        xerotop::Config config = xerotop::defaultConfig();
+        config.panel.clear();
+        xerotop::PanelConfig cpu = xerotop::defaultPanelConfig();
+        cpu.kind = "cpu";
+        cpu.core = core;
+        cpu.cpuStack = true;
+        cpu.graph = true;
+        config.panel.push_back(cpu);
 
-    xerotop::BarController controller(config, xerotop::defaultTheme());
-    xerotop::BarWindow window(&controller);
-    const auto graphs = window.findChildren<xerotop::Graph *>();
-    bool wired = graphs.size() == 1;
-    for (xerotop::Graph *built : graphs)
-        wired = wired && built->property("colorRole").toString() == QLatin1String("stack_cpu") &&
-                built->stacked();
-    check(wired, "aggregate cpu_stack builds a stacked three-series chart");
+        xerotop::BarController controller(config, xerotop::defaultTheme());
+        xerotop::BarWindow window(&controller);
+        const auto graphs = window.findChildren<xerotop::Graph *>();
+        bool wired = graphs.size() == 1;
+        for (xerotop::Graph *built : graphs)
+            wired = wired &&
+                    built->property("colorRole").toString() == QLatin1String("stack_cpu") &&
+                    built->stacked();
+        return wired;
+    };
+    check(stackedForCore(-1), "aggregate cpu_stack builds a stacked three-series chart");
+    check(stackedForCore(0), "per-core cpu_stack builds a stacked three-series chart");
 }
 
 void testChartTextOverlay() {

@@ -673,9 +673,9 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
                                         window->markDirty(QStringLiteral("panel"));
                                     });
         stackCheck->setToolTip(QObject::tr(
-            "GKrellM-style stacked CPU chart for the aggregate CPU panel. "
-            "Changing this rebuilds the panel and resets its graph history. "
-            "Default off keeps the current single-series CPU chart."));
+            "GKrellM-style stacked user/sys/nice CPU chart. Works for the aggregate panel "
+            "and for a specific CPU core. Changing this rebuilds the panel and resets its "
+            "graph history. Default off keeps the current single-series CPU chart."));
 
         const QString omitNicePath = panelPath(index, QStringLiteral("omit_nice"));
         auto *omitNiceCheck = addCheck(form, QObject::tr("Omit nice from CPU total"),

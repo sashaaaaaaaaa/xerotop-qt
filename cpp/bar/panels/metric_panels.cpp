@@ -331,7 +331,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     addHeadingIcon(row, config, context);
     layout->addWidget(row);
 
-    const bool cpuStack = config.core < 0 && config.cpuStack.value_or(false);
+    const bool cpuStack = config.cpuStack.value_or(false);
     Graph *graph = nullptr;
     if (config.graph) {
         if (cpuStack) {
@@ -394,7 +394,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     auto cores = std::make_shared<std::optional<metrics::CpuCores>>();
     auto times = std::make_shared<std::optional<metrics::CpuTimes>>();
     if (cpuStack)
-        times->emplace();
+        times->emplace(config.core);
     else
         cores->emplace();
     const int target = config.core;
@@ -436,7 +436,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
     auto fastCores = std::make_shared<std::optional<metrics::CpuCores>>();
     auto fastTimes = std::make_shared<std::optional<metrics::CpuTimes>>();
     if (cpuStack)
-        fastTimes->emplace();
+        fastTimes->emplace(config.core);
     auto smoother = std::make_shared<metrics::KrellSmoother>(3);
     auto *barTimer = new QTimer(root);
     barTimer->setTimerType(Qt::CoarseTimer);
@@ -458,7 +458,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
         double busy = 0.0;
         if (cpuStack) {
             if (!*fastTimes)
-                fastTimes->emplace();
+                fastTimes->emplace(target);
             const auto bd = (*fastTimes)->sample();
             busy = bd.user + bd.sys + ((live->omitNice.value_or(false)) ? 0.0 : bd.nice);
         } else {
@@ -482,14 +482,14 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
             barTimer->stop();
             fastCores->reset(); // don't carry a stale delta across a long pause
             if (*fastTimes)
-                fastTimes->emplace();
+                fastTimes->emplace(target);
             smoother->reset();
             return;
         }
         if (!barTimer->isActive()) {
             fastCores->reset();
             if (*fastTimes)
-                fastTimes->emplace();
+                fastTimes->emplace(target);
             smoother->reset();
         }
         const double seconds = cadence->interval * (onBattery() ? powerMultiplier : 1.0);
@@ -508,7 +508,7 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
         double busy = 0.0;
         if (cpuStack) {
             if (!*times)
-                times->emplace();
+                times->emplace(target);
             bd = (*times)->sample();
             fmt.userPercent = bd.user;
             fmt.sysPercent = bd.sys;
