@@ -295,7 +295,8 @@ std::string_view tomlName(NetLedMode value) {
     switch (value) {
     case NetLedMode::Auto: return "auto";
     case NetLedMode::Off: return "off";
-    case NetLedMode::Painted: return "painted";
+    case NetLedMode::Dots: return "dots";
+    case NetLedMode::Rect: return "rect";
     }
     return "auto";
 }
@@ -390,7 +391,8 @@ std::optional<OverlayTextCorner> overlayTextCornerFromToml(std::string_view text
 std::optional<NetLedMode> netLedModeFromToml(std::string_view text) {
     if (text == "auto") return NetLedMode::Auto;
     if (text == "off") return NetLedMode::Off;
-    if (text == "painted") return NetLedMode::Painted;
+    if (text == "dots" || text == "painted") return NetLedMode::Dots;
+    if (text == "rect") return NetLedMode::Rect;
     return std::nullopt;
 }
 
@@ -947,7 +949,7 @@ graph = true
 type = "net"
 interval = 1
 graph = true
-# net_leds = "painted"  # auto (image decal, default) | off | painted (palette dots)
+# net_leds = "dots"     # auto (image decal, default) | off | dots | rect
 # overlay_text_corner = "bottom-right"  # inherited from the theme when unset
 
 [[panel]]

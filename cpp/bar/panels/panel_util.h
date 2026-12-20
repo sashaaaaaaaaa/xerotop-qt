@@ -77,7 +77,7 @@ private:
 
 /// One net RX/TX activity indicator.
 /// `auto` paints a four-frame GKrellM decal sprite when the theme provides one.
-/// `painted` draws small palette lamps (cyan/amber, muted when idle) so the
+/// `dots`/`rect` draw small palette lamps (cyan/amber, muted when idle) so the
 /// indicator works without image artwork. `off` hides it.
 /// `transmit` selects tx instead of rx. The widget is placed from the theme's
 /// `rx_led_*` / `tx_led_*` metrics and follows its parent panel's size.
@@ -99,7 +99,8 @@ protected:
 private:
     void place();
     void refresh();
-    bool hasImage() const;
+    bool usesImage() const;
+    bool painted() const;
     QColor activeColor() const;
     QColor inactiveColor() const;
 

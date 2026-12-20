@@ -315,12 +315,27 @@ void testOverlayTextCorner() {
 
 void testNetLedModeConfig() {
     Diagnostics diagnostics;
-    const Config config = parseConfigText(
+    Config config = parseConfigText(
+        "[[panel]]\ntype = \"net\"\nnet_leds = \"dots\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.panel.size(), std::size_t{1});
+    CHECK_EQ(config.panel[0].netLeds, std::optional<NetLedMode>(NetLedMode::Dots));
+    CHECK(toTomlText(config).find("net_leds = 'dots'") != std::string::npos);
+
+    diagnostics = Diagnostics{};
+    Config rect = parseConfigText(
+        "[[panel]]\ntype = \"net\"\nnet_leds = \"rect\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(rect.panel.size(), std::size_t{1});
+    CHECK_EQ(rect.panel[0].netLeds, std::optional<NetLedMode>(NetLedMode::Rect));
+
+    // Backward compat: old "painted" value maps to dots.
+    diagnostics = Diagnostics{};
+    Config legacy = parseConfigText(
         "[[panel]]\ntype = \"net\"\nnet_leds = \"painted\"\n", &diagnostics, true);
     CHECK(diagnostics.ok());
-    CHECK_EQ(config.panel.size(), std::size_t(1));
-    CHECK_EQ(config.panel[0].netLeds, std::optional<NetLedMode>(NetLedMode::Painted));
-    CHECK(toTomlText(config).find("net_leds = 'painted'") != std::string::npos);
+    CHECK_EQ(legacy.panel.size(), std::size_t{1});
+    CHECK_EQ(legacy.panel[0].netLeds, std::optional<NetLedMode>(NetLedMode::Dots));
 
     diagnostics = Diagnostics{};
     const Config off = parseConfigText(
@@ -1397,7 +1412,8 @@ void testTierClassification() {
     // Moving secondary text in or out of the graph is applied in place.
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[0].overlayText = true; }),
              (Needs{.restyle = true}));
-    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[3].netLeds = NetLedMode::Painted; }),
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[3].netLeds = NetLedMode::Dots; }),
+
              (Needs{.restyle = true}));
     CHECK_EQ(classify([](Config &c, Theme &) {
                  c.panel[0].overlayText = true;

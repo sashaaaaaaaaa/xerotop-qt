@@ -1398,7 +1398,7 @@ void testNetLeds() {
     check(rx.pos() == QPoint(10, 6), "a theme restyle repositions the LED in place");
     check(pixel(render(panel), 11, 7).green() == 255, "reposition keeps the lit frame");
 
-    // Painted mode draws palette lamps without artwork and can be forced even
+    // Dots mode draws palette lamps without artwork and can be forced even
     // when a theme supplies a decal.
     xerotop::Theme plain = xerotop::defaultTheme();
     xerotop::ThemeAssets plainAssets;
@@ -1407,18 +1407,23 @@ void testNetLeds() {
     plainPanel.resize(60, 30);
     xerotop::NetLedIndicator paintedRx(false, &plainPanel);
     paintedRx.setTheme(plain, &plainAssets);
-    paintedRx.setMode(xerotop::NetLedMode::Painted);
-    check(!paintedRx.isHidden(), "painted mode shows LEDs without image artwork");
-    check(paintedRx.size() == QSize(6, 6), "painted LEDs use the compact lamp size");
+    paintedRx.setMode(xerotop::NetLedMode::Dots);
+    check(!paintedRx.isHidden(), "dots mode shows LEDs without image artwork");
+    check(paintedRx.size() == QSize(6, 6), "dot LEDs use the compact lamp size");
     paintedRx.setActive(true);
     const QColor painted = pixel(render(plainPanel), paintedRx.x() + 3, paintedRx.y() + 3);
     check(painted.blue() > painted.red() && painted.blue() > 80,
-          "active painted RX LED uses the cyan palette colour");
+          "active dot RX LED uses the cyan palette colour");
 
-    rx.setMode(xerotop::NetLedMode::Painted);
+    xerotop::NetLedIndicator rectRx(false, &plainPanel);
+    rectRx.setTheme(plain, &plainAssets);
+    rectRx.setMode(xerotop::NetLedMode::Rect);
+    check(rectRx.size() == QSize(8, 4), "rect LEDs use a rectangular lamp size");
+
+    rx.setMode(xerotop::NetLedMode::Dots);
     const QColor paintedOverSprite = pixel(render(panel), rx.x() + 3, rx.y() + 3);
     check(paintedOverSprite.blue() > paintedOverSprite.green(),
-          "painted mode overrides a theme decal sprite");
+          "dots mode overrides a theme decal sprite");
 
     rx.setMode(xerotop::NetLedMode::Off);
     check(rx.isHidden(), "off mode hides the LED even when artwork exists");

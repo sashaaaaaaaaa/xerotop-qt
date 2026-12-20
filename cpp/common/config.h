@@ -38,9 +38,10 @@ enum class OverlayTextCorner {
 };
 /// How a net panel shows RX/TX activity indicators.
 enum class NetLedMode {
-    Auto,    // image decal when the theme provides one
-    Off,     // never show indicators
-    Painted, // palette-drawn lamps (no image required)
+    Auto, // image decal when the theme provides one
+    Off,  // never show indicators
+    Dots, // palette-drawn round lamps (no image required)
+    Rect, // palette-drawn rectangular lamps (no image required)
 };
 enum class Align { Start, Center, End };
 enum class Layer { Background, Bottom, Top, Overlay };

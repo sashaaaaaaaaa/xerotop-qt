@@ -132,7 +132,8 @@ tx_led_y = 6
 
 The `*_led_*` keys position the net RX/TX indicators. They are used by the
 GKrellM `[surfaces.net_leds]` decal and also by a net panel configured with
-`net_leds = "painted"` (which draws small palette lamps instead of an image).
+`net_leds = "dots"` / `"rect"` (which draw small palette lamps instead of an
+image).
 They use GKrellM's defaults and need not be written otherwise.
 
 A non-zero `[bar] meter_thickness` still wins over `meter_height`. A per-panel `graph_height` wins over `[graph_defaults].graph_height`; if neither is set,

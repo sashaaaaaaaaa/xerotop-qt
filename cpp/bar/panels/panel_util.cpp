@@ -168,21 +168,28 @@ void NetLedIndicator::setActive(bool active) {
     update();
 }
 
+bool NetLedIndicator::usesImage() const {
+    return m_assets && m_surface && !m_assets->imageSize(*m_surface).isEmpty();
+}
+
+bool NetLedIndicator::painted() const {
+    return m_mode == NetLedMode::Dots || m_mode == NetLedMode::Rect;
+}
+
 void NetLedIndicator::refresh() {
-    const bool image = m_assets && m_surface && !m_assets->imageSize(*m_surface).isEmpty();
-    const bool painted = m_mode == NetLedMode::Painted;
-    const bool visible = m_mode != NetLedMode::Off && (painted || (m_mode == NetLedMode::Auto && image));
+    const bool image = usesImage();
+    const bool visible = m_mode != NetLedMode::Off && (painted() || (m_mode == NetLedMode::Auto && image));
     int width = 1;
     int height = 1;
-    if (visible && !painted) {
+    if (visible && !painted()) {
         const QSize source = m_assets->imageSize(*m_surface);
         const int frames = std::max(1, m_surface->frames);
         width = std::max(1, source.width());
         height = std::max(1, source.height() / frames);
     } else if (visible) {
-        // Small, unobtrusive lamps; metrics still control placement.
-        width = 6;
-        height = 6;
+        // Small, unobtrusive lamps. Rectangles are slightly wider for readability.
+        width = (m_mode == NetLedMode::Rect) ? 8 : 6;
+        height = (m_mode == NetLedMode::Rect) ? 4 : 6;
     }
     setFixedSize(width, height);
     setVisible(visible);
@@ -206,13 +213,12 @@ void NetLedIndicator::paintEvent(QPaintEvent *) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    const bool image = m_assets && m_surface && !m_assets->imageSize(*m_surface).isEmpty();
-    if (m_mode != NetLedMode::Painted && image) {
+    if (m_mode != NetLedMode::Dots && m_mode != NetLedMode::Rect && usesImage()) {
         const int frame = m_transmit ? (m_active ? 3 : 2) : (m_active ? 1 : 0);
         m_assets->paintFrame(painter, rect(), *m_surface, frame);
         return;
     }
-    if (m_mode != NetLedMode::Painted)
+    if (!painted())
         return;
 
     const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
@@ -227,18 +233,41 @@ void NetLedIndicator::paintEvent(QPaintEvent *) {
 
     painter.setPen(QColor(0, 0, 0, m_active ? 90 : 60));
     painter.setBrush(glow);
-    painter.drawEllipse(box);
+    if (m_mode == NetLedMode::Rect)
+        painter.drawRoundedRect(box, 1.0, 1.0);
+    else
+        painter.drawEllipse(box);
 }
 
 void NetLedIndicator::place() {
     QWidget *panel = parentWidget();
     if (!panel)
         return;
-    const int x = m_x < 0 ? panel->width() - width() + m_x : m_x;
-    const int y = std::clamp(m_y, 0, std::max(0, panel->height() - height()));
+    int x = 0;
+    int y = 0;
+    if (painted()) {
+        // Keep painted lamps out of heading/value text: place them near the left
+        // side, below the heading row, where the graph area begins.
+        const int gap = 3;
+        const int left = 6;
+        y = 18;
+        if (m_transmit)
+            x = left + width() + gap;
+        else
+            x = left;
+        // If the panel is very short, keep them inside.
+        y = std::clamp(y, 0, std::max(0, panel->height() - height()));
+    } else {
+        x = m_x < 0 ? panel->width() - width() + m_x : m_x;
+        y = std::clamp(m_y, 0, std::max(0, panel->height() - height()));
+    }
     move(x, y);
-    // GKrellM stencils LEDs onto the panel background behind the text.
-    lower();
+    // Image decals are background art; keep them behind text. Painted lamps are
+    // placed away from text but should remain visible above graph content.
+    if (painted())
+        raise();
+    else
+        lower();
 }
 
 PanelFrame::PanelFrame(QWidget *parent) : QWidget(parent) {}
