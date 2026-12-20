@@ -38,19 +38,28 @@ int main(int argc, char **argv) {
     const QCommandLineOption prefsOption(QStringLiteral("prefs"),
                                          QStringLiteral("Open the preferences window."));
     parser.addOption(prefsOption);
+    const QCommandLineOption quitOption(
+        QStringLiteral("quit"),
+        QStringLiteral("Ask the running instance to quit gracefully and save placement."));
+    parser.addOption(quitOption);
     parser.process(app);
 
     const bool wantPrefs = parser.isSet(prefsOption);
+    const bool wantQuit = parser.isSet(quitOption);
 
     SingleInstance instance(defaultInstanceName());
     if (!instance.tryAcquire()) {
-        if (!instance.sendToRunning(wantPrefs ? QStringLiteral("prefs")
-                                              : QStringLiteral("activate"))) {
+        const QString message = wantQuit ? QStringLiteral("quit")
+                                         : wantPrefs ? QStringLiteral("prefs")
+                                                     : QStringLiteral("activate");
+        if (!instance.sendToRunning(message) && !wantQuit) {
             std::cerr << "xerotop-qt: another instance appears to be running but did not "
                          "accept the activation request\n";
         }
         return 0;
     }
+    if (wantQuit)
+        return 0;
 
     if (importLegacyConfig())
         std::cerr << "xerotop-qt: imported ~/.config/xerotop into ~/.config/xerotop-qt\n";
@@ -106,10 +115,14 @@ int main(int argc, char **argv) {
 
     QObject::connect(&bar, &BarWindow::preferencesRequested, &app, openPreferences);
     QObject::connect(&bar, &BarWindow::quitRequested, &app, &QApplication::quit);
+    // A graceful quit is the last chance to persist the live floating state.
+    QObject::connect(&app, &QApplication::aboutToQuit, &bar, &BarWindow::persistPlacement);
     QObject::connect(
         &instance, &SingleInstance::messageReceived, &app, [&](const QString &message) {
             if (message == QLatin1String("prefs"))
                 openPreferences();
+            else if (message == QLatin1String("quit"))
+                emit bar.quitRequested();
             // "activate": the bar is already visible; nothing else to do.
         });
 

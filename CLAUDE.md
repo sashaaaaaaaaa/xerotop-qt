@@ -65,10 +65,11 @@ interface. GPL-3.0-or-later.
 - `make install` goes through CMake (`DESTDIR`/`PREFIX` aware): binary, both
   desktop entries, icon and license. `make link` symlinks the dev binary into
   `~/.local/bin` so a rebuild updates `xerotop-qt`.
-- To restart the running bar: `pkill xerotop-qt && setsid -f xerotop-qt
-  >/dev/null 2>&1`.
-- A second `xerotop-qt` (or `--prefs`) sends an activation message over the
-  single-instance socket; it does not spawn a second bar or process.
+- To restart the running bar: `xerotop-qt --quit && setsid -f xerotop-qt
+  >/dev/null 2>&1`. The quit message lets the bar persist its final floating
+  placement before exit; `make restart` uses it with a `pkill` fallback.
+- A second `xerotop-qt` (or `--prefs`/`--quit`) sends an activation message over
+  the single-instance socket; it does not spawn a second bar or process.
 
 ## Live-apply tiers (preserve graph history!)
 

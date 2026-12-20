@@ -27,8 +27,15 @@ run: qt
 
 # Rebuild and hot-swap the running bar.
 restart: qt
-	-pkill -x xerotop-qt
-	@sleep 0.4
+	@$(BIN) --quit >/dev/null 2>&1 || true
+	@for i in 1 2 3 4 5 6 7 8 9 10; do \
+		pgrep -x xerotop-qt >/dev/null 2>&1 || break; \
+		sleep 0.1; \
+	done
+	@if pgrep -x xerotop-qt >/dev/null 2>&1; then \
+		pkill -x xerotop-qt; \
+		sleep 0.2; \
+	fi
 	setsid ./$(BIN) >/dev/null 2>&1 < /dev/null &
 	@echo "xerotop-qt restarted"
 

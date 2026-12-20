@@ -52,6 +52,13 @@ void check(bool condition, const std::string &what) {
     }
 }
 
+std::string readTextFile(const std::filesystem::path &path) {
+    std::ifstream input(path, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    return buffer.str();
+}
+
 QImage render(QWidget &widget) {
     QImage image(std::max(1, widget.width()), std::max(1, widget.height()),
                  QImage::Format_ARGB32_Premultiplied);
@@ -1731,6 +1738,34 @@ void testFloatingDrag() {
     QApplication::sendEvent(&window, &staleRelease);
     check(controller.config().bar.x == staleStart.x() + staleTravel.x(),
           "a stale release coordinate does not shift the dropped bar");
+
+    // A quit-time persist writes whatever live placement the bar exits with,
+    // but never rewrites config when the last drag/toggle already saved it.
+    const std::filesystem::path configFile = root / "xerotop-qt" / "config.toml";
+    const std::filesystem::path backupFile = root / "xerotop-qt" / "config.toml.bak";
+    const std::string dragged = readTextFile(configFile);
+    const std::string draggedBackup = readTextFile(backupFile);
+    check(dragged.find("floating = true") != std::string::npos,
+          "drag leaves floating mode on disk");
+    window.persistPlacement();
+    check(readTextFile(configFile) == dragged,
+          "persisting unchanged placement leaves config alone");
+    check(readTextFile(backupFile) == draggedBackup,
+          "persisting unchanged placement leaves the backup alone");
+
+    xerotop::Config docked = controller.config();
+    docked.bar.floating = false;
+    check(controller.apply(std::move(docked), controller.theme()).ok, "dock applies live");
+    window.persistPlacement();
+    xerotop::Diagnostics diskDiag;
+    const xerotop::Config disk =
+        xerotop::parseConfigText(readTextFile(configFile), &diskDiag, true);
+    check(diskDiag.ok(), "persisted docked placement parses strictly");
+    check(!disk.bar.floating, "quit-time persist writes docked state");
+    check(disk.bar.x == controller.config().bar.x && disk.bar.y == controller.config().bar.y,
+          "quit-time persist keeps the last floating coordinates");
+    check(readTextFile(backupFile) != draggedBackup,
+          "persisting changed placement refreshes the backup");
 
     if (oldXdg.empty())
         unsetenv("XDG_CONFIG_HOME");

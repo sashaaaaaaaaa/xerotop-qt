@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 
 #include <LayerShellQt/window.h>
 
@@ -23,6 +26,7 @@
 #include <qguiapplication_platform.h>
 
 #include "chart_scale.h"
+#include "config.h"
 #include "drag_trace.h"
 #include "floating_drag.h"
 #include "panels/panel.h"
@@ -516,8 +520,25 @@ bool BarWindow::interactiveAt(const QPoint &pos) const {
     return false;
 }
 
-void BarWindow::savePlacement() {
+void BarWindow::persistPlacement() {
     const BarConfig &bar = m_controller->config().bar;
+
+    // Avoid rewriting config (and its backup) on every quit when the bar has
+    // not moved since the last drag/toggle/Apply already saved it.
+    std::error_code error;
+    if (std::filesystem::exists(configPath(), error)) {
+        std::ifstream input(configPath(), std::ios::binary);
+        if (input) {
+            std::ostringstream buffer;
+            buffer << input.rdbuf();
+            Diagnostics diagnostics;
+            const Config onDisk = parseConfigText(buffer.str(), &diagnostics, true);
+            if (diagnostics.ok() && onDisk.bar.floating == bar.floating &&
+                onDisk.bar.x == bar.x && onDisk.bar.y == bar.y)
+                return;
+        }
+    }
+
     const SaveResult result = saveBarPlacement(bar.floating, bar.x, bar.y);
     if (!result.ok)
         std::cerr << "xerotop-qt: could not save bar position: " << result.error << '\n';
@@ -1010,7 +1031,7 @@ void BarWindow::mouseReleaseEvent(QMouseEvent *event) {
     if (!result.ok) {
         std::cerr << "xerotop-qt: could not move the bar: " << result.error << '\n';
     } else {
-        savePlacement();
+        persistPlacement();
     }
     event->accept();
 }
@@ -1109,7 +1130,7 @@ void BarWindow::contextMenuEvent(QContextMenuEvent *event) {
         if (!result.ok)
             std::cerr << "xerotop-qt: could not toggle free mode: " << result.error << '\n';
         else
-            savePlacement();
+            persistPlacement();
     } else if (chosen == quit) {
         emit quitRequested();
     }

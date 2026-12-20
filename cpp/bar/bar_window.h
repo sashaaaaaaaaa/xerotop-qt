@@ -49,6 +49,11 @@ public:
 
     void requestPreferences();
 
+    /// Persist `bar.floating`/`bar.x`/`bar.y` when they differ from the config
+    /// on disk. Called after drags/toggles and again on application quit, so
+    /// the mode you exit with is the mode the next launch reads.
+    void persistPlacement();
+
     /// A compositor frame has presented the surface at the last requested
     /// floating position. Layer-shell never reports a position back, so the
     /// drag is paced by the window's frame-callback update request
@@ -98,8 +103,6 @@ private:
     bool interactiveAt(const QPoint &pos) const;
     /// Keep a floating bar fully on its monitor.
     QPoint clampFloatingPosition(const QPoint &pos, const QSize &size) const;
-    /// Persist `bar.floating`/`bar.x`/`bar.y` after a drag or menu toggle.
-    void savePlacement();
     /// Layer-shell-qt chooses the output only when the surface is created. A
     /// compositor closes a layer surface when its output disappears, so an
     /// output change needs a fresh surface; hiding and showing the widget keeps
