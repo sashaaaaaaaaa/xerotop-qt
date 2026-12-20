@@ -36,6 +36,12 @@ enum class OverlayTextCorner {
     BottomCenter,
     BottomRight,
 };
+/// How a net panel shows RX/TX activity indicators.
+enum class NetLedMode {
+    Auto,    // image decal when the theme provides one
+    Off,     // never show indicators
+    Painted, // palette-drawn lamps (no image required)
+};
 enum class Align { Start, Center, End };
 enum class Layer { Background, Bottom, Top, Overlay };
 /// Optional source-app chart behavior. Inert until the user opts in; `current`
@@ -196,6 +202,9 @@ struct PanelConfig {
     /// Where an overlaid reading sits on its chart. Unset inherits the theme;
     /// `Auto` explicitly restores the historical role-dependent placement.
     std::optional<OverlayTextCorner> overlayTextCorner;
+    /// Net only: RX/TX traffic indicator mode. Unset keeps the historical
+    /// theme-image behavior.
+    std::optional<NetLedMode> netLeds;
     /// Uptime only: hide the glyph and centre the value. Unset keeps the icon.
     std::optional<bool> showIcon;
     /// CPU only: show a horizontal usage bar below the graph. Unset keeps it off.
@@ -358,6 +367,7 @@ std::string_view tomlName(TextColor value);
 std::string_view tomlName(FontSize value);
 std::string_view tomlName(CornerMode value);
 std::string_view tomlName(OverlayTextCorner value);
+std::string_view tomlName(NetLedMode value);
 std::string_view tomlName(Align value);
 std::string_view tomlName(Layer value);
 std::string_view tomlName(HeaderSlot value);
@@ -369,6 +379,7 @@ std::optional<TextColor> textColorFromToml(std::string_view);
 std::optional<FontSize> fontSizeFromToml(std::string_view);
 std::optional<CornerMode> cornerModeFromToml(std::string_view);
 std::optional<OverlayTextCorner> overlayTextCornerFromToml(std::string_view);
+std::optional<NetLedMode> netLedModeFromToml(std::string_view);
 std::optional<Align> alignFromToml(std::string_view);
 std::optional<Layer> layerFromToml(std::string_view);
 std::optional<HeaderSlot> headerSlotFromToml(std::string_view);

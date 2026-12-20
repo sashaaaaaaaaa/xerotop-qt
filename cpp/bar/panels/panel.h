@@ -30,6 +30,8 @@ struct Panel {
     std::function<void(bool)> setTextOverlay;
     /// Place an overlaid reading in a corner without rebuilding the panel.
     std::function<void(OverlayTextCorner)> setTextOverlayCorner;
+    /// Switch net RX/TX indicators between image/hidden/painted modes in place.
+    std::function<void(NetLedMode)> setNetLedMode;
     /// Show or hide the CPU usage bar without rebuilding the panel.
     std::function<void(bool)> setBarVisible;
     /// Retune the optional GKrellM-style CPU bar timer/EMA in place.

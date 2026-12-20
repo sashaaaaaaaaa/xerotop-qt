@@ -364,6 +364,8 @@ void BarWindow::applyPanelOptions() {
             panel.setTextOverlayCorner(pc.overlayTextCorner.value_or(themeCorner));
         if (panel.setTextOverlay)
             panel.setTextOverlay(pc.overlayText.value_or(themeOverlay));
+        if (panel.setNetLedMode)
+            panel.setNetLedMode(pc.netLeds.value_or(NetLedMode::Auto));
         if (panel.setBarVisible)
             panel.setBarVisible(pc.showBar.value_or(false));
         if (panel.refreshConfig)

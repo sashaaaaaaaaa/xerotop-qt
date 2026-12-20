@@ -75,10 +75,12 @@ private:
     bool m_hasArtwork = false;
 };
 
-/// One GKrellM net LED, painted from a four-frame vertical decal sprite.
-/// `transmit` selects the tx_off/tx_on pair instead of rx_off/rx_on. The
-/// widget is placed from the theme's `rx_led_*` / `tx_led_*` metrics and
-/// follows its parent panel's size; it is transparent to pointer input.
+/// One net RX/TX activity indicator.
+/// `auto` paints a four-frame GKrellM decal sprite when the theme provides one.
+/// `painted` draws small palette lamps (cyan/amber, muted when idle) so the
+/// indicator works without image artwork. `off` hides it.
+/// `transmit` selects tx instead of rx. The widget is placed from the theme's
+/// `rx_led_*` / `tx_led_*` metrics and follows its parent panel's size.
 class NetLedIndicator : public QWidget {
     Q_OBJECT
 
@@ -87,6 +89,7 @@ public:
 
     static bool hasSurface(const Theme &theme, ThemeAssets *assets);
     void setTheme(const Theme &theme, ThemeAssets *assets);
+    void setMode(NetLedMode mode);
     void setActive(bool active);
 
 protected:
@@ -95,13 +98,21 @@ protected:
 
 private:
     void place();
+    void refresh();
+    bool hasImage() const;
+    QColor activeColor() const;
+    QColor inactiveColor() const;
 
     ThemeAssets *m_assets = nullptr;
     std::optional<ThemeSurface> m_surface;
+    NetLedMode m_mode = NetLedMode::Auto;
     bool m_transmit = false;
     bool m_active = false;
     int m_x = 0;
     int m_y = 0;
+    QColor m_rxColor;
+    QColor m_txColor;
+    QColor m_offColor;
 };
 
 /// A vertical panel container with the theme's inner padding and spacing. It

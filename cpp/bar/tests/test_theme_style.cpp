@@ -1397,6 +1397,31 @@ void testNetLeds() {
     rx.setTheme(theme, &assets);
     check(rx.pos() == QPoint(10, 6), "a theme restyle repositions the LED in place");
     check(pixel(render(panel), 11, 7).green() == 255, "reposition keeps the lit frame");
+
+    // Painted mode draws palette lamps without artwork and can be forced even
+    // when a theme supplies a decal.
+    xerotop::Theme plain = xerotop::defaultTheme();
+    xerotop::ThemeAssets plainAssets;
+    plainAssets.setTheme(plain);
+    QWidget plainPanel;
+    plainPanel.resize(60, 30);
+    xerotop::NetLedIndicator paintedRx(false, &plainPanel);
+    paintedRx.setTheme(plain, &plainAssets);
+    paintedRx.setMode(xerotop::NetLedMode::Painted);
+    check(!paintedRx.isHidden(), "painted mode shows LEDs without image artwork");
+    check(paintedRx.size() == QSize(6, 6), "painted LEDs use the compact lamp size");
+    paintedRx.setActive(true);
+    const QColor painted = pixel(render(plainPanel), paintedRx.x() + 3, paintedRx.y() + 3);
+    check(painted.blue() > painted.red() && painted.blue() > 80,
+          "active painted RX LED uses the cyan palette colour");
+
+    rx.setMode(xerotop::NetLedMode::Painted);
+    const QColor paintedOverSprite = pixel(render(panel), rx.x() + 3, rx.y() + 3);
+    check(paintedOverSprite.blue() > paintedOverSprite.green(),
+          "painted mode overrides a theme decal sprite");
+
+    rx.setMode(xerotop::NetLedMode::Off);
+    check(rx.isHidden(), "off mode hides the LED even when artwork exists");
 }
 
 void testClockStylesheet() {

@@ -577,6 +577,26 @@ QWidget *genericDetail(PrefsWindow *window, int index, const QString &kind) {
     }
 
     if (kind == QLatin1String("net")) {
+        const QString ledsPath = panelPath(index, QStringLiteral("net_leds"));
+        auto *leds = addCombo(
+            form, QObject::tr("Traffic LEDs"),
+            {{QObject::tr("Auto (image decal)"), QString()},
+             {QObject::tr("Off"), QStringLiteral("off")},
+             {QObject::tr("Painted dots"), QStringLiteral("painted")}},
+            window->doc().getString(ledsPath.toStdString()),
+            [window, ledsPath](const QString &value) {
+                if (value.isEmpty())
+                    window->doc().erase(ledsPath.toStdString());
+                else
+                    window->doc().setString(ledsPath.toStdString(), value);
+                window->markDirty(QStringLiteral("panel"));
+            });
+        leds->setObjectName(QStringLiteral("panel.%1.net_leds").arg(index));
+        leds->setToolTip(QObject::tr(
+            "RX/TX activity indicators. Auto shows the theme's image decal when one exists. "
+            "Painted dots draw small lamps without artwork (RX uses the cyan graph colour, "
+            "TX uses amber, inactive uses the muted colour). Off hides them."));
+
         const QString path = panelPath(index, QStringLiteral("human_readable"));
         addCheck(form, QObject::tr("Human-readable (K→M/G once raw exceeds 4 digits)"),
                  window->doc().getBool(path.toStdString(), true), [window, path](bool on) {

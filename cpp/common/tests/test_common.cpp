@@ -313,6 +313,35 @@ void testOverlayTextCorner() {
     CHECK_EQ(badTheme.chartTextCorner, std::nullopt);
 }
 
+void testNetLedModeConfig() {
+    Diagnostics diagnostics;
+    const Config config = parseConfigText(
+        "[[panel]]\ntype = \"net\"\nnet_leds = \"painted\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(config.panel.size(), std::size_t(1));
+    CHECK_EQ(config.panel[0].netLeds, std::optional<NetLedMode>(NetLedMode::Painted));
+    CHECK(toTomlText(config).find("net_leds = 'painted'") != std::string::npos);
+
+    diagnostics = Diagnostics{};
+    const Config off = parseConfigText(
+        "[[panel]]\ntype = \"net\"\nnet_leds = \"off\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(off.panel[0].netLeds, std::optional<NetLedMode>(NetLedMode::Off));
+    CHECK(toTomlText(off).find("net_leds = 'off'") != std::string::npos);
+
+    diagnostics = Diagnostics{};
+    const Config defaults = parseConfigText("[[panel]]\ntype = \"net\"\n", &diagnostics, true);
+    CHECK(diagnostics.ok());
+    CHECK_EQ(defaults.panel[0].netLeds, std::nullopt);
+    CHECK(toTomlText(defaults).find("net_leds") == std::string::npos);
+
+    diagnostics = Diagnostics{};
+    const Config invalid = parseConfigText(
+        "[[panel]]\ntype = \"net\"\nnet_leds = \"blink\"\n", &diagnostics, true);
+    CHECK(!diagnostics.ok());
+    CHECK_EQ(invalid.panel[0].netLeds, std::nullopt);
+}
+
 void testStrictAndLenientFailures() {
     {
         Diagnostics diagnostics;
@@ -1368,6 +1397,8 @@ void testTierClassification() {
     // Moving secondary text in or out of the graph is applied in place.
     CHECK_EQ(classify([](Config &c, Theme &) { c.panel[0].overlayText = true; }),
              (Needs{.restyle = true}));
+    CHECK_EQ(classify([](Config &c, Theme &) { c.panel[3].netLeds = NetLedMode::Painted; }),
+             (Needs{.restyle = true}));
     CHECK_EQ(classify([](Config &c, Theme &) {
                  c.panel[0].overlayText = true;
                  c.panel[0].graph = false;
@@ -1846,6 +1877,7 @@ int main() {
     testUptimeIconOption();
     testPanelTextOverlay();
     testOverlayTextCorner();
+    testNetLedModeConfig();
     testFastBarConfig();
     testAlerts();
     testCompatibilityConfig();

@@ -121,6 +121,7 @@ PanelConfig parsePanelFields(const toml::table &table, std::string_view prefix,
     panel.overlayText = r.optionalBool("overlay_text");
     panel.overlayTextCorner =
         r.optionalEnumeration<OverlayTextCorner>("overlay_text_corner", overlayTextCornerFromToml);
+    panel.netLeds = r.optionalEnumeration<NetLedMode>("net_leds", netLedModeFromToml);
     panel.showIcon = r.optionalBool("show_icon");
     panel.showBar = r.optionalBool("show_bar");
     panel.graphHeight = r.optionalInt("graph_height");
@@ -290,6 +291,15 @@ std::string_view tomlName(OverlayTextCorner value) {
     return "auto";
 }
 
+std::string_view tomlName(NetLedMode value) {
+    switch (value) {
+    case NetLedMode::Auto: return "auto";
+    case NetLedMode::Off: return "off";
+    case NetLedMode::Painted: return "painted";
+    }
+    return "auto";
+}
+
 std::string_view tomlName(Align value) {
     switch (value) {
     case Align::Start: return "start";
@@ -374,6 +384,13 @@ std::optional<OverlayTextCorner> overlayTextCornerFromToml(std::string_view text
     if (text == "bottom-left") return OverlayTextCorner::BottomLeft;
     if (text == "bottom-center") return OverlayTextCorner::BottomCenter;
     if (text == "bottom-right") return OverlayTextCorner::BottomRight;
+    return std::nullopt;
+}
+
+std::optional<NetLedMode> netLedModeFromToml(std::string_view text) {
+    if (text == "auto") return NetLedMode::Auto;
+    if (text == "off") return NetLedMode::Off;
+    if (text == "painted") return NetLedMode::Painted;
     return std::nullopt;
 }
 
@@ -676,6 +693,8 @@ toml::table toToml(const PanelConfig &panel) {
         table.insert("overlay_text", *panel.overlayText);
     if (panel.overlayTextCorner)
         table.insert("overlay_text_corner", std::string(tomlName(*panel.overlayTextCorner)));
+    if (panel.netLeds)
+        table.insert("net_leds", std::string(tomlName(*panel.netLeds)));
     if (panel.showIcon)
         table.insert("show_icon", *panel.showIcon);
     if (panel.showBar)
@@ -928,6 +947,7 @@ graph = true
 type = "net"
 interval = 1
 graph = true
+# net_leds = "painted"  # auto (image decal, default) | off | painted (palette dots)
 # overlay_text_corner = "bottom-right"  # inherited from the theme when unset
 
 [[panel]]

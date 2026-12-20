@@ -43,6 +43,7 @@ void clearInPlaceFields(PanelConfig &panel, bool followThemeCharts) {
     panel.barEmaPeriod.reset();
     panel.overlayText.reset();
     panel.overlayTextCorner.reset();
+    panel.netLeds.reset();
     panel.showBar.reset();
     panel.graphScale.reset();
     panel.graphScaleMax.reset();

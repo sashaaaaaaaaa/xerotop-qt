@@ -758,6 +758,9 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     auto *txLed = new NetLedIndicator(true, root);
     rxLed->setTheme(context.theme, context.assets);
     txLed->setTheme(context.theme, context.assets);
+    const NetLedMode ledMode = config.netLeds.value_or(NetLedMode::Auto);
+    rxLed->setMode(ledMode);
+    txLed->setMode(ledMode);
 
     const Rgba cyan = context.theme.palette().cyan;
     const Rgba amber = context.theme.palette().amber;
@@ -801,6 +804,10 @@ std::optional<Panel> buildNet(const PanelConfig &config, const PanelContext &con
     panel.refreshConfig = [live](const PanelConfig &pc) { *live = pc; };
     panel.setTextOverlay = overlay.set;
     panel.setTextOverlayCorner = overlay.setCorner;
+    panel.setNetLedMode = [rxLed, txLed](NetLedMode mode) {
+        rxLed->setMode(mode);
+        txLed->setMode(mode);
+    };
     panel.update = [value, down, up, net, human, fitIcon, rxLed, txLed, live,
                     theme = &context.theme] {
         fitIcon();

@@ -9,6 +9,7 @@
 #include <QSpacerItem>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QRadialGradient>
 #include <QRectF>
 #include <QResizeEvent>
 #include <QStyle>
@@ -143,18 +144,21 @@ void NetLedIndicator::setTheme(const Theme &theme, ThemeAssets *assets) {
     m_surface = theme.surfaces.netLeds;
     m_x = m_transmit ? theme.metrics.txLedX : theme.metrics.rxLedX;
     m_y = m_transmit ? theme.metrics.txLedY : theme.metrics.rxLedY;
-    int height = 1;
-    int width = 1;
-    if (hasSurface(theme, assets)) {
-        const QSize source = assets->imageSize(*m_surface);
-        const int frames = std::max(1, m_surface->frames);
-        width = std::max(1, source.width());
-        height = std::max(1, source.height() / frames);
-    }
-    setFixedSize(width, height);
-    setVisible(hasSurface(theme, assets));
-    place();
-    update();
+    const auto palette = theme.palette();
+    m_rxColor = QColor::fromRgbF(palette.cyan.r, palette.cyan.g, palette.cyan.b, 1.0);
+    m_txColor = QColor::fromRgbF(palette.amber.r, palette.amber.g, palette.amber.b, 1.0);
+    m_offColor = QColor(QString::fromStdString(theme.muted));
+    if (!m_offColor.isValid())
+        m_offColor = QColor(120, 120, 120);
+    m_offColor.setAlphaF(0.35);
+    refresh();
+}
+
+void NetLedIndicator::setMode(NetLedMode mode) {
+    if (m_mode == mode)
+        return;
+    m_mode = mode;
+    refresh();
 }
 
 void NetLedIndicator::setActive(bool active) {
@@ -164,6 +168,32 @@ void NetLedIndicator::setActive(bool active) {
     update();
 }
 
+void NetLedIndicator::refresh() {
+    const bool image = m_assets && m_surface && !m_assets->imageSize(*m_surface).isEmpty();
+    const bool painted = m_mode == NetLedMode::Painted;
+    const bool visible = m_mode != NetLedMode::Off && (painted || (m_mode == NetLedMode::Auto && image));
+    int width = 1;
+    int height = 1;
+    if (visible && !painted) {
+        const QSize source = m_assets->imageSize(*m_surface);
+        const int frames = std::max(1, m_surface->frames);
+        width = std::max(1, source.width());
+        height = std::max(1, source.height() / frames);
+    } else if (visible) {
+        // Small, unobtrusive lamps; metrics still control placement.
+        width = 6;
+        height = 6;
+    }
+    setFixedSize(width, height);
+    setVisible(visible);
+    place();
+    update();
+}
+
+QColor NetLedIndicator::activeColor() const { return m_transmit ? m_txColor : m_rxColor; }
+
+QColor NetLedIndicator::inactiveColor() const { return m_offColor; }
+
 bool NetLedIndicator::eventFilter(QObject *watched, QEvent *event) {
     if (watched == parentWidget() && event->type() == QEvent::Resize)
         place();
@@ -171,11 +201,33 @@ bool NetLedIndicator::eventFilter(QObject *watched, QEvent *event) {
 }
 
 void NetLedIndicator::paintEvent(QPaintEvent *) {
-    if (!m_assets || !m_surface)
+    if (isHidden())
         return;
     QPainter painter(this);
-    const int frame = m_transmit ? (m_active ? 3 : 2) : (m_active ? 1 : 0);
-    m_assets->paintFrame(painter, rect(), *m_surface, frame);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const bool image = m_assets && m_surface && !m_assets->imageSize(*m_surface).isEmpty();
+    if (m_mode != NetLedMode::Painted && image) {
+        const int frame = m_transmit ? (m_active ? 3 : 2) : (m_active ? 1 : 0);
+        m_assets->paintFrame(painter, rect(), *m_surface, frame);
+        return;
+    }
+    if (m_mode != NetLedMode::Painted)
+        return;
+
+    const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const QColor base = m_active ? activeColor() : inactiveColor();
+    QRadialGradient glow(box.center().x() - box.width() * 0.2,
+                         box.center().y() - box.height() * 0.2,
+                         std::max(box.width(), box.height()));
+    QColor center = base.lighter(m_active ? 170 : 120);
+    center.setAlphaF(m_active ? 1.0 : 0.7);
+    glow.setColorAt(0.0, center);
+    glow.setColorAt(1.0, base);
+
+    painter.setPen(QColor(0, 0, 0, m_active ? 90 : 60));
+    painter.setBrush(glow);
+    painter.drawEllipse(box);
 }
 
 void NetLedIndicator::place() {
