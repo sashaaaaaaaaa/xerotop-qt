@@ -76,6 +76,11 @@ public:
     /// Push one new value per series.
     void push(const std::vector<double> &values);
 
+    /// Draw series as cumulative stacked bands instead of overlapping fills.
+    /// Used by the aggregate CPU user/sys/nice chart. History is untouched.
+    void setStacked(bool on);
+    bool stacked() const { return m_stacked; }
+
     /// Turn the per-frame scroll animation on/off without dropping history.
     void setSmooth(bool on);
     bool smooth() const { return m_timer.isActive(); }
@@ -127,6 +132,7 @@ protected:
 private:
     void layoutOverlay();
     bool profileActive() const { return m_profileActive; }
+    double stackedTotalAt(std::size_t index) const;
     double windowMax() const;
     void resetScaleState();
     void advanceScaleState();
@@ -167,6 +173,7 @@ private:
     double m_lineWidth = 1.0;
     double m_fillOpacity = 0.35;
     bool m_followThemeHeight = false;
+    bool m_stacked = false;
     ThemeAssets *m_assets = nullptr;
     std::optional<ThemeSurface> m_chartSurface;
     std::optional<ThemeSurface> m_gridSurface;

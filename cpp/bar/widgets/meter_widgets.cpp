@@ -98,6 +98,14 @@ Graph::Graph(int height, GraphScale scale, double gamma, std::vector<GraphSeries
     setSmooth(smooth);
 }
 
+void Graph::setStacked(bool on) {
+    if (m_stacked == on)
+        return;
+    m_stacked = on;
+    resetScaleState();
+    update();
+}
+
 void Graph::setSmooth(bool on) {
     if (on && !m_timer.isActive())
         m_timer.start();
@@ -203,8 +211,25 @@ void Graph::layoutOverlay() {
     m_overlay->setGeometry(x, y, width, height);
 }
 
+double Graph::stackedTotalAt(std::size_t index) const {
+    double total = 0.0;
+    for (const Series &series : m_series) {
+        if (index < series.values.size())
+            total += series.values[index];
+    }
+    return total;
+}
+
 double Graph::windowMax() const {
     double peak = 0.0;
+    if (m_stacked) {
+        std::size_t n = 0;
+        for (const Series &series : m_series)
+            n = std::max(n, series.values.size());
+        for (std::size_t i = 0; i < n; ++i)
+            peak = std::max(peak, stackedTotalAt(i));
+        return peak;
+    }
     for (const Series &series : m_series) {
         for (double value : series.values)
             peak = std::max(peak, value);
@@ -229,9 +254,13 @@ void Graph::resetScaleState() {
             n = std::max(n, series.values.size());
         for (std::size_t i = 0; i < n; ++i) {
             double sample = 0.0;
-            for (const Series &series : m_series) {
-                if (i < series.values.size())
-                    sample = std::max(sample, series.values[i]);
+            if (m_stacked) {
+                sample = stackedTotalAt(i);
+            } else {
+                for (const Series &series : m_series) {
+                    if (i < series.values.size())
+                        sample = std::max(sample, series.values[i]);
+                }
             }
             updateAdaptivePeak(m_adaptive, sample * m_unit);
         }
@@ -243,9 +272,18 @@ void Graph::advanceScaleState() {
         m_gridResult = updateGridScale(m_grid, windowMax() * m_unit, m_gridConfig);
     } else if (m_scale == GraphScale::AdaptivePeak) {
         double sample = 0.0;
-        for (const Series &series : m_series) {
-            if (!series.values.empty())
-                sample = std::max(sample, series.values.back());
+        std::size_t last = 0;
+        for (const Series &series : m_series)
+            last = std::max(last, series.values.size());
+        if (last > 0) {
+            if (m_stacked) {
+                sample = stackedTotalAt(last - 1);
+            } else {
+                for (const Series &series : m_series) {
+                    if (!series.values.empty())
+                        sample = std::max(sample, series.values.back());
+                }
+            }
         }
         updateAdaptivePeak(m_adaptive, sample * m_unit);
     }
@@ -432,9 +470,14 @@ void Graph::paintEvent(QPaintEvent *) {
     }
     case GraphScale::DynamicPeak: {
         double peak = 0.0;
-        for (const Series &series : m_series)
-            for (std::size_t i = 0; i < n; ++i)
-                peak = std::max(peak, series.values[i]);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (m_stacked) {
+                peak = std::max(peak, stackedTotalAt(i));
+            } else {
+                for (const Series &series : m_series)
+                    peak = std::max(peak, series.values[i]);
+            }
+        }
         lo = 0.0;
         hi = std::max(peak * 1.15, 1e-9);
         break;
@@ -442,11 +485,17 @@ void Graph::paintEvent(QPaintEvent *) {
     case GraphScale::DynamicRange: {
         double low = std::numeric_limits<double>::infinity();
         double high = -std::numeric_limits<double>::infinity();
-        for (const Series &series : m_series)
-            for (std::size_t i = 0; i < n; ++i) {
-                low = std::min(low, series.values[i]);
-                high = std::max(high, series.values[i]);
-            }
+        if (m_stacked) {
+            low = 0.0;
+            for (std::size_t i = 0; i < n; ++i)
+                high = std::max(high, stackedTotalAt(i));
+        } else {
+            for (const Series &series : m_series)
+                for (std::size_t i = 0; i < n; ++i) {
+                    low = std::min(low, series.values[i]);
+                    high = std::max(high, series.values[i]);
+                }
+        }
         const double span = high - low;
         if (span > 1e-6)
             high += span * rangeHeadroom;
@@ -475,6 +524,21 @@ void Graph::paintEvent(QPaintEvent *) {
             std::chrono::duration<double>(now - m_times[index]).count();
         return width - (age / m_window) * width;
     };
+    const auto valueAt = [&](std::size_t s, std::size_t i) {
+        return i < m_series[s].values.size() ? m_series[s].values[i] : 0.0;
+    };
+    const auto lowerAt = [&](std::size_t s, std::size_t i) {
+        double total = 0.0;
+        for (std::size_t j = 0; j < s; ++j)
+            total += valueAt(j, i);
+        return total;
+    };
+    const auto topAt = [&](std::size_t s, std::size_t i) {
+        return m_stacked ? lowerAt(s, i) + valueAt(s, i) : valueAt(s, i);
+    };
+    const auto baseY = [&](std::size_t s, std::size_t i) {
+        return m_stacked ? yof(lowerAt(s, i)) : height;
+    };
 
     painter.save();
     painter.setClipRect(QRectF(0.0, 0.0, width, height));
@@ -483,17 +547,23 @@ void Graph::paintEvent(QPaintEvent *) {
         const Series &series = m_series[s];
         const QColor color = toColor(series.color);
         const double firstX = xof(0);
-        const double firstY = yof(series.values[0]);
-        const double lastY = yof(series.values[n - 1]);
+        const double firstY = yof(topAt(s, 0));
+        const double firstBaseY = baseY(s, 0);
+        const double lastY = yof(topAt(s, n - 1));
+        const double lastBaseY = baseY(s, n - 1);
 
         if (series.fill) {
             QPainterPath area;
-            area.moveTo(firstX, height);
+            area.moveTo(firstX, firstBaseY);
             area.lineTo(firstX, firstY);
             for (std::size_t i = 1; i < n; ++i)
-                area.lineTo(xof(i), yof(series.values[i]));
+                area.lineTo(xof(i), yof(topAt(s, i)));
             area.lineTo(width, lastY);
-            area.lineTo(width, height);
+            area.lineTo(width, lastBaseY);
+            if (m_stacked) {
+                for (std::size_t i = n - 1; i > 0; --i)
+                    area.lineTo(xof(i - 1), yof(lowerAt(s, i - 1)));
+            }
             area.closeSubpath();
 
             bool textured = false;
@@ -525,13 +595,13 @@ void Graph::paintEvent(QPaintEvent *) {
 
         QPainterPath line;
         if (firstX > 0.5) {
-            line.moveTo(firstX, height);
+            line.moveTo(firstX, firstBaseY);
             line.lineTo(firstX, firstY);
         } else {
             line.moveTo(firstX, firstY);
         }
         for (std::size_t i = 1; i < n; ++i)
-            line.lineTo(xof(i), yof(series.values[i]));
+            line.lineTo(xof(i), yof(topAt(s, i)));
         line.lineTo(width, lastY);
         painter.setPen(QPen(color, m_lineWidth));
         painter.setBrush(Qt::NoBrush);

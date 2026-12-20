@@ -352,6 +352,9 @@ std::optional<Panel> buildCpu(const PanelConfig &config, const PanelContext &con
             graph = new Graph(resolvedHeight, GraphScale::DynamicRange, 1.0, std::move(series),
                               std::max(0.1, config.interval), context.smooth,
                               0.0, window, graphBackground(context.theme), themedHeight);
+            // Without this the three fills all start at the baseline, so the
+            // last series paints over user/sys and the chart looks single-hued.
+            graph->setStacked(true);
             graph->setProperty("colorRole", QStringLiteral("stack_cpu"));
             const ChartScale chartScale = resolveChartScale(config, context.config.bar, context.theme);
             if (chartScale.mode != ChartScaleMode::Legacy)

@@ -4,6 +4,7 @@
 // history. Everything is rendered offscreen.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -11,6 +12,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <QApplication>
@@ -807,6 +809,66 @@ bool hasColor(const QImage &image, const QColor &wanted) {
         }
     }
     return false;
+}
+
+void testStackedCpuChart() {
+    xerotop::Theme theme = xerotop::defaultTheme();
+    theme.graphBackground = "#000000";
+    theme.graphBackgroundOpacity = 1.0;
+    theme.graph.gridColor = "#000000";
+    theme.graph.gridOpacity = 1.0;
+    theme.graph.lineWidth = 1;
+    theme.graph.fillOpacity = 1.0;
+    theme.metrics.chartGridLines = 0;
+
+    const QColor userColor("#ff0000");
+    const QColor sysColor("#00ff00");
+    const QColor niceColor("#0000ff");
+    xerotop::Graph graph(30, xerotop::GraphScale::DynamicRange, 1.0,
+                         {{xerotop::rgbaFromHex("#ff0000", 1.0), true},
+                          {xerotop::rgbaFromHex("#00ff00", 1.0), true},
+                          {xerotop::rgbaFromHex("#0000ff", 1.0), true}},
+                         1.0, false, 0.0, 0.06, Qt::black);
+    graph.resize(120, 30);
+    graph.setThemeStyle(theme);
+    graph.setStacked(true);
+    for (int i = 0; i < 6; ++i) {
+        graph.push({10.0, 20.0, 30.0});
+        if (i + 1 < 6)
+            std::this_thread::sleep_for(std::chrono::milliseconds(12));
+    }
+
+    const QImage image = render(graph);
+    check(hasColor(image, userColor), "stacked chart paints the user series");
+    check(hasColor(image, sysColor), "stacked chart paints the sys series");
+    check(hasColor(image, niceColor), "stacked chart paints the nice series");
+    const QColor top = pixel(image, 60, 9);
+    const QColor middle = pixel(image, 60, 21);
+    const QColor bottom = pixel(image, 60, 28);
+    check(top.blue() > 200 && top.red() < 40 && top.green() < 40,
+          "nice is the top stacked band");
+    check(middle.green() > 200 && middle.red() < 40 && middle.blue() < 40,
+          "sys is the middle stacked band");
+    check(bottom.red() > 200 && bottom.green() < 40 && bottom.blue() < 40,
+          "user is the bottom stacked band");
+
+    xerotop::Config config = xerotop::defaultConfig();
+    config.panel.clear();
+    xerotop::PanelConfig cpu = xerotop::defaultPanelConfig();
+    cpu.kind = "cpu";
+    cpu.core = -1;
+    cpu.cpuStack = true;
+    cpu.graph = true;
+    config.panel.push_back(cpu);
+
+    xerotop::BarController controller(config, xerotop::defaultTheme());
+    xerotop::BarWindow window(&controller);
+    const auto graphs = window.findChildren<xerotop::Graph *>();
+    bool wired = graphs.size() == 1;
+    for (xerotop::Graph *built : graphs)
+        wired = wired && built->property("colorRole").toString() == QLatin1String("stack_cpu") &&
+                built->stacked();
+    check(wired, "aggregate cpu_stack builds a stacked three-series chart");
 }
 
 void testChartTextOverlay() {
@@ -1905,6 +1967,7 @@ int main(int argc, char **argv) {
     testGraphGrid();
     testGraphChartScale();
     testChartScaleLiveApply();
+    testStackedCpuChart();
     testMeterStyles();
     testSurfaceWiring();
     testFontWeights();
