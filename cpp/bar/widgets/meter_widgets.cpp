@@ -582,6 +582,11 @@ void BarMeter::setColor(const Rgba &color) {
     update();
 }
 
+void BarMeter::setIndicatorColor(const Rgba &color) {
+    m_indicator = toColor(color);
+    update();
+}
+
 static std::optional<ThemeSurface> resolveMeterSurface(
     const std::string &kind,
     const std::map<std::string, ThemeSurface> &byKind,

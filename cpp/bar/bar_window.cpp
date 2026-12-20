@@ -314,12 +314,12 @@ void BarWindow::applyThemeStyles() {
         graph->setThemeStyle(theme);
     }
     for (BarMeter *meter : findChildren<BarMeter *>()) {
-        // An active alert keeps its warning/alarm colour across theme edits;
-        // otherwise the meter returns to its role or explicit base colour.
-        applyMeterAlert(meter, alertState(meter), theme);
         meter->setThemeAssets(&m_assets);
         meter->setThemeStyle(theme);
         meter->setMeterHeight(meterHeight);
+        // An active alert keeps its warning/alarm colour across theme edits;
+        // otherwise the meter returns to its role or explicit base colour.
+        applyMeterAlert(meter, alertState(meter), theme);
     }
     for (CoresMeter *meter : findChildren<CoresMeter *>()) {
         const QString role = meter->property("colorRole").toString();

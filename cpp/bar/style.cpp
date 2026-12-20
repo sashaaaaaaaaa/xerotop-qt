@@ -99,12 +99,22 @@ void applyMeterAlert(BarMeter *meter, AlertLevel level, const Theme &theme) {
         return;
     }
     const QColor base = meter->property("alertBaseColor").value<QColor>();
-    if (base.isValid()) {
-        meter->setColor(rgbaFromQColor(base));
-        return;
+    std::optional<Rgba> baseColor;
+    if (base.isValid())
+        baseColor = rgbaFromQColor(base);
+    else
+        baseColor = roleColor(meter->property("colorRole").toString(), theme);
+
+    if (baseColor)
+        meter->setColor(*baseColor);
+
+    // setColor() resets the indicator to the base/role colour; restore an
+    // explicit theme indicator override outside alert states. Alert colours
+    // intentionally win while active.
+    if (!theme.meter.indicator.empty()) {
+        const double alpha = baseColor ? baseColor->a : 1.0;
+        meter->setIndicatorColor(rgbaFromHex(theme.meter.indicator, alpha));
     }
-    if (const auto color = roleColor(meter->property("colorRole").toString(), theme))
-        meter->setColor(*color);
 }
 
 BarCorners barCorners(const BarConfig &bar) {

@@ -190,6 +190,8 @@ public:
     void setValue(double value);
     /// Update the base series colour in place (theme switch).
     void setColor(const Rgba &color);
+    /// Override the indicator/fill colour without changing the base series colour.
+    void setIndicatorColor(const Rgba &color);
 
     /// Apply the theme meter style, track colour and optional indicator colour.
     void setThemeStyle(const Theme &theme);
